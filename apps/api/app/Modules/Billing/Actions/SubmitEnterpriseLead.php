@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Actions;
 
+use App\Modules\Billing\Enums\LeadSource;
 use App\Modules\Billing\Enums\LeadStatus;
 use App\Modules\Billing\Mail\EnterpriseLeadNotificationMail;
 use App\Modules\Billing\Mail\EnterpriseLeadReceivedMail;
@@ -20,30 +21,32 @@ use Illuminate\Support\Facades\Mail;
  * `enterprise_lead.created`, queues the confirmation to the requester in the request language
  * and, when `sales.leads_notify_email` is set, the internal notification.
  *
- * CONTRACT-GAP: a conversational AI assistant that collects these fields is a later phase; it
- * will call this endpoint on the user's confirmation.
+ * «مساعد بافو» (SendEnterpriseAssistantMessage) calls the same action when the visitor confirms
+ * the summary: `source = ai_assistant`, the conversation's language.
  */
 final readonly class SubmitEnterpriseLead
 {
     public function __construct(private BillingSettings $settings) {}
 
     /**
-     * @param  array<string, mixed>  $data  validated StoreEnterpriseLeadRequest::leadData()
+     * @param  array<string, mixed>  $data  validated lead fields (EnterpriseLeadRules::leadData())
+     * @param  string|null  $locale  `ar` or `en`; default: the request language
      */
-    public function handle(array $data, Actor $actor): EnterpriseLead
+    public function handle(array $data, Actor $actor, LeadSource $source = LeadSource::Form, ?string $locale = null): EnterpriseLead
     {
-        return DB::transaction(function () use ($data, $actor): EnterpriseLead {
-            $locale = App::getLocale() === 'en' ? 'en' : 'ar';
+        return DB::transaction(function () use ($data, $actor, $source, $locale): EnterpriseLead {
+            $locale = ($locale ?? App::getLocale()) === 'en' ? 'en' : 'ar';
 
             $lead = EnterpriseLead::query()->create([
                 ...$data,
                 'locale' => $locale,
                 'status' => LeadStatus::New,
+                'source' => $source,
                 'ip' => $actor->ip,
                 'user_agent' => $actor->userAgent !== null ? mb_substr($actor->userAgent, 0, 255) : null,
             ]);
 
-            AuditLogger::log('enterprise_lead.created', $lead, meta: ['locale' => $locale], actor: $actor);
+            AuditLogger::log('enterprise_lead.created', $lead, meta: ['locale' => $locale, 'source' => $source->value], actor: $actor);
 
             Mail::to($lead->email)->queue(new EnterpriseLeadReceivedMail($lead, $locale));
 

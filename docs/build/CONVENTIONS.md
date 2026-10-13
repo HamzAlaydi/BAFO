@@ -522,6 +522,8 @@ Every error body is `{message, code, errors, details?}` (API.md §0.4). **Each c
 | `invalid_webhook` | 400 | Gateway webhook signature invalid |
 | `gateway_error` | 502 | Gateway call failed |
 | `gateway_not_configured` | 503 | Driver keys missing |
+| `assistant_unavailable` | 503 | «مساعد بافو» is disabled or the model API failed; the client shows the request-a-quote form |
+| `assistant_turn_limit_reached` | 409 | The assistant conversation reached its message limit (`details.max_turns`) |
 
 ### 8.7 Integrations (`lang/*/integrations.php`)
 

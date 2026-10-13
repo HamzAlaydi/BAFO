@@ -221,6 +221,10 @@ return [
             'actions' => [
                 'change_status' => 'Change status',
             ],
+            'transcript_roles' => [
+                'user' => 'Visitor',
+                'assistant' => 'BAFO assistant',
+            ],
             'fields' => [
                 'received_at' => 'Received',
                 'company_name' => 'Company',
@@ -246,6 +250,12 @@ return [
                 'section_volume' => 'Procurement volume',
                 'section_systems' => 'Systems and timeline',
                 'section_follow_up' => 'Follow-up',
+                'source' => 'Source',
+                'section_transcript' => 'BAFO assistant conversation',
+                'transcript_role' => 'From',
+                'transcript_text' => 'Message',
+                'transcript_at' => 'Time',
+                'transcript_empty' => 'No conversation is stored for this lead.',
             ],
         ],
         'organizations' => [

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Modules\Bidding\Models\Award;
 use App\Modules\Bidding\Models\Offer;
+use App\Modules\Billing\Models\EnterpriseAssistantConversation;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
+use App\Modules\Billing\Services\Assistant\AssistantConversations;
 use App\Modules\Catalog\Enums\CloseReasonKind;
 use App\Modules\Catalog\Models\CloseReason;
 use App\Modules\Competitions\Models\Comment;
@@ -124,6 +126,11 @@ function securityVictim(object $test): array
     $member = User::factory()->withMembership($organization, OrgRole::Member)->create();
     $membership = Membership::query()->where('user_id', $member->id)->firstOrFail();
     $device = DeviceToken::factory()->create(['user_id' => $owner->id]);
+    // «مساعد بافو»: a guest conversation of the victim's visitor (another IP than the sweep's).
+    $conversation = EnterpriseAssistantConversation::query()->create([
+        'locale' => 'ar',
+        'ip_hash' => AssistantConversations::ipHash('192.0.2.10'),
+    ]);
 
     $class = NotificationType::CompetitionOpened->notificationClass();
     $notification = $class::fromPayload(SampleNotifications::payload(NotificationType::CompetitionOpened));
@@ -156,6 +163,7 @@ function securityVictim(object $test): array
             'notification' => (string) $notification->id,
             'import' => $import->public_id,
             'export' => $export->public_id,
+            'conversation' => $conversation->public_id,
         ],
     ];
 }

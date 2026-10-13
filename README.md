@@ -316,6 +316,8 @@ ARCHITECTURE §15.2.
 | `BILLING_ALLOWED_RETURN_URLS` | `http://localhost:3000` | Where checkout may return to |
 | `EINVOICING_DRIVER` | `fake` | ZATCA e-invoicing provider |
 | `SELLER_*` | placeholders | Seller details printed on tax invoices |
+| `ANTHROPIC_API_KEY` | empty | Claude API key of «مساعد بافو» on `/enterprise`; empty = the assistant is off (form only) |
+| `BAFO_AI_DRIVER`, `BAFO_AI_MODEL` | `anthropic` with a key, else `disabled`; `claude-opus-5-5` | `fake` runs scripted replies without a key (local, demo) |
 | `PUSH_DRIVER` | `log` | Push notifications |
 | `PDF_DRIVER` | `mpdf` | PDF rendering |
 | `API_KEY_ENV` | `test` | Prefix of issued API keys (`bafo_test_…` / `bafo_live_…`) |

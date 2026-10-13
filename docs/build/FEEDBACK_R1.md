@@ -719,7 +719,7 @@ API changes:
   3. Queue `EnterpriseLeadReceivedMail` to the requester in the request locale. Subject «استلمنا طلب عرض السعر — بافو» / "We received your quote request — BAFO". The body thanks them, summarises the submitted fields and gives the support contacts.
   4. If setting `sales.leads_notify_email` (new, Billing, default `''`) is non-empty, queue `EnterpriseLeadNotificationMail` to it.
 
-**CONTRACT-GAP.** A conversational AI assistant that collects these fields is a later phase. The endpoint and fields above are its future contract: the assistant will `POST /enterprise-leads` on the user's confirmation. Nothing is built now.
+**AI assistant (built after round 1).** «مساعد بافو» collects the same fields in a chat on W44 and, on the visitor's confirmation of a summary, creates the lead through the same action (`source = ai_assistant`, same e-mails). Endpoints, stages, limits and errors: API.md §1.7 («مساعد بافو»); the ops panel shows the source and the transcript. The form stays available and is the fallback when the assistant is unavailable.
 
 **Web (B).**
 

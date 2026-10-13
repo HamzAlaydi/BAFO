@@ -64,6 +64,8 @@ const ERROR_CODES = [
   'external_ref_conflict', 'vendor_email_taken', 'webhook_url_invalid',
   // FEEDBACK_R1 §18.1
   'results_hidden_until_close', 'qa_closes_at_invalid', 'no_vendors_matched', 'vendor_tag_limit_reached', 'plan_contact_only',
+  // «مساعد بافو» (CONVENTIONS §8.6)
+  'assistant_unavailable', 'assistant_turn_limit_reached',
 ]
 
 describe('locale files', () => {

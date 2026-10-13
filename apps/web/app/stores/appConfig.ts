@@ -31,6 +31,8 @@ export const useAppConfigStore = defineStore('appConfig', () => {
   const releaseScope = computed<ReleaseScope>(() => (config.value?.features.release_scope === 'full' ? 'full' : 'core'))
   /** `features.sponsorship` equals `flags.sponsorship` (RELEASE_SCOPE.md §1.4). */
   const sponsorshipEnabled = computed(() => flags.value.sponsorship)
+  /** «مساعد بافو» is available (`features.enterprise_assistant`); false until the config has loaded. */
+  const enterpriseAssistantEnabled = computed(() => config.value?.features.enterprise_assistant === true)
   const vatRateBp = computed(() => config.value?.vat_rate_bp ?? 1500)
 
   function legalVersion(code: LegalDocumentCode): string | null {
@@ -86,6 +88,7 @@ export const useAppConfigStore = defineStore('appConfig', () => {
     flags,
     releaseScope,
     sponsorshipEnabled,
+    enterpriseAssistantEnabled,
     vatRateBp,
     legalVersion,
     featureEnabled,

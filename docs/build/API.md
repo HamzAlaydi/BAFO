@@ -132,6 +132,7 @@ Status: **binding**. It is part of the same contract as `ARCHITECTURE.md` (rules
 | `guest-forms` | 5 per hour per IP | contact, enterprise leads |
 | `qa` | 10 per hour per user per competition | `POST …/comments` (FEEDBACK_R1 §9.2) |
 | `guest-actions` | 10 per minute per IP | invitation decline-by-token |
+| `enterprise-assistant` | 10 per minute and 60 per day per IP | «مساعد بافو» messages and resume (`/enterprise-assistant/*`) |
 | Offers | 1 per 2 s per participant (engine) and 60 per minute per user | `POST …/offers` |
 | `public-api` / `oauth-token` | ARCHITECTURE §14.3 | public v1 |
 
@@ -824,7 +825,45 @@ The enterprise plan's request-a-quote form (FEEDBACK_R1 §11.2). Every field but
 | `message` | nullable, max:5000 |
 | `website_url` | honeypot |
 
-- Response 201 `{"id": "01j…"}`. The lead is stored with status `new` (ops panel «العملاء المحتملون» / "Leads"); the requester gets a confirmation e-mail in the request language, and `sales.leads_notify_email` (when set) an internal e-mail.
+- Response 201 `{"id": "01j…"}`. The lead is stored with status `new` and `source = form` (ops panel «العملاء المحتملون» / "Leads"); the requester gets a confirmation e-mail in the request language, and `sales.leads_notify_email` (when set) an internal e-mail.
+
+**«مساعد بافو», the enterprise AI assistant.** A chat on `/{locale}/enterprise` that gathers the same fields conversationally and creates the lead (`source = ai_assistant`, same action, same e-mails) once the visitor confirms a summary. The conversation lives on the server (`enterprise_assistant_conversations`): the browser sends only the conversation id and the visitor's text, never history, fields or a stage. Drivers (`config/bafo/ai.php`): `anthropic` (Claude API, official PHP SDK, model `BAFO_AI_MODEL`, default `claude-opus-5-5`, structured output, server-side refusal fallback) when `ANTHROPIC_API_KEY` is set, `fake` (scripted, no key) for local and demo, else `disabled`. While disabled, `GET /app-config` says `features.enterprise_assistant = false` and both endpoints answer 503 `assistant_unavailable` before validation; the web then shows the form only.
+
+**`POST /enterprise-assistant/messages`** · guest, `enterprise-assistant` · `app.v1.enterprise-assistant.messages.store`
+
+| Field | Rules |
+|---|---|
+| `conversation_id` | nullable, 26-character ULID; absent on the first message |
+| `message` | required, string, max:2000 (control characters stripped, trimmed) |
+
+Response 200:
+
+```json
+{"conversation_id": "01j…", "reply": "شكراً. ما اسم مسؤول التواصل؟",
+ "fields": {"company_name": "الشركة الوطنية للتطوير", "contact_name": null, "email": null, "phone": null,
+            "procurement_staff_count": null, "users_count": null, "procurement_value_minor": null,
+            "procurement_value_period": null, "erp_system": null, "erp_other": null,
+            "active_suppliers_count": null, "approved_suppliers_count": null, "budget_minor": null,
+            "timeline": null, "message": null},
+ "stage": "collecting", "lead_id": null, "turns_left": 29, "fallback": false}
+```
+
+- `fields` are the lead fields gathered so far with the names, units and rules of `POST /enterprise-leads` (money in halalas, `erp_system`), validated by the server: a value the model extracted that fails a rule is `null`. Every key is always present.
+- `stage`: `collecting` → `confirming` (the reply is a summary; the client shows a confirm button that sends a confirmation message) → `confirmed`. **The server decides the stage**: `confirming` needs `company_name`, `contact_name` and a valid `email`; `confirmed` needs, in addition, that the previous assistant turn was `confirming` and that the confirming message changed no field. A refused proposal falls back to `confirming` or `collecting` with a server reply. A model or visitor (prompt injection) can therefore never create a lead without the visitor seeing and confirming the summary.
+- On `confirmed`: the lead is created once (`lead_id` is its id; a unique link per conversation), the e-mails are queued, and the conversation is closed.
+- `fallback: true`: the model declined or returned unusable output for this message; `reply` is a fixed text suggesting the form, nothing was stored, and `conversation_id` is `null` if this was the first message.
+- Errors:
+  - `assistant_unavailable` (503): the driver is disabled, or the model API failed (rate limit, overload, network, configuration). API error details are never returned;
+  - `assistant_turn_limit_reached` (409, `details.max_turns` = 30);
+  - `invalid_state_transition` (409, `details.status = confirmed`): the conversation already created its lead;
+  - `conflict` (409): another message of the same conversation was answered meanwhile;
+  - `not_found` (404): unknown conversation, another visitor's (the IP must match the one that started it; stored as an HMAC), or untouched for 24 hours.
+
+**`GET /enterprise-assistant/conversations/{conversation}`** · guest, `enterprise-assistant`, same visitor IP · `app.v1.enterprise-assistant.conversations.show`
+
+Resume after a reload: `{"id", "locale", "stage", "fields", "lead_id", "turns_left", "messages": [{"role": "user"|"assistant", "text", "at"}]}`. `messages` is the readable transcript (the visitor's text and the assistant's replies, never the raw model output). 404 as above; 503 while disabled.
+
+Retention: conversations without a lead are pruned after 30 days (`model:prune`, daily). The ops panel shows each assistant lead's transcript, read-only.
 
 **`GET /billing/payments/{payment}`** · perm:`billing.view`, or the payer · `app.v1.billing.payments.show`
 
@@ -1783,6 +1822,7 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
   "features": {
     "release_scope": "core",
     "sponsorship": true,
+    "enterprise_assistant": false,
     "flags": {"team_management": false, "vendor_directory": true, "integrations_api": false, "csv_import_export": false,
               "sponsorship": true, "bafo_round": false, "sealed_format": false, "advanced_rules": false,
               "final_pricing_window": false, "deletion_approval": false, "deleted_competitions": false,
@@ -1795,7 +1835,7 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
 }
 ```
 
-`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 23 keys of `RELEASE_SCOPE.md` §1.3 in that order, `supplier_import` last (unknown keys ignored, missing keys read as `false`). The core values above are FEEDBACK_R1 §2 (`vendor_directory`, `dark_mode`, `extend_competition` and `supplier_import` on in core). `sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes. `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`.
+`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 23 keys of `RELEASE_SCOPE.md` §1.3 in that order, `supplier_import` last (unknown keys ignored, missing keys read as `false`). The core values above are FEEDBACK_R1 §2 (`vendor_directory`, `dark_mode`, `extend_competition` and `supplier_import` on in core). `sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes. `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`. `features.enterprise_assistant` says whether «مساعد بافو» is available on `/enterprise` (an AI driver is configured: `fake`, or `anthropic` with a key); it is not a release-scope flag and is not in `flags`.
 
 `maintenance.message` is localised. `store_links` and `support` are admin settings (empty strings until set). The local demo seed (`PlatformDemoSeeder`) fills them with clearly marked placeholders on the reserved `bafo.example` domain; real values are set in the admin before release.
 

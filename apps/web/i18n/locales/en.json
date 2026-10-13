@@ -370,7 +370,9 @@
     "results_hidden_until_close": "Results are available after the competition closes.",
     "no_vendors_matched": "No matching suppliers left to invite.",
     "vendor_tag_limit_reached": "You reached the tag limit.",
-    "plan_contact_only": "This plan is quote-based; request a quote from the enterprise page."
+    "plan_contact_only": "This plan is quote-based; request a quote from the enterprise page.",
+    "assistant_unavailable": "The BAFO assistant is not available right now. You can send your request with the form.",
+    "assistant_turn_limit_reached": "This conversation has reached its limit. Finish your request with the form."
   },
   "auth": {
     "session_expired": "Your session has expired. Please sign in again.",
@@ -3861,7 +3863,47 @@
       "submit": "Send request",
       "sent_title": "Thank you. We will contact you within two business days.",
       "sent_body": "We sent a confirmation with a summary of your request to your e-mail.",
-      "back_home": "Back to the home page"
+      "back_home": "Back to the home page",
+      "prefilled": "We filled in the form with what the BAFO assistant gathered. Review it before sending."
+    },
+    "assistant": {
+      "mode_label": "How to request a quote",
+      "mode_chat": "BAFO assistant",
+      "mode_form": "Form",
+      "title": "BAFO assistant",
+      "subtitle": "It gathers your details in a short conversation, then shows you a summary to confirm before anything is sent.",
+      "badge": "AI",
+      "prefer_form": "I prefer the form",
+      "greeting": "Hello, I am the BAFO assistant. I can help you request a quote for the enterprise and semi-government plan, which includes custom settings and features, training for your team, dedicated technical support and ERP integration. Let us start: what is the name of your company or entity?",
+      "log_label": "BAFO assistant conversation",
+      "you": "You",
+      "input_label": "Your message to the BAFO assistant",
+      "input_placeholder": "Type your reply here",
+      "input_hint": "Press Enter to send and Shift+Enter for a new line. Type \"skip\" to pass any optional question.",
+      "send": "Send",
+      "typing": "The BAFO assistant is typing",
+      "chars_left": "Characters left: {count}",
+      "summary_title": "What we have so far",
+      "summary_empty": "The details you mention in the conversation appear here.",
+      "summary_progress": "{filled} of {total}",
+      "confirm": "Confirm and send the request",
+      "confirm_message": "I confirm, send the request",
+      "confirm_hint": "Review the summary, then confirm sending it or tell the assistant what to change.",
+      "edit_in_form": "Edit in the form",
+      "sent_title": "Your request has been sent",
+      "sent_body": "Our sales team will contact you within two business days, and a confirmation e-mail is on its way.",
+      "reference": "Request reference",
+      "retry": "Try again",
+      "failed": "Not sent",
+      "new_conversation": "Start a new conversation",
+      "fallback_hint": "You can finish your request with the form at any time; we fill it in with what we gathered.",
+      "unavailable": "The BAFO assistant is not available right now, so we moved you to the form and filled in what we gathered.",
+      "limit_reached": "This conversation has reached its limit, so we moved you to the form and filled in what we gathered.",
+      "expired": "The previous conversation had ended, so we started a new one.",
+      "rate_limited": "You sent many messages in a short time. Wait a moment and try again, or use the form.",
+      "error": "Your message could not be sent. Try again or use the form.",
+      "turns_left": "Messages left in this conversation: {count}",
+      "ai_note": "The BAFO assistant uses AI and can make mistakes, so we show you a summary of your request to confirm before anything is sent."
     }
   }
 }

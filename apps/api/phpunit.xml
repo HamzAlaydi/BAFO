@@ -40,6 +40,10 @@
         <env name="PUSH_DRIVER" value="log" force="true"/>
         <env name="PDF_DRIVER" value="mpdf" force="true"/>
         <env name="OTP_FAKE_CODE" value="123456" force="true"/>
+        <!-- «مساعد بافو»: never a real key or the network in tests (the anthropic driver is tested
+             through a recording transport). -->
+        <env name="ANTHROPIC_API_KEY" value="" force="true"/>
+        <env name="BAFO_AI_DRIVER" value="fake" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

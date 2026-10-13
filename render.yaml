@@ -32,6 +32,14 @@ services:
         sync: false
       - key: MAIL_PASSWORD
         sync: false
+      # «مساعد بافو» (/enterprise): the Claude API key, set in the Render dashboard, never in the
+      # repo. Left empty, the assistant is off and the page shows the form only.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # `anthropic` uses the key above (no key = off, form only). Set `fake` in the dashboard to show
+      # the scripted assistant without a key, or `disabled` to turn it off with a key set.
+      - key: BAFO_AI_DRIVER
+        value: anthropic
 
   - type: web
     name: bafo-reverb-demo

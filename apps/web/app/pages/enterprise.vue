@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Building2, CircleCheck, GraduationCap, Headset, Network, Send, Settings2, Users } from '@lucide/vue'
+import { Bot, Building2, CircleCheck, FileText, GraduationCap, Headset, Network, Send, Settings2, Users } from '@lucide/vue'
 import { submitEnterpriseLead } from '~/services/billing'
-import { ENTERPRISE_TIMELINES, ERP_SYSTEMS, type EnterpriseTimeline, type ErpSystem } from '~/types/api/billing'
+import { ENTERPRISE_TIMELINES, ERP_SYSTEMS, type EnterpriseAssistantFields, type EnterpriseTimeline, type ErpSystem } from '~/types/api/billing'
 import type { ChoiceOption, SelectOption } from '~/types/ui'
+import { prefillLeadForm } from '~/utils/enterprise-assistant'
 import { ENTERPRISE_MESSAGE_MAX, emptyEnterpriseLeadForm, enterpriseLeadBody, enterpriseLeadIssues } from '~/utils/enterprise-lead'
 
 /**
@@ -12,8 +13,12 @@ import { ENTERPRISE_MESSAGE_MAX, emptyEnterpriseLeadForm, enterpriseLeadBody, en
  * e-mail; money in SAR with the annual / monthly toggle; the ERP select with an "other" text; the
  * honeypot. `POST /enterprise-leads` → the thank-you state; the requester gets a confirmation e-mail.
  *
- * CONTRACT-GAP (§11.2): a conversational AI assistant that collects the same fields is a later phase;
- * it will post to the same endpoint. Nothing of it is built here.
+ * «مساعد بافو»: when the server has an AI driver (`features.enterprise_assistant`), the page opens on
+ * the assistant chat, which gathers the same fields and sends the request once the visitor confirms
+ * the summary. The form stays one click away («أفضّل تعبئة النموذج»), prefilled with what the chat
+ * gathered, and takes over automatically when the assistant is unavailable or the conversation hits
+ * its limit. Before the app config loads (and in SSR) the page shows the form; a visitor who starts
+ * on the form stays there.
  */
 const { t } = useI18n()
 const { message, bind } = useErrorMessage()
@@ -33,7 +38,56 @@ const FEATURES = [
   { key: 'erp', icon: Network },
 ] as const
 
+const appConfig = useAppConfigStore()
+
+type RequestMode = 'assistant' | 'form'
+type FormNotice = 'prefilled' | 'unavailable' | 'limit_reached'
+
+/** The visitor's explicit choice; null = the default (the assistant when available). */
+const preferred = ref<RequestMode | null>(null)
+const assistantDown = ref(false)
+const assistantSent = ref(false)
+const formNotice = ref<FormNotice | null>(null)
+const chatRef = ref<{ focus: () => void, fields: () => EnterpriseAssistantFields } | null>(null)
+const formRef = ref<HTMLFormElement | null>(null)
+
+const assistantAvailable = computed(() => appConfig.enterpriseAssistantEnabled && !assistantDown.value)
+const mode = computed<RequestMode>(() => (assistantAvailable.value ? (preferred.value ?? 'assistant') : 'form'))
+const modeOptions = computed<ChoiceOption<RequestMode>[]>(() => [
+  { value: 'assistant', label: t('enterprise.assistant.mode_chat'), icon: Bot },
+  { value: 'form', label: t('enterprise.assistant.mode_form'), icon: FileText },
+])
+const modeModel = computed<RequestMode | null>({
+  get: () => mode.value,
+  set: (value) => {
+    if (!value || value === mode.value) return
+    if (value === 'form') openForm(chatRef.value?.fields() ?? null, 'prefilled')
+    else {
+      preferred.value = 'assistant'
+      void nextTick(() => chatRef.value?.focus())
+    }
+  },
+})
+
 const form = reactive(emptyEnterpriseLeadForm())
+
+/** Switches to the form, filling its empty fields with what the assistant gathered. */
+function openForm(fields: EnterpriseAssistantFields | null, notice: FormNotice): void {
+  const filled = fields ? prefillLeadForm(form, fields) : []
+  formNotice.value = notice === 'prefilled' && filled.length === 0 ? null : notice
+  preferred.value = 'form'
+  void nextTick(() => formRef.value?.querySelector<HTMLElement>('input:not([type="hidden"]):not([tabindex="-1"])')?.focus())
+}
+
+function onHandover(reason: 'unavailable' | 'limit_reached', fields: EnterpriseAssistantFields): void {
+  assistantDown.value = true
+  openForm(fields, reason)
+}
+
+/** A visitor who starts typing in the form before the config arrives keeps the form. */
+function onFormFocus(): void {
+  if (preferred.value === null) preferred.value = 'form'
+}
 const submitted = ref(false)
 const busy = ref(false)
 const sent = ref(false)
@@ -156,7 +210,8 @@ async function send(): Promise<void> {
     </section>
 
     <section
-      class="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16"
+      class="mx-auto w-full px-4 py-12 sm:px-6 sm:py-16"
+      :class="mode === 'assistant' ? 'max-w-6xl' : 'max-w-3xl'"
       aria-labelledby="enterprise-form-title"
     >
       <h2
@@ -166,10 +221,36 @@ async function send(): Promise<void> {
         {{ t('enterprise.form.title') }}
       </h2>
       <p class="mt-2 text-fg-muted">
-        {{ t('enterprise.form.subtitle') }}
+        {{ mode === 'assistant' ? t('enterprise.assistant.subtitle') : t('enterprise.form.subtitle') }}
       </p>
 
-      <UiCard class="mt-8">
+      <UiSegmented
+        v-if="assistantAvailable && !assistantSent"
+        v-model="modeModel"
+        :options="modeOptions"
+        :label="t('enterprise.assistant.mode_label')"
+        name="enterprise-request-mode"
+        class="mt-6"
+        data-testid="enterprise-mode"
+      />
+
+      <div
+        v-if="assistantAvailable || assistantSent"
+        v-show="mode === 'assistant'"
+        class="mt-8"
+      >
+        <EnterpriseAssistantChat
+          ref="chatRef"
+          @use-form="fields => openForm(fields, 'prefilled')"
+          @handover="onHandover"
+          @sent="assistantSent = true"
+        />
+      </div>
+
+      <UiCard
+        v-show="mode === 'form'"
+        class="mt-8"
+      >
         <div
           v-if="sent"
           class="flex flex-col items-center gap-3 py-8 text-center"
@@ -197,11 +278,21 @@ async function send(): Promise<void> {
         </div>
         <form
           v-else
+          ref="formRef"
           class="relative flex flex-col gap-8"
           novalidate
           data-testid="enterprise-form"
           @submit.prevent="send"
+          @focusin="onFormFocus"
         >
+          <UiAlert
+            v-if="formNotice"
+            :tone="formNotice === 'prefilled' ? 'info' : 'warning'"
+            :role="formNotice === 'prefilled' ? 'status' : 'alert'"
+            data-testid="enterprise-form-notice"
+          >
+            {{ formNotice === 'prefilled' ? t('enterprise.form.prefilled') : t(`enterprise.assistant.${formNotice}`) }}
+          </UiAlert>
           <UiAlert
             v-if="error"
             tone="danger"

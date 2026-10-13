@@ -221,6 +221,10 @@ return [
             'actions' => [
                 'change_status' => 'تغيير الحالة',
             ],
+            'transcript_roles' => [
+                'user' => 'الزائر',
+                'assistant' => 'مساعد بافو',
+            ],
             'fields' => [
                 'received_at' => 'تاريخ الطلب',
                 'company_name' => 'الشركة',
@@ -246,6 +250,12 @@ return [
                 'section_volume' => 'حجم المشتريات',
                 'section_systems' => 'الأنظمة والجدول الزمني',
                 'section_follow_up' => 'المتابعة',
+                'source' => 'المصدر',
+                'section_transcript' => 'محادثة مساعد بافو',
+                'transcript_role' => 'المرسل',
+                'transcript_text' => 'الرسالة',
+                'transcript_at' => 'الوقت',
+                'transcript_empty' => 'لا توجد محادثة محفوظة لهذا الطلب.',
             ],
         ],
         'organizations' => [

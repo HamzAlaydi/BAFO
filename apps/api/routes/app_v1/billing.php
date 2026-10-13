@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Modules\Billing\Http\Controllers\AppV1\CouponController;
+use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseAssistantController;
 use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseLeadController;
 use App\Modules\Billing\Http\Controllers\AppV1\GatewayWebhookController;
 use App\Modules\Billing\Http\Controllers\AppV1\InvoiceController;
@@ -11,6 +12,7 @@ use App\Modules\Billing\Http\Controllers\AppV1\PlanController;
 use App\Modules\Billing\Http\Controllers\AppV1\SponsorshipController;
 use App\Modules\Billing\Http\Controllers\AppV1\SubscriptionCheckoutController;
 use App\Modules\Billing\Http\Controllers\AppV1\SubscriptionController;
+use App\Modules\Billing\Http\Middleware\EnsureEnterpriseAssistantEnabled;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Policies\SponsorshipPolicy;
@@ -38,6 +40,16 @@ Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
     Route::post('enterprise-leads', [EnterpriseLeadController::class, 'store'])
         ->middleware('throttle:guest-forms')
         ->name('enterprise-leads.store');
+
+    // «مساعد بافو»: the AI assistant that gathers the same lead fields in a chat and creates the
+    // lead when the visitor confirms the summary. 503 assistant_unavailable while disabled.
+    Route::middleware([EnsureEnterpriseAssistantEnabled::class, 'throttle:enterprise-assistant'])
+        ->prefix('enterprise-assistant')
+        ->name('enterprise-assistant.')
+        ->group(static function (): void {
+            Route::post('messages', [EnterpriseAssistantController::class, 'store'])->name('messages.store');
+            Route::get('conversations/{conversation}', [EnterpriseAssistantController::class, 'show'])->name('conversations.show');
+        });
 
     Route::post('billing/gateway-webhooks/{gateway}', GatewayWebhookController::class)
         ->where('gateway', '[a-z0-9_]+')

@@ -46,6 +46,11 @@ export type FeatureFlags = Record<FeatureFlag, boolean>
 export interface AppFeatures {
   release_scope: ReleaseScope
   sponsorship: boolean
+  /**
+   * «مساعد بافو» on /enterprise: false while the server's AI driver is disabled (the page then shows
+   * the request-a-quote form only). Not a release-scope flag. Absent from older servers.
+   */
+  enterprise_assistant?: boolean
   flags: FeatureFlags
 }
 

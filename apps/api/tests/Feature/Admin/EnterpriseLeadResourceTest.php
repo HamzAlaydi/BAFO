@@ -10,7 +10,9 @@ use App\Modules\Admin\Filament\Resources\EnterpriseLeads\Pages\ViewEnterpriseLea
 use App\Modules\Admin\Filament\Widgets\PlatformStatsOverview;
 use App\Modules\Admin\Support\PlatformMetrics;
 use App\Modules\Billing\Enums\ErpSystem;
+use App\Modules\Billing\Enums\LeadSource;
 use App\Modules\Billing\Enums\LeadStatus;
+use App\Modules\Billing\Models\EnterpriseAssistantConversation;
 use App\Modules\Billing\Models\EnterpriseLead;
 use App\Modules\Competitions\Models\Comment;
 use App\Modules\Competitions\Models\Competition;
@@ -93,4 +95,35 @@ it('shows the Q&A of a competition read-only in core', function () {
         ->assertCanSeeTableRecords([$question])
         ->assertSee('هل يشمل السعر التوصيل؟')
         ->assertSee($participant->organization->name);
+});
+
+it('shows where a lead came from and the assistant conversation, read-only', function () {
+    $form = EnterpriseLead::factory()->create(['company_name' => 'شركة النموذج']);
+    $assistant = EnterpriseLead::factory()->create(['company_name' => 'شركة المساعد', 'source' => LeadSource::AiAssistant]);
+    EnterpriseAssistantConversation::query()->create([
+        'locale' => 'ar',
+        'ip_hash' => str_repeat('a', 64),
+        'lead_id' => $assistant->id,
+        'stage' => 'confirmed',
+        'turns' => 1,
+        'messages' => [
+            ['role' => 'user', 'content' => 'شركة المساعد', 'at' => '2026-10-14T09:00:00Z'],
+            ['role' => 'assistant', 'content' => '{"reply":"شكراً. ما اسم مسؤول التواصل؟","fields":{},"stage":"collecting"}', 'reply' => 'شكراً. ما اسم مسؤول التواصل؟', 'stage' => 'collecting', 'model' => 'claude-opus-5-5', 'at' => '2026-10-14T09:00:02Z'],
+        ],
+    ]);
+
+    Livewire::test(ListEnterpriseLeads::class)
+        ->filterTable('source', LeadSource::AiAssistant->value)
+        ->assertCanSeeTableRecords([$assistant])
+        ->assertCanNotSeeTableRecords([$form]);
+
+    Livewire::test(ViewEnterpriseLead::class, ['record' => $assistant->public_id])
+        ->assertSee(__('admin.resources.leads.fields.section_transcript'))
+        ->assertSee('مساعد بافو')
+        ->assertSee('شكراً. ما اسم مسؤول التواصل؟')
+        ->assertSee('2026-10-14 12:00')
+        ->assertDontSee('"stage":"collecting"', escape: false);
+
+    Livewire::test(ViewEnterpriseLead::class, ['record' => $form->public_id])
+        ->assertDontSee(__('admin.resources.leads.fields.section_transcript'));
 });

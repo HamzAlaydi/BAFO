@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Services;
 
+use App\Modules\Billing\Services\Assistant\EnterpriseAssistantManager;
 use App\Modules\Platform\Enums\LegalDocumentCode;
 use App\Modules\Platform\Models\LegalDocument;
 use App\Support\Features\Feature;
@@ -19,7 +20,11 @@ use Illuminate\Support\Facades\Date;
  */
 final readonly class AppConfigBuilder
 {
-    public function __construct(private Settings $settings, private FeatureFlags $features) {}
+    public function __construct(
+        private Settings $settings,
+        private FeatureFlags $features,
+        private EnterpriseAssistantManager $assistants,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -59,6 +64,10 @@ final readonly class AppConfigBuilder
                 // Kept for compatibility: always equals flags.sponsorship (scope and Billing's global
                 // switch `sponsorship.enabled`, §15.3); the per-organization flag is separate.
                 'sponsorship' => $flags[Feature::Sponsorship->value],
+                // «مساعد بافو» on /enterprise: false while the AI driver is disabled (no key, or
+                // BAFO_AI_DRIVER=disabled); the web then shows the request-a-quote form only. Not
+                // a release-scope flag, so it is not in `flags`.
+                'enterprise_assistant' => $this->assistants->enabled(),
                 'flags' => $flags,
             ],
             'currency' => 'SAR',

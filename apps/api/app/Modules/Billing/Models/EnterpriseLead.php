@@ -6,6 +6,7 @@ namespace App\Modules\Billing\Models;
 
 use App\Modules\Billing\Database\Factories\EnterpriseLeadFactory;
 use App\Modules\Billing\Enums\ErpSystem;
+use App\Modules\Billing\Enums\LeadSource;
 use App\Modules\Billing\Enums\LeadStatus;
 use App\Modules\Billing\Enums\LeadTimeline;
 use App\Modules\Billing\Enums\ProcurementValuePeriod;
@@ -14,10 +15,13 @@ use App\Support\Money\Casts\MinorAmount;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A request-a-quote lead of the enterprise plan (FEEDBACK_R1 §11.2, `enterprise_leads`). Only the
- * e-mail is required; ops work the lead in the panel through `status` and `admin_notes`.
+ * e-mail is required; ops work the lead in the panel through `status` and `admin_notes`. `source`
+ * says whether it came from the form or from «مساعد بافو» (then `assistantConversation` holds the
+ * transcript).
  *
  * @property int $id
  * @property string $public_id
@@ -38,12 +42,14 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $message
  * @property string $locale
  * @property LeadStatus $status
+ * @property LeadSource $source
  * @property string|null $admin_notes
  * @property int|null $handled_by_admin_id
  * @property string|null $ip
  * @property string|null $user_agent
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property-read EnterpriseAssistantConversation|null $assistantConversation
  */
 class EnterpriseLead extends Model
 {
@@ -71,6 +77,7 @@ class EnterpriseLead extends Model
         'message',
         'locale',
         'status',
+        'source',
         'admin_notes',
         'handled_by_admin_id',
         'ip',
@@ -82,7 +89,18 @@ class EnterpriseLead extends Model
      */
     protected $attributes = [
         'status' => 'new',
+        'source' => 'form',
     ];
+
+    /**
+     * The «مساعد بافو» conversation that created this lead (source `ai_assistant`).
+     *
+     * @return HasOne<EnterpriseAssistantConversation, $this>
+     */
+    public function assistantConversation(): HasOne
+    {
+        return $this->hasOne(EnterpriseAssistantConversation::class, 'lead_id');
+    }
 
     protected static function newFactory(): EnterpriseLeadFactory
     {
@@ -105,6 +123,7 @@ class EnterpriseLead extends Model
             'budget_minor' => MinorAmount::class,
             'timeline' => LeadTimeline::class,
             'status' => LeadStatus::class,
+            'source' => LeadSource::class,
             'handled_by_admin_id' => 'integer',
         ];
     }

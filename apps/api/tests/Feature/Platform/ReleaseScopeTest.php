@@ -243,7 +243,7 @@ describe('GET /app-config', function () {
             ->assertJsonPath('data.features.sponsorship', true);
 
         expect(array_keys($response->json('data.features.flags')))->toBe(Feature::values())
-            ->and(array_keys($response->json('data.features')))->toBe(['release_scope', 'sponsorship', 'flags']);
+            ->and(array_keys($response->json('data.features')))->toBe(['release_scope', 'sponsorship', 'enterprise_assistant', 'flags']);
     })->with(['core' => [ReleaseScope::Core], 'full' => [ReleaseScope::Full]]);
 
     it('keeps features.sponsorship equal to flags.sponsorship', function () {

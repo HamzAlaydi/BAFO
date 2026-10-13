@@ -12,6 +12,9 @@ return [
     'errors' => [
         // FEEDBACK_R1 §18.1.
         'plan_contact_only' => 'This plan is quote-based; request a quote from the enterprise page.',
+        // «مساعد بافو» (the enterprise AI assistant).
+        'assistant_unavailable' => 'The BAFO assistant is not available right now. You can send your request with the form.',
+        'assistant_turn_limit_reached' => 'This conversation has reached its limit. Finish your request with the form; we filled in what you told us.',
         'plan_required' => 'Joining needs an active plan or a sponsored participation pass.',
         'purchase_not_available_on_platform' => 'Purchases are available on the BAFO website only.',
         'billing_profile_incomplete' => 'Complete your organisation billing details before you buy.',
@@ -132,6 +135,15 @@ return [
     ],
 
     'enums' => [
+        'lead_source' => [
+            'form' => 'Form',
+            'ai_assistant' => 'BAFO assistant',
+        ],
+        'assistant_stage' => [
+            'collecting' => 'Collecting details',
+            'confirming' => 'Awaiting confirmation',
+            'confirmed' => 'Sent',
+        ],
         'lead_status' => [
             'new' => 'New',
             'contacted' => 'Contacted',
@@ -299,6 +311,37 @@ return [
             'timeline' => 'Timeline',
             'message' => 'Your message',
             'website_url' => 'Website',
+        ],
+    ],
+
+    // «مساعد بافو»: server replies (when the server overrides the model) and the fake driver's script.
+    'assistant' => [
+        'fallback' => 'Sorry, I could not process that message. You can try again, or send your request with the form on this page.',
+        'need_required' => 'To send your request I first need: :fields.',
+        'confirm_first' => 'Before I send anything, please review the summary of your request and confirm it, or tell me what to change.',
+        'confirm_changed' => 'I updated your details. Please review the summary again and confirm sending it.',
+        'transcript' => 'BAFO assistant conversation',
+        'fake' => [
+            'questions' => [
+                'company_name' => 'What is the name of your company or entity?',
+                'contact_name' => 'Who should we contact?',
+                'email' => 'What e-mail address should we use?',
+                'phone' => 'What is your mobile number? You can type "skip".',
+                'team' => 'How many procurement staff do you have, and how many users do you expect on the platform?',
+                'procurement_value' => 'What is your approximate procurement value in Saudi riyals, annual or monthly?',
+                'erp' => 'Which ERP do you use: SAP, Oracle, Microsoft Dynamics, Odoo, another system, or none?',
+                'suppliers' => 'How many active suppliers do you have, and how many of them are approved?',
+                'budget' => 'What budget is allocated for the new system, in Saudi riyals?',
+                'timeline' => 'When would you like to start: immediately, within 3, 6 or 12 months, or are you still exploring?',
+                'message' => 'Are there any needs or features you would like to add?',
+            ],
+            'ack' => 'Thank you.',
+            'invalid_email' => 'I could not find an e-mail address in your message.',
+            'required' => 'I need this to send your request.',
+            'summary_intro' => 'Here is a summary of your request:',
+            'summary_confirm' => 'Shall I send it? Reply "yes" to confirm, or switch to the form to change any detail.',
+            'confirm_again' => 'To send it, reply "yes", or switch to the form to change any detail.',
+            'sent' => 'Your request has been sent. Our sales team will contact you within two business days, and a confirmation e-mail is on its way.',
         ],
     ],
 

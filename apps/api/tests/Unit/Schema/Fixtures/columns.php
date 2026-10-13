@@ -191,7 +191,11 @@ return [
         'id', 'public_id', 'company_name', 'contact_name', 'email', 'phone', 'procurement_staff_count',
         'users_count', 'procurement_value_minor', 'procurement_value_period', 'erp_system', 'erp_other',
         'active_suppliers_count', 'approved_suppliers_count', 'budget_minor', 'timeline', 'message', 'locale',
-        'status', 'admin_notes', 'handled_by_admin_id', 'ip', 'user_agent', 'created_at', 'updated_at',
+        'status', 'admin_notes', 'handled_by_admin_id', 'ip', 'user_agent', 'created_at', 'updated_at', 'source',
+    ],
+    'enterprise_assistant_conversations' => [
+        'id', 'public_id', 'locale', 'messages', 'fields', 'stage', 'turns', 'ip_hash', 'lead_id', 'created_at',
+        'updated_at',
     ],
     'coupons' => [
         'id', 'public_id', 'code', 'kind', 'discount_type', 'percent_bps', 'amount_minor', 'balance_minor',

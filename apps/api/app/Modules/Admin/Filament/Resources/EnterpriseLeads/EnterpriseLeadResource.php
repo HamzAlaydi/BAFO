@@ -15,14 +15,17 @@ use App\Modules\Admin\Filament\Support\ModuleAction;
 use App\Modules\Admin\Support\AdminActor;
 use App\Modules\Billing\Actions\ChangeEnterpriseLeadStatus;
 use App\Modules\Billing\Enums\ErpSystem;
+use App\Modules\Billing\Enums\LeadSource;
 use App\Modules\Billing\Enums\LeadStatus;
 use App\Modules\Billing\Enums\LeadTimeline;
 use App\Modules\Billing\Models\EnterpriseLead;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -33,9 +36,10 @@ use Filament\Tables\Table;
 use UnitEnum;
 
 /**
- * «العملاء المحتملون» / "Leads" (FEEDBACK_R1 §16): the enterprise plan's request-a-quote form.
- * List, view and change status (Billing `ChangeEnterpriseLeadStatus`). No create or delete.
- * Core.
+ * «العملاء المحتملون» / "Leads" (FEEDBACK_R1 §16): the enterprise plan's request-a-quote form and
+ * «مساعد بافو», its AI assistant (`source`). List, view and change status (Billing
+ * `ChangeEnterpriseLeadStatus`); an assistant lead shows its conversation, read-only. No create or
+ * delete. Core.
  */
 final class EnterpriseLeadResource extends AdminResource
 {
@@ -78,12 +82,16 @@ final class EnterpriseLeadResource extends AdminResource
                         : null),
                 TextColumn::make('timeline')->label(self::field('timeline'))->placeholder('—')
                     ->formatStateUsing(static fn (mixed $state): ?string => Display::enum($state)),
+                TextColumn::make('source')->label(self::field('source'))->badge()->toggleable()
+                    ->formatStateUsing(static fn (mixed $state): ?string => Display::enum($state))
+                    ->color(static fn (mixed $state): string => $state === LeadSource::AiAssistant ? 'info' : 'gray'),
                 TextColumn::make('status')->label(self::field('status'))->badge()
                     ->formatStateUsing(static fn (mixed $state): ?string => Display::enum($state))
                     ->color(static fn (mixed $state): string => Display::color($state)),
             ])
             ->filters([
                 SelectFilter::make('status')->label(self::field('status'))->options(Display::options(LeadStatus::class)),
+                SelectFilter::make('source')->label(self::field('source'))->options(Display::options(LeadSource::class)),
                 SelectFilter::make('erp_system')->label(self::field('erp_system'))->options(Display::options(ErpSystem::class)),
                 SelectFilter::make('timeline')->label(self::field('timeline'))->options(Display::options(LeadTimeline::class)),
             ])
@@ -124,6 +132,7 @@ final class EnterpriseLeadResource extends AdminResource
                 TextEntry::make('phone')->label(self::field('phone'))->placeholder('—'),
                 TextEntry::make('locale')->label(self::field('locale')),
                 TextEntry::make('created_at')->label(self::field('received_at'))->dateTime(Display::DATE_TIME),
+                TextEntry::make('source')->label(self::field('source'))->badge()->formatStateUsing($enum),
             ]),
             Section::make(self::field('section_volume'))->columns(3)->schema([
                 TextEntry::make('procurement_staff_count')->label(self::field('procurement_staff_count'))->placeholder('—'),
@@ -148,7 +157,33 @@ final class EnterpriseLeadResource extends AdminResource
                 TextEntry::make('admin_notes')->label(self::field('admin_notes'))->placeholder('—')->columnSpan(2),
                 TextEntry::make('ip')->label(self::field('ip'))->placeholder('—'),
             ]),
+            Section::make(self::field('section_transcript'))
+                ->visible(static fn (EnterpriseLead $record): bool => $record->source === LeadSource::AiAssistant)
+                ->collapsible()
+                ->schema([self::transcript()]),
         ]);
+    }
+
+    /**
+     * The «مساعد بافو» conversation that created the lead: the visitor's messages and the
+     * assistant's replies as people read them (never the raw model output). Read-only.
+     */
+    public static function transcript(): RepeatableEntry
+    {
+        return RepeatableEntry::make('transcript')
+            ->hiddenLabel()
+            ->placeholder(self::field('transcript_empty'))
+            ->state(static fn (EnterpriseLead $record): array => $record->assistantConversation?->displayMessages() ?? [])
+            ->columns(6)
+            ->schema([
+                TextEntry::make('role')->label(self::field('transcript_role'))->badge()
+                    ->formatStateUsing(static fn (mixed $state): string => is_string($state) ? Lang::get('resources.leads.transcript_roles.'.$state) : '—')
+                    ->color(static fn (mixed $state): string => $state === 'assistant' ? 'info' : 'gray'),
+                TextEntry::make('text')->label(self::field('transcript_text'))->columnSpan(4)
+                    ->extraAttributes(['style' => 'white-space: pre-line']),
+                TextEntry::make('at')->label(self::field('transcript_at'))->placeholder('—')
+                    ->formatStateUsing(static fn (mixed $state): ?string => is_string($state) ? Display::dateTime(CarbonImmutable::parse($state)) : null),
+            ]);
     }
 
     public static function getPages(): array

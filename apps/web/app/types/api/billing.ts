@@ -1,5 +1,5 @@
 /** Billing: plans, subscriptions, payments, invoices, vouchers, coupons and sponsorship (API.md §1.7, §2.10). */
-import type { Currency, IsoDate, IsoDateTime, PlanRef, Ulid } from './common'
+import type { AppLocale, Currency, IsoDate, IsoDateTime, PlanRef, Ulid } from './common'
 import type { Coverage, InvitationInput } from './competitions'
 import type { SubscriptionSource, SubscriptionStatus } from './identity'
 
@@ -65,6 +65,70 @@ export interface EnterpriseLeadRequest {
   timeline?: EnterpriseTimeline | null
   message?: string | null
   website_url: string
+}
+
+/** «مساعد بافو» (the enterprise AI assistant): where the conversation is; the server decides it. */
+export type EnterpriseAssistantStage = 'collecting' | 'confirming' | 'confirmed'
+
+/**
+ * The lead fields the assistant has gathered, validated by the server: the same names and units as
+ * `EnterpriseLeadRequest` (money in halalas), every key present, `null` when unknown or skipped.
+ */
+export interface EnterpriseAssistantFields {
+  company_name: string | null
+  contact_name: string | null
+  email: string | null
+  phone: string | null
+  procurement_staff_count: number | null
+  users_count: number | null
+  procurement_value_minor: number | null
+  procurement_value_period: 'annual' | 'monthly' | null
+  erp_system: ErpSystem | null
+  erp_other: string | null
+  active_suppliers_count: number | null
+  approved_suppliers_count: number | null
+  budget_minor: number | null
+  timeline: EnterpriseTimeline | null
+  message: string | null
+}
+
+/** `POST /enterprise-assistant/messages` (guest). The browser sends nothing else. */
+export interface EnterpriseAssistantMessageRequest {
+  /** Absent on the first message; then the `conversation_id` of the previous reply. */
+  conversation_id?: Ulid
+  /** ≤ 2000 characters. */
+  message: string
+}
+
+/** The answer to a visitor message. */
+export interface EnterpriseAssistantReply {
+  /** `null` only when the first message got a `fallback` reply (nothing was stored). */
+  conversation_id: Ulid | null
+  reply: string
+  fields: EnterpriseAssistantFields
+  stage: EnterpriseAssistantStage
+  /** The lead created on confirmation (`stage = confirmed`), else null. */
+  lead_id: Ulid | null
+  turns_left: number
+  /** The model could not answer this message; the reply suggests the form and nothing was stored. */
+  fallback: boolean
+}
+
+export interface EnterpriseAssistantMessage {
+  role: 'user' | 'assistant'
+  text: string
+  at: IsoDateTime | null
+}
+
+/** `GET /enterprise-assistant/conversations/{id}` (guest, same visitor only): resume after a reload. */
+export interface EnterpriseAssistantConversation {
+  id: Ulid
+  locale: AppLocale
+  stage: EnterpriseAssistantStage
+  fields: EnterpriseAssistantFields
+  lead_id: Ulid | null
+  turns_left: number
+  messages: EnterpriseAssistantMessage[]
 }
 
 export interface CustomQuote {

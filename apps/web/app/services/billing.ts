@@ -8,6 +8,9 @@ import type {
   BillingInterval,
   CouponValidation,
   CustomQuote,
+  EnterpriseAssistantConversation,
+  EnterpriseAssistantMessageRequest,
+  EnterpriseAssistantReply,
   EnterpriseLeadRequest,
   Invoice,
   Payment,
@@ -38,6 +41,21 @@ export function fetchPlans(): Promise<Plan[]> {
 /** Guest RFQ for the enterprise plan (FEEDBACK_R1 §11.2): 201 `{id}`; `throttle:guest-forms`. */
 export function submitEnterpriseLead(body: EnterpriseLeadRequest): Promise<{ id: string }> {
   return sendData<{ id: string }>('POST', '/enterprise-leads', body)
+}
+
+/**
+ * «مساعد بافو» (guest, limiter `enterprise-assistant`): one visitor message, the assistant's reply and
+ * the state the server kept. 503 `assistant_unavailable` (disabled or the model is down), 409
+ * `assistant_turn_limit_reached` / `invalid_state_transition` (already sent) / `conflict`, 404 for a
+ * conversation of another visitor, 429 when rate limited.
+ */
+export function sendEnterpriseAssistantMessage(body: EnterpriseAssistantMessageRequest): Promise<EnterpriseAssistantReply> {
+  return sendData<EnterpriseAssistantReply>('POST', '/enterprise-assistant/messages', body)
+}
+
+/** Resume a conversation after a reload (same visitor only; 404 otherwise or after 24 h). */
+export function fetchEnterpriseAssistantConversation(id: string): Promise<EnterpriseAssistantConversation> {
+  return getData<EnterpriseAssistantConversation>(`/enterprise-assistant/conversations/${seg(id)}`)
 }
 
 /** `seats_out_of_range` (422) outside the custom bounds. */
