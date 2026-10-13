@@ -163,7 +163,12 @@ class ParticipantCompetitionCard extends StatelessWidget {
   Widget? _countdown() {
     if (item.needsAction) {
       final deadline = item.joinDeadline ?? item.invitationCutoffAt;
-      return deadline == null ? null : _JoinBy(deadline: deadline);
+      return deadline == null
+          ? null
+          : _JoinBy(
+              deadline: deadline,
+              untilClose: joinsUntilClose(deadline, item.effectiveCloseAt),
+            );
     }
     final (target, deadline) = switch (item.status) {
       CompetitionStatus.live => (CountdownTarget.closes, item.effectiveCloseAt),
@@ -198,23 +203,28 @@ class ParticipantCompetitionCard extends StatelessWidget {
         ],
       );
     }
+    // FEEDBACK_R1.md §7.1: the invitation shows before subscribing, with
+    // what to do on the web. Information only, no purchase button.
     if (state == AccessState.planRequired) {
-      return Row(
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: BafoButton.tonal(
-              label: l10n.invitationsPlanRequiredMore,
-              icon: Icons.info_outline_rounded,
-              onPressed: onAccessInfo,
-            ),
+          InfoNotice(
+            key: const Key('card-plan-required'),
+            tone: StatusTone.warning,
+            icon: Icons.workspace_premium_outlined,
+            message: l10n.invitationsPlanRequiredInfo,
           ),
-          const SizedBox(width: BafoSpacing.sm),
-          Expanded(
-            child: BafoButton.outline(
-              label: l10n.invitationsDeclineAction,
-              onPressed: offline ? null : onDecline,
+          if (onDecline != null) ...[
+            const SizedBox(height: BafoSpacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: BafoButton.outline(
+                label: l10n.invitationsDeclineAction,
+                onPressed: offline ? null : onDecline,
+              ),
             ),
-          ),
+          ],
         ],
       );
     }
@@ -239,9 +249,12 @@ class ParticipantCompetitionCard extends StatelessWidget {
 }
 
 class _JoinBy extends StatelessWidget {
-  const _JoinBy({required this.deadline});
+  const _JoinBy({required this.deadline, this.untilClose = false});
 
   final DateTime deadline;
+
+  /// FEEDBACK_R1.md §7.2: «يمكنك الانضمام حتى إغلاق المنافسة».
+  final bool untilClose;
 
   @override
   Widget build(BuildContext context) {
@@ -256,9 +269,11 @@ class _JoinBy extends StatelessWidget {
         const SizedBox(width: BafoSpacing.xs),
         Flexible(
           child: Text(
-            context.l10n.invitationsJoinBy(
-              BafoDateFormat.dateTime(deadline, context.languageCode),
-            ),
+            untilClose
+                ? context.l10n.invitationsJoinUntilClose
+                : context.l10n.invitationsJoinBy(
+                    BafoDateFormat.dateTime(deadline, context.languageCode),
+                  ),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

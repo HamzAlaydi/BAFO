@@ -69,6 +69,9 @@ final class ParticipantStats extends Equatable {
 /// Home alert codes (API.md §2.13). Mobile shows them without purchase
 /// actions (SCREENS.md §3.2).
 enum HomeAlertCode implements WireEnum {
+  /// Invitations wait while the organisation has no plan (FEEDBACK_R1.md
+  /// §7.1, `params.count`). The server sends it first.
+  invitationsWaitingPlan('invitations_waiting_plan'),
   subscriptionExpiring('subscription_expiring'),
   subscriptionExpired('subscription_expired'),
   planRequired('plan_required'),
@@ -99,6 +102,12 @@ final class HomeAlert extends Equatable {
 
   int? get daysLeft {
     final value = params['days_left'];
+    return value is int ? value : null;
+  }
+
+  /// `params.count` of `invitations_waiting_plan`.
+  int? get count {
+    final value = params['count'];
     return value is int ? value : null;
   }
 

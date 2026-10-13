@@ -9,6 +9,7 @@ use App\Modules\Admin\Enums\OpsSurface;
 use App\Modules\Admin\Filament\Resources\Competitions\Pages\ListCompetitions;
 use App\Modules\Admin\Filament\Resources\Competitions\Pages\ViewCompetition;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\AwardsRelationManager;
+use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\CommentsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\ExtensionsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\InvitationsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\OffersRelationManager;
@@ -201,6 +202,7 @@ final class CompetitionResource extends AdminResource
             ParticipantsRelationManager::class,
             OffersRelationManager::class,
             ExtensionsRelationManager::class,
+            CommentsRelationManager::class,
             RejectionsRelationManager::class,
             AwardsRelationManager::class,
         ];

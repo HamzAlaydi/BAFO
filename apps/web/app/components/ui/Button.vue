@@ -32,6 +32,7 @@ const isDisabled = computed(() => props.disabled || props.loading)
 const variantClasses: Record<ButtonVariant, string> = {
   'primary': 'bg-primary text-primary-fg shadow-xs hover:bg-primary-hover',
   'secondary': 'border border-line bg-surface text-fg shadow-xs hover:bg-surface-muted',
+  'outline': 'border border-primary bg-surface text-primary shadow-xs hover:bg-primary-soft',
   'ghost': 'text-fg hover:bg-surface-muted',
   'danger': 'bg-danger text-danger-fg shadow-xs hover:bg-danger-hover',
   'danger-ghost': 'text-danger hover:bg-danger-soft',

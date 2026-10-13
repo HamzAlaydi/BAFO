@@ -134,7 +134,7 @@ describe('attachments', function (): void {
 });
 
 describe('Q&A comments', function (): void {
-    it('lets a participant ask, and the issuer reply; participants see aliases only', function (): void {
+    it('lets a participant ask, and the issuer reply; other participants see no name or alias (FEEDBACK_R1 §9.1)', function (): void {
         Event::fake([CommentPosted::class]);
         $competition = Competition::factory()->live()->create(['organization_id' => $this->org->id]);
         [$asker, $askerOrg, $askerOwner] = Fixtures::participant($competition);
@@ -160,7 +160,8 @@ describe('Q&A comments', function (): void {
         Fixtures::signIn($otherOwner);
         $response = $this->getJson("/api/app/v1/competitions/{$competition->public_id}/comments")
             ->assertOk()
-            ->assertJsonPath('data.0.author', ['kind' => 'participant', 'alias_no' => $asker->alias_no])
+            ->assertJsonPath('data.0.author', ['kind' => 'participant'])
+            ->assertJsonPath('data.0.visibility', 'public')
             ->assertJsonPath('data.0.replies.0.author.kind', 'issuer')
             ->assertJsonStructure(['meta' => ['pagination']]);
 
@@ -189,9 +190,9 @@ describe('Q&A comments', function (): void {
             ->assertCreated();
     });
 
-    it('refuses invitees (403) and strangers (404)', function (): void {
+    it('refuses declined invitees (403) and strangers (404)', function (): void {
         $competition = Competition::factory()->live()->create(['organization_id' => $this->org->id]);
-        [, , $inviteeOwner] = Fixtures::invitee($competition, status: InvitationStatus::Viewed);
+        [, , $inviteeOwner] = Fixtures::invitee($competition, status: InvitationStatus::Declined);
 
         Fixtures::signIn($inviteeOwner);
         $this->postJson("/api/app/v1/competitions/{$competition->public_id}/comments", ['body' => 'سؤال'])->assertForbidden();

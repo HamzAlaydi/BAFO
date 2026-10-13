@@ -39,4 +39,7 @@ return [
         'logo_path' => 'mail/brand/bafo-mark.png',
     ],
 
+    // FEEDBACK_R1 §12.3: /dev/mail-previews outside `local` (never in production).
+    'mail_preview' => (bool) env('DEMO_MAIL_PREVIEW', false),
+
 ];

@@ -9,6 +9,7 @@ export 'package:bafo/widgets/bafo_card.dart';
 export 'package:bafo/widgets/bafo_dropdown.dart';
 export 'package:bafo/widgets/bafo_text_field.dart';
 export 'package:bafo/widgets/bafo_toast.dart';
+export 'package:bafo/widgets/brand_chevron.dart';
 export 'package:bafo/widgets/brand_mark.dart';
 export 'package:bafo/widgets/competition_chips.dart';
 export 'package:bafo/widgets/competition_countdown.dart';

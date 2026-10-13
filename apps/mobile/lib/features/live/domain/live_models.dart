@@ -44,12 +44,62 @@ enum ExtensionReason implements WireEnum {
       parseWireOrNull(values, raw, unknown);
 }
 
+/// `last_change.signal` (FEEDBACK_R1.md §6.1): computed by the server per
+/// recipient. Clients play a sound, vibrate and show a toast for it; they
+/// never derive one themselves. Unknown values are ignored.
+enum LiveSignal implements WireEnum {
+  /// Participant: the own offer took the lead.
+  becameLeader('became_leader'),
+
+  /// Participant: a new own offer and still leading.
+  keptLead('kept_lead'),
+
+  /// Participant: another participant took the lead from the viewer.
+  lostLead('lost_lead'),
+
+  /// Participant: the own offer was received but does not lead.
+  offerNotLeading('offer_not_leading'),
+
+  /// Issuer: the best offer improved.
+  bestImproved('best_improved'),
+
+  /// Issuer: a new offer arrived without improving the best one.
+  offerNoImprovement('offer_no_improvement'),
+  unknown('unknown');
+
+  const LiveSignal(this.wire);
+
+  @override
+  final String wire;
+
+  /// Null for null or unknown values (clients ignore what they do not
+  /// know).
+  static LiveSignal? parse(Object? raw) {
+    final value = parseWireOrNull(values, raw, unknown);
+    return value == unknown ? null : value;
+  }
+
+  /// Debounce priority (§6.2): within 1.5 s only the highest plays.
+  /// `lost_lead > became_leader > offer_not_leading > kept_lead`, and for
+  /// the issuer `best_improved > offer_no_improvement`.
+  int get priority => switch (this) {
+    lostLead => 4,
+    becameLeader => 3,
+    offerNotLeading => 2,
+    keptLead => 1,
+    bestImproved => 2,
+    offerNoImprovement => 1,
+    unknown => 0,
+  };
+}
+
 final class LastChange extends Equatable {
-  const LastChange({required this.kind, this.reason});
+  const LastChange({required this.kind, this.reason, this.signal});
 
   factory LastChange.fromJson(Json json) => LastChange(
     kind: LastChangeKind.parse(json['kind']),
     reason: ExtensionReason.parse(json['reason']),
+    signal: LiveSignal.parse(json['signal']),
   );
 
   static const LastChange snapshot = LastChange(kind: LastChangeKind.snapshot);
@@ -57,8 +107,11 @@ final class LastChange extends Equatable {
   final LastChangeKind kind;
   final ExtensionReason? reason;
 
+  /// The recipient's signal; null for REST resyncs and replays.
+  final LiveSignal? signal;
+
   @override
-  List<Object?> get props => [kind, reason];
+  List<Object?> get props => [kind, reason, signal];
 }
 
 /// The minimum improvement: an amount or basis points (at most one is set).
@@ -467,6 +520,7 @@ final class LiveMetrics extends Equatable {
     this.participantsWithOffers = 0,
     this.invitationsCount = 0,
     this.improvementVsStartBps,
+    this.bestImprovementsCount = 0,
   });
 
   factory LiveMetrics.fromJson(Json json) => LiveMetrics(
@@ -475,6 +529,7 @@ final class LiveMetrics extends Equatable {
     participantsWithOffers: json.intOrNull('participants_with_offers') ?? 0,
     invitationsCount: json.intOrNull('invitations_count') ?? 0,
     improvementVsStartBps: json.intOrNull('improvement_vs_start_bps'),
+    bestImprovementsCount: json.intOrNull('best_improvements_count') ?? 0,
   );
 
   final int offersCount;
@@ -483,8 +538,11 @@ final class LiveMetrics extends Equatable {
   final int invitationsCount;
 
   /// Server-signed: positive is better for the issuer (savings for a tender,
-  /// uplift for an auction). Never recompute it.
+  /// uplift for an auction). Never recompute it. Null while blind.
   final int? improvementVsStartBps;
+
+  /// How many offers improved the best one (shown while blind too).
+  final int bestImprovementsCount;
 
   @override
   List<Object?> get props => [
@@ -493,7 +551,31 @@ final class LiveMetrics extends Equatable {
     participantsWithOffers,
     invitationsCount,
     improvementVsStartBps,
+    bestImprovementsCount,
   ];
+}
+
+/// One row of the issuer snapshot's `activity` (FEEDBACK_R1.md §5.2): the
+/// last accepted offers, newest first, without amounts or identities.
+final class LiveActivity extends Equatable {
+  const LiveActivity({
+    required this.seq,
+    required this.acceptedAt,
+    required this.improvedBest,
+  });
+
+  factory LiveActivity.fromJson(Json json) => LiveActivity(
+    seq: json.integer('seq'),
+    acceptedAt: json.date('accepted_at'),
+    improvedBest: json.flag('improved_best'),
+  );
+
+  final int seq;
+  final DateTime acceptedAt;
+  final bool improvedBest;
+
+  @override
+  List<Object?> get props => [seq, acceptedAt, improvedBest];
 }
 
 /// The issuer's view of a running BAFO round in the snapshot.
@@ -542,6 +624,8 @@ final class IssuerLiveSnapshot extends Equatable {
     this.metrics = const LiveMetrics(),
     this.onlineParticipantsCount = 0,
     this.bafo,
+    this.issuerView,
+    this.activity = const [],
   });
 
   factory IssuerLiveSnapshot.fromJson(Json json) => IssuerLiveSnapshot(
@@ -563,6 +647,8 @@ final class IssuerLiveSnapshot extends Equatable {
     bafo: json.parse('bafo', IssuerBafoProgress.fromJson),
     lastChange:
         json.parse('last_change', LastChange.fromJson) ?? LastChange.snapshot,
+    issuerView: IssuerView.parse(json['issuer_view']),
+    activity: json.list('activity', LiveActivity.fromJson),
   );
 
   final int v;
@@ -575,6 +661,8 @@ final class IssuerLiveSnapshot extends Equatable {
   final DateTime? effectiveCloseAt;
   final DateTime? hardStopAt;
   final int extensionCount;
+
+  /// Null while blind (and while sealed or without offers).
   final LiveLeader? leader;
 
   /// Null without a reserve price (or while sealed).
@@ -584,6 +672,16 @@ final class IssuerLiveSnapshot extends Equatable {
   final int onlineParticipantsCount;
   final IssuerBafoProgress? bafo;
   final LastChange lastChange;
+
+  /// `full`, `sealed_until_close` or `blind_until_close` (server-decided).
+  final IssuerView? issuerView;
+
+  /// The last 20 accepted offers, newest first (no amounts, no names).
+  final List<LiveActivity> activity;
+
+  /// Amounts, ranking, identities and the leader stay hidden until the
+  /// close (FEEDBACK_R1.md §5.2, D-R1-01).
+  bool get isBlind => issuerView == IssuerView.blindUntilClose;
 
   @override
   List<Object?> get props => [
@@ -604,6 +702,8 @@ final class IssuerLiveSnapshot extends Equatable {
     onlineParticipantsCount,
     bafo,
     lastChange,
+    issuerView,
+    activity,
   ];
 }
 
@@ -639,29 +739,32 @@ final class MyOffer extends Equatable {
 }
 
 /// `OfferLogEntry` (issuer `GET …/offers/log`, realtime `offer.accepted`).
+/// While the issuer is blind (FEEDBACK_R1.md §5.2) `participant` and
+/// `amount_minor` are null: the row is anonymous.
 final class OfferLogEntry extends Equatable {
   const OfferLogEntry({
     required this.id,
     required this.seq,
-    required this.participantId,
-    required this.aliasNo,
     required this.stage,
     required this.acceptedAt,
+    this.participantId,
+    this.aliasNo,
     this.organizationId,
     this.organizationName,
     this.amountMinor,
     this.channel,
     this.voided = false,
+    this.improvedBest,
   });
 
   factory OfferLogEntry.fromJson(Json json) {
-    final participant = json.obj('participant');
-    final organization = participant.objOrNull('organization') ?? const {};
+    final participant = json.objOrNull('participant');
+    final organization = participant?.objOrNull('organization') ?? const {};
     return OfferLogEntry(
       id: json.str('id'),
       seq: json.integer('seq'),
-      participantId: participant.str('id'),
-      aliasNo: participant.integer('alias_no'),
+      participantId: participant?.strOrNull('id'),
+      aliasNo: participant?.intOrNull('alias_no'),
       organizationId: organization.strOrNull('id'),
       organizationName: organization.strOrNull('name'),
       amountMinor: json.intOrNull('amount_minor'),
@@ -669,13 +772,16 @@ final class OfferLogEntry extends Equatable {
       acceptedAt: json.date('accepted_at'),
       channel: json.strOrNull('channel'),
       voided: json.flag('voided'),
+      improvedBest: json.boolOrNull('improved_best'),
     );
   }
 
   final String id;
   final int seq;
-  final String participantId;
-  final int aliasNo;
+
+  /// Null while the issuer is blind (anonymous row).
+  final String? participantId;
+  final int? aliasNo;
   final String? organizationId;
   final String? organizationName;
 
@@ -687,6 +793,12 @@ final class OfferLogEntry extends Equatable {
   /// `web`, `ios`, `android` or `api`.
   final String? channel;
   final bool voided;
+
+  /// Whether this offer improved the best one when it arrived; null from a
+  /// server that does not send it.
+  final bool? improvedBest;
+
+  bool get isAnonymous => participantId == null;
 
   @override
   List<Object?> get props => [
@@ -701,6 +813,7 @@ final class OfferLogEntry extends Equatable {
     acceptedAt,
     channel,
     voided,
+    improvedBest,
   ];
 }
 

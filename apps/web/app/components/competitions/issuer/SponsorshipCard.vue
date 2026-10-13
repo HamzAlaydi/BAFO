@@ -6,14 +6,37 @@ import type { Sponsorship, SponsorshipMode } from '~/types/api/billing'
 /**
  * Covered participation fees for a published competition (SCREENS W17 `SponsorshipCard`): mode and
  * cap, funded passes, the pass counters, status, unused passes and the voucher once issued. "Change"
- * updates the mode and cap while the server allows it (`sponsorship_locked` after funding).
+ * updates the mode and cap while the server allows it (`sponsorship_locked` after funding). In core
+ * (no `advanced_rules`, FEEDBACK_R1 §14) the mode is the single switch «تغطية رسوم المشاركة للمدعوين»
+ * (`all` ↔ `none`) for the invitations still to come; the cap is not offered.
  */
 const props = defineProps<{ competitionId: string, sponsorship: Sponsorship, canManage: boolean }>()
 const emit = defineEmits<{ updated: [sponsorship: Sponsorship] }>()
 
 const { t } = useI18n()
 const toast = useToast()
+const features = useFeatures()
+const money = useMoney()
 const { message } = useErrorMessage()
+const advanced = computed(() => features.enabled('advanced_rules'))
+const switchBusy = ref(false)
+
+/** Core switch, saved at once; the card shows the server state only (no optimistic toggle). */
+async function setCoverAll(value: boolean): Promise<void> {
+  if (switchBusy.value) return
+  switchBusy.value = true
+  error.value = null
+  try {
+    emit('updated', await updateSponsorship(props.competitionId, { mode: value ? 'all' : 'none', max_passes: null }))
+    toast.success(t('sponsorship.fees.saved'))
+  }
+  catch (cause) {
+    error.value = message(cause)
+  }
+  finally {
+    switchBusy.value = false
+  }
+}
 
 const editing = ref(false)
 const mode = ref<SponsorshipMode | null>(props.sponsorship.mode)
@@ -62,7 +85,7 @@ async function save(): Promise<void> {
 <template>
   <UiCard :title="t('sponsorship.summary.title')">
     <template
-      v-if="canManage && !editing && sponsorship.status !== 'settled'"
+      v-if="advanced && canManage && !editing && sponsorship.status !== 'settled'"
       #actions
     >
       <UiButton
@@ -124,6 +147,22 @@ async function save(): Promise<void> {
       v-else
       class="flex flex-col gap-4"
     >
+      <template v-if="!advanced && canManage && sponsorship.status !== 'settled'">
+        <UiSwitch
+          :model-value="sponsorship.mode !== 'none'"
+          :label="t('sponsorship.fees.cover_switch')"
+          :description="t('sponsorship.fees.cover_switch_hint', { price: money.format(sponsorship.unit_price_minor) })"
+          :disabled="switchBusy"
+          data-testid="sponsorship-cover-switch"
+          @update:model-value="setCoverAll"
+        />
+        <UiAlert
+          v-if="error"
+          tone="danger"
+        >
+          {{ error }}
+        </UiAlert>
+      </template>
       <div class="flex flex-wrap items-center gap-2">
         <UiBadge
           tone="info"
@@ -131,7 +170,11 @@ async function save(): Promise<void> {
         >
           {{ t(`sponsorship.mode.${sponsorship.mode}.title`) }}
         </UiBadge>
-        <UiBadge tone="neutral">
+        <!-- No record yet (mode «none», never configured): the API sends `status: null`. -->
+        <UiBadge
+          v-if="sponsorship.status"
+          tone="neutral"
+        >
           {{ t(`sponsorship.status.${sponsorship.status}`) }}
         </UiBadge>
         <span

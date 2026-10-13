@@ -70,6 +70,8 @@ return [
         'sponsorship.enabled' => true,
         'sponsorship.pass_price_tender_minor' => 20_000,
         'sponsorship.pass_price_auction_minor' => 20_000,
+        // FEEDBACK_R1 §11.2: where new enterprise leads are announced (empty: nowhere).
+        'sales.leads_notify_email' => '',
     ],
 
 ];

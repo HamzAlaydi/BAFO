@@ -29,6 +29,13 @@ abstract final class PreferenceKeys {
   /// (RELEASE_SCOPE.md FQ6). Titles and prices of a draft, never credentials.
   static const String issuerCreateDraft = 'bafo.issuer.create_draft';
 
+  /// Appearance (FEEDBACK_R1.md §13.4, M62): `system`, `light` or `dark`.
+  /// A per-device choice; nothing syncs with the server (D-R1-12).
+  static const String themeMode = 'bafo.theme_mode';
+
+  /// «الأصوات والاهتزاز» in the live rooms (§6.2): `on` or `off`.
+  static const String liveFeedback = 'bafo.live_feedback';
+
   static const Set<String> all = {
     locale,
     appConfig,
@@ -36,6 +43,8 @@ abstract final class PreferenceKeys {
     pushDeviceId,
     pushExplainerShown,
     issuerCreateDraft,
+    themeMode,
+    liveFeedback,
   };
 }
 

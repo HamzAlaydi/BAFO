@@ -51,6 +51,8 @@ final class BillingDemoSeeder extends Seeder
         InvoicePayment $invoicePayment,
     ): void {
         $this->call(BillingReferenceSeeder::class);
+        // FEEDBACK_R1 §19.4: one enterprise lead for the ops panel.
+        $this->call(EnterpriseLeadDemoSeeder::class);
 
         Coupon::query()->firstOrCreate(['code' => self::DEMO_COUPON], [
             'kind' => CouponKind::Coupon,

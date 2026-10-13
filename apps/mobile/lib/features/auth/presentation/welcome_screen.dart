@@ -90,7 +90,17 @@ class _WelcomeViewState extends State<_WelcomeView> {
                   // Keeps the header height when "Skip" disappears.
                   const SizedBox(height: BafoSizes.minTouchTarget),
                   const BrandMark(size: 32),
-                  const Spacer(),
+                  const SizedBox(width: BafoSpacing.sm),
+                  // FEEDBACK_R1.md §13.6: the tagline at the top.
+                  Expanded(
+                    child: Text(
+                      l10n.appTagline,
+                      key: const Key('welcome.tagline'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
                   if (!last)
                     BafoButton.text(
                       key: const Key('welcome.skip'),

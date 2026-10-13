@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Http\Requests;
 
+use App\Modules\Billing\Enums\CouponKind;
+use App\Modules\Billing\Models\Coupon;
+use App\Modules\Identity\Models\User;
+use App\Support\Features\Feature;
+use App\Support\Features\FeatureFlags;
+use App\Support\Features\FeatureRefusals;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -44,6 +50,32 @@ abstract class BillingFormRequest extends FormRequest
     /**
      * A raw input that carries a value (a non-blank string), before validation.
      */
+    /**
+     * FEEDBACK_R1 D-R1-16: while `coupons` is hidden, a `coupon_code` is still accepted when it
+     * resolves to a voucher of the caller's organisation (the credit of unused sponsored passes,
+     * now core); any other code is 404 `feature_disabled`.
+     */
+    protected function refuseHiddenCouponCode(): void
+    {
+        $code = $this->input('coupon_code');
+
+        if (app(FeatureFlags::class)->enabled(Feature::Coupons) || ! self::filledString($code)) {
+            return;
+        }
+
+        $user = $this->user();
+        $organizationId = $user instanceof User ? $user->membership?->organization_id : null;
+        $voucher = $organizationId !== null && is_string($code) && Coupon::query()
+            ->where('code', mb_strtoupper(trim($code)))
+            ->where('kind', CouponKind::Voucher->value)
+            ->where('organization_id', $organizationId)
+            ->exists();
+
+        if (! $voucher) {
+            throw FeatureRefusals::disabled(Feature::Coupons);
+        }
+    }
+
     protected static function filledString(mixed $value): bool
     {
         return is_scalar($value) && trim((string) $value) !== '';

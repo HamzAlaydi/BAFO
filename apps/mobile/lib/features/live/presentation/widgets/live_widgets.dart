@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bafo/core/feedback/live_feedback_service.dart';
 import 'package:bafo/core/l10n/l10n.dart';
 import 'package:bafo/core/models/competition_enums.dart';
 import 'package:bafo/core/money/money.dart';
@@ -278,6 +279,8 @@ class MyOfferCard extends StatelessWidget {
     required this.count,
     this.currency = Money.sar,
     this.onHistory,
+    this.direction = Direction.unknown,
+    this.isLeading,
     super.key,
   });
 
@@ -285,6 +288,12 @@ class MyOfferCard extends StatelessWidget {
   final int count;
   final String currency;
   final VoidCallback? onHistory;
+
+  /// For the price chevron (FEEDBACK_R1.md §13.2).
+  final Direction direction;
+
+  /// `is_leading` as projected; null hides the chevron.
+  final bool? isLeading;
 
   @override
   Widget build(BuildContext context) {
@@ -319,14 +328,21 @@ class MyOfferCard extends StatelessWidget {
             child: Semantics(
               label: amount,
               excludeSemantics: true,
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Ltr(
-                  child: MoneyText(
-                    Money(offer.amountMinor, currency: currency),
-                    style: theme.textTheme.headlineSmall,
+              child: Row(
+                children: [
+                  Ltr(
+                    child: MoneyText(
+                      Money(offer.amountMinor, currency: currency),
+                      style: theme.textTheme.headlineSmall,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: BafoSpacing.sm),
+                  PriceChevron(
+                    direction: direction,
+                    isBest: isLeading,
+                    size: 18,
+                  ),
+                ],
               ),
             ),
           ),
@@ -368,11 +384,15 @@ class LadderList extends StatelessWidget {
   const LadderList({
     required this.ladder,
     this.currency = Money.sar,
+    this.direction = Direction.unknown,
     super.key,
   });
 
   final List<LadderEntry> ladder;
   final String currency;
+
+  /// Rank 1 gets the green chevron, the others red (§13.2).
+  final Direction direction;
 
   @override
   Widget build(BuildContext context) {
@@ -407,6 +427,7 @@ class LadderList extends StatelessWidget {
               ),
               isMe: entry.isMe,
               highlight: semantic.leading.background,
+              direction: direction,
             ),
         ],
       ),
@@ -421,6 +442,7 @@ class _LadderRow extends StatelessWidget {
     required this.amount,
     required this.isMe,
     required this.highlight,
+    required this.direction,
   });
 
   final int rank;
@@ -428,6 +450,7 @@ class _LadderRow extends StatelessWidget {
   final String amount;
   final bool isMe;
   final Color highlight;
+  final Direction direction;
 
   @override
   Widget build(BuildContext context) {
@@ -464,6 +487,8 @@ class _LadderRow extends StatelessWidget {
                 style: BafoTypography.tabular(style ?? const TextStyle()),
               ),
             ),
+            const SizedBox(width: BafoSpacing.xs),
+            PriceChevron(direction: direction, isBest: rank == 1),
           ],
         ),
       ),
@@ -603,6 +628,73 @@ class ExtensionNoticeBanner extends StatelessWidget {
         icon: Icons.update_rounded,
         message: message,
       ),
+    );
+  }
+}
+
+/// The toast text of a live signal (FEEDBACK_R1.md §6.2).
+String liveSignalMessage(AppLocalizations l10n, LiveSignal signal) =>
+    switch (signal) {
+      LiveSignal.becameLeader => l10n.liveSignalBecameLeader,
+      LiveSignal.keptLead => l10n.liveSignalKeptLead,
+      LiveSignal.lostLead => l10n.liveSignalLostLead,
+      LiveSignal.offerNotLeading => l10n.liveSignalOfferNotLeading,
+      LiveSignal.bestImproved => l10n.liveSignalBestImproved,
+      LiveSignal.offerNoImprovement ||
+      LiveSignal.unknown => l10n.liveSignalOfferNoImprovement,
+    };
+
+/// The toast tone of a live signal: success for a lead or an improvement,
+/// amber (never red, S2) for a lost or missed lead, neutral otherwise.
+StatusTone liveSignalTone(LiveSignal signal) => switch (signal) {
+  LiveSignal.becameLeader ||
+  LiveSignal.keptLead ||
+  LiveSignal.bestImproved => StatusTone.success,
+  LiveSignal.lostLead || LiveSignal.offerNotLeading => StatusTone.warning,
+  LiveSignal.offerNoImprovement || LiveSignal.unknown => StatusTone.neutral,
+};
+
+/// Plays [signal] (sound and haptics, unless muted) and shows its in-room
+/// toast. Call it only from the live screens, for applied snapshots.
+void showLiveSignal(BuildContext context, LiveSignal signal) {
+  unawaited(context.liveFeedback.play(signal));
+  BafoToast.show(
+    context,
+    liveSignalMessage(context.l10n, signal),
+    tone: liveSignalTone(signal),
+  );
+}
+
+/// «الأصوات والاهتزاز»: the per-device mute switch of the live rooms
+/// (speaker icon, 48 dp target).
+class LiveFeedbackToggle extends StatelessWidget {
+  const LiveFeedbackToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final service = context.liveFeedback;
+    return ValueListenableBuilder<bool>(
+      valueListenable: service.enabled,
+      builder: (context, enabled, _) {
+        void toggle() => unawaited(service.setEnabled(!enabled));
+        // One switch node for screen readers: «الأصوات والاهتزاز», on/off.
+        return Semantics(
+          button: true,
+          toggled: enabled,
+          label: l10n.liveFeedbackToggle,
+          onTap: toggle,
+          excludeSemantics: true,
+          child: IconButton(
+            key: const Key('live.feedbackToggle'),
+            tooltip: enabled ? l10n.liveFeedbackOn : l10n.liveFeedbackOff,
+            icon: Icon(
+              enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            ),
+            onPressed: toggle,
+          ),
+        );
+      },
     );
   }
 }

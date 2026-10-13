@@ -41,7 +41,7 @@ const latest = computed(() => [...props.entries].sort((a, b) => b.seq - a.seq).s
         :class="entry.voided && 'opacity-60'"
       >
         <span class="flex min-w-0 flex-col">
-          <span class="font-semibold text-fg">{{ t('offers.participant_alias', { number: entry.participant.alias_no }) }}</span>
+          <span class="font-semibold text-fg">{{ entry.participant ? t('offers.participant_alias', { number: entry.participant.alias_no }) : t('offers.hidden_bidder') }}</span>
           <bdi class="text-xs text-fg-muted tabular-nums">{{ t('offers.machine_time', { time: formatMachineTime(entry.accepted_at) ?? '—' }) }}</bdi>
         </span>
         <span class="flex items-center gap-2">
@@ -69,7 +69,7 @@ const latest = computed(() => [...props.entries].sort((a, b) => b.seq - a.seq).s
           ><Lock
             :size="14"
             aria-hidden="true"
-          />{{ t('offers.sealed_amount') }}</span>
+          />{{ entry.participant ? t('offers.sealed_amount') : t('offers.hidden_until_close') }}</span>
         </span>
       </li>
     </ol>

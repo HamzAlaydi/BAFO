@@ -1180,8 +1180,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This action is only for organisations that joined the competition.';
 
   @override
-  String get errorsCommentsClosed =>
-      'Questions are closed for this competition.';
+  String get errorsCommentsClosed => 'The Q&A room is closed.';
 
   @override
   String get errorsReportNotAvailable =>
@@ -2648,7 +2647,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get issuerWebOnlyActions =>
-      'Extending the closing time, the BAFO round, awarding, revoking an award and closing without award are available in the web dashboard.';
+      'The BAFO round, awarding, revoking an award and closing without award are available in the web dashboard.';
 
   @override
   String get issuerPlanRequired =>
@@ -3220,7 +3219,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get issuerInviteTabSuggestions => 'Suggested';
 
   @override
-  String get issuerInviteTabEmail => 'By e-mail';
+  String get issuerInviteTabEmail => 'E-mail';
 
   @override
   String get issuerInviteTabVendors => 'Vendor directory';
@@ -3257,7 +3256,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get issuerInviteEmailsHelper =>
-      'Separate addresses with commas, spaces or new lines.';
+      'Separate e-mails with a comma, a space or a new line.';
 
   @override
   String get issuerInviteEmailsAdd => 'Add';
@@ -3267,15 +3266,15 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count addresses added.',
-      one: '1 address added.',
+      other: '$count e-mails added.',
+      one: '1 e-mail added.',
     );
     return '$_temp0';
   }
 
   @override
   String issuerInviteEmailsInvalid(String emails) {
-    return 'Invalid addresses: $emails';
+    return 'Invalid e-mails: $emails';
   }
 
   @override
@@ -3285,7 +3284,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get issuerInviteStagedEmpty =>
-      'Choose from the suggestions or the vendor directory, or add e-mail addresses.';
+      'Choose from the suggestions or the supplier book, or add e-mails.';
 
   @override
   String issuerInviteRemove(String name) {
@@ -4019,4 +4018,414 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get issuerWebOnlyAwardActions =>
       'Awarding, revoking an award and closing without award are available in the web dashboard.';
+
+  @override
+  String get priceChevronBest => 'Best price';
+
+  @override
+  String get priceChevronNotBest => 'Not the best price';
+
+  @override
+  String get liveSignalBecameLeader => 'Your offer is now the leading offer';
+
+  @override
+  String get liveSignalKeptLead => 'Offer received. You are still leading';
+
+  @override
+  String get liveSignalLostLead => 'Another participant took the lead from you';
+
+  @override
+  String get liveSignalOfferNotLeading =>
+      'Offer received, but it is not the leading offer';
+
+  @override
+  String get liveSignalBestImproved => 'The best offer improved';
+
+  @override
+  String get liveSignalOfferNoImprovement =>
+      'A new offer arrived without improving the best offer';
+
+  @override
+  String get liveFeedbackToggle => 'Sounds and vibration';
+
+  @override
+  String get liveFeedbackOn => 'Sounds and vibration are on';
+
+  @override
+  String get liveFeedbackOff => 'Sounds and vibration are off';
+
+  @override
+  String get issuerBlindTitle => 'Offers are hidden until closing';
+
+  @override
+  String get issuerBlindBody =>
+      'To keep the competition fair, prices, rankings and bidder identities stay hidden until closing. You see activity signals here; full results are revealed at closing.';
+
+  @override
+  String get issuerBlindOffers => 'Offers received';
+
+  @override
+  String get issuerBlindWithOffers => 'Participants with offers';
+
+  @override
+  String get issuerBlindJoined => 'Joined';
+
+  @override
+  String get issuerBlindOnline => 'Online now';
+
+  @override
+  String get issuerBlindImprovements => 'Best offer improvements';
+
+  @override
+  String get issuerBlindActivityTitle => 'Offer activity';
+
+  @override
+  String get issuerActivityImproved => 'The best offer improved';
+
+  @override
+  String get issuerActivityNotImproved =>
+      'New offer that did not improve the best offer';
+
+  @override
+  String get issuerBlindHidden => 'Hidden until closing';
+
+  @override
+  String get issuerOfferBidderHidden => 'Bidder hidden until closing';
+
+  @override
+  String get issuerBlindReserveNote =>
+      'Prices, the ranking and the leader are revealed at closing.';
+
+  @override
+  String get invitationsPlanRequiredTitle =>
+      'Joining requires an active subscription';
+
+  @override
+  String get invitationsPlanRequiredInfo =>
+      'Accepting the invitation requires an active subscription. Start the free trial or subscribe from the BAFO web dashboard, then join here.';
+
+  @override
+  String homeAlertInvitationsWaitingPlan(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You have $count invitations waiting for a subscription',
+      one: 'You have 1 invitation waiting for a subscription',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeAlertInvitationsWaitingPlanGeneric =>
+      'You have invitations waiting for a subscription';
+
+  @override
+  String get invitationsJoinUntilClose =>
+      'You can join until the competition closes';
+
+  @override
+  String get competitionsTimingChanges =>
+      'Changes to the competition timing may occur, so please follow your notifications.';
+
+  @override
+  String get issuerInviteVendorsOnWeb =>
+      'The supplier book is managed from the web dashboard.';
+
+  @override
+  String get issuerInviteVendorTags => 'Your tags';
+
+  @override
+  String get issuerInviteVendorCategories =>
+      'Specialties (platform categories)';
+
+  @override
+  String issuerInviteAllGroup(int count) {
+    return 'Invite all ($count)';
+  }
+
+  @override
+  String issuerInviteGroupResult(int created, int skipped) {
+    return '$created added, $skipped skipped';
+  }
+
+  @override
+  String issuerInviteGroupConfirmTitle(String name) {
+    return 'Invite the “$name” group?';
+  }
+
+  @override
+  String get issuerInviteGroupConfirmBody =>
+      'Invitations go to this group\'s suppliers in your supplier book; suppliers already invited are skipped.';
+
+  @override
+  String get issuerInviteGroupAction => 'Invite';
+
+  @override
+  String get errorsNoVendorsMatched => 'No matching suppliers left to invite.';
+
+  @override
+  String get errorsResultsHiddenUntilClose =>
+      'Results are available after the competition closes.';
+
+  @override
+  String errorsQaClosesAtInvalid(String max) {
+    return 'Choose a time after now and before $max.';
+  }
+
+  @override
+  String get issuerExtendTitle => 'Extend the close';
+
+  @override
+  String issuerExtendCurrentClose(String date) {
+    return 'Current close: $date';
+  }
+
+  @override
+  String get issuerExtendPlus30 => '+30 minutes';
+
+  @override
+  String get issuerExtendPlusHour => '+1 hour';
+
+  @override
+  String get issuerExtendPlusDay => '+1 day';
+
+  @override
+  String get issuerExtendCustom => 'Custom';
+
+  @override
+  String get issuerExtendNewClose => 'New closing time';
+
+  @override
+  String get issuerExtendReasonLabel => 'Reason for the extension';
+
+  @override
+  String get issuerExtendReasonParticipants =>
+      'Participants asked for more time';
+
+  @override
+  String get issuerExtendReasonDocuments => 'Documents updated';
+
+  @override
+  String get issuerExtendReasonOther => 'Other';
+
+  @override
+  String get issuerExtendReasonHelper =>
+      '5 to 1,000 characters. Participants and invitees are notified.';
+
+  @override
+  String get issuerExtendReasonTooShort =>
+      'Write a reason of at least 5 characters.';
+
+  @override
+  String get issuerExtendPickClose => 'Choose the new closing time.';
+
+  @override
+  String issuerExtendTooEarly(String date) {
+    return 'Choose a time after $date.';
+  }
+
+  @override
+  String get issuerExtendConfirm => 'Extend';
+
+  @override
+  String get issuerExtendDone =>
+      'The close was extended; participants and invitees were notified.';
+
+  @override
+  String get issuerEditLockedNote =>
+      'Rules (prices, improvement and what participants see) are locked after publishing to keep the competition fair. Participants and invitees are notified of any change.';
+
+  @override
+  String get qaVisibilityPrivate => 'Private';
+
+  @override
+  String get qaVisibilityPublic => 'Published to everyone';
+
+  @override
+  String get qaReplyPublic =>
+      'Answer everyone (the question is published without the asker\'s name)';
+
+  @override
+  String get qaReplyPrivate => 'Private answer to the asker';
+
+  @override
+  String get qaPublishAction => 'Publish to everyone';
+
+  @override
+  String get qaPublished =>
+      'The question and its answers are now public, without the asker\'s name.';
+
+  @override
+  String get qaComposerNote =>
+      'The issuer sees your question. Others see it only if the issuer publishes the answer to everyone, and never with your company\'s name.';
+
+  @override
+  String qaClosedOn(String date) {
+    return 'The Q&A room closed on $date.';
+  }
+
+  @override
+  String qaOpenUntil(String date) {
+    return 'The Q&A room is open until $date.';
+  }
+
+  @override
+  String get qaAuthorAParticipant => 'A participant';
+
+  @override
+  String qaAuthorInvitee(String name) {
+    return 'Invitee: $name';
+  }
+
+  @override
+  String get qaFilterAll => 'All';
+
+  @override
+  String qaFilterUnanswered(int count) {
+    return 'Unanswered ($count)';
+  }
+
+  @override
+  String get qaUnanswered => 'Unanswered';
+
+  @override
+  String get qaSettingsTitle => 'Q&A room settings';
+
+  @override
+  String get qaSettingsOpenUntil => 'The Q&A room stays open until:';
+
+  @override
+  String get qaSettingsFollowClose => 'The competition close (default)';
+
+  @override
+  String get qaSettingsCustomDate => 'A specific date';
+
+  @override
+  String get qaSettingsMaxHint =>
+      'It can extend up to 14 days after the competition closes.';
+
+  @override
+  String get qaSettingsSaved => 'The Q&A closing time was saved.';
+
+  @override
+  String get qaSettingsPickDate => 'Choose the date and time.';
+
+  @override
+  String get issuerVisibilityTitle =>
+      'What participants see during the competition';
+
+  @override
+  String get issuerVisibilityRankFull => 'Their full rank';
+
+  @override
+  String get issuerVisibilityRankFullHint =>
+      'Each participant sees their rank, e.g. 2nd of 5.';
+
+  @override
+  String get issuerVisibilityLeadingFlag => 'Only whether they are leading';
+
+  @override
+  String get issuerVisibilityLeadingFlagHint =>
+      'Each participant only knows whether their offer is leading.';
+
+  @override
+  String get issuerVisibilityNone => 'Nothing';
+
+  @override
+  String get issuerVisibilityNoneHint =>
+      'Each participant sees only their own offer.';
+
+  @override
+  String get issuerVisibilityShowPrices => 'Show competitors\' prices';
+
+  @override
+  String get issuerVisibilityShowPricesHint =>
+      'Participants see the leading price; with full rank they also see the price list under alias numbers, without names.';
+
+  @override
+  String get issuerVisibilityPricesNeedRank =>
+      'Choose to show the rank or the leading status first to show prices.';
+
+  @override
+  String get issuerVisibilityIssuerNote =>
+      'What you see: prices and rankings stay hidden from you until closing.';
+
+  @override
+  String get issuerVisibilityMustBeatChanged =>
+      'The improvement rule changed to “beat your own offer” because prices are hidden.';
+
+  @override
+  String get issuerVisibilityCustom => 'Custom';
+
+  @override
+  String get issuerVisibilityPricesShown => 'Prices shown';
+
+  @override
+  String get issuerVisibilityPricesHidden => 'Prices hidden';
+
+  @override
+  String get accountAppearanceTitle => 'Appearance';
+
+  @override
+  String get appearanceSystem => 'System';
+
+  @override
+  String get appearanceLight => 'Light';
+
+  @override
+  String get appearanceDark => 'Dark';
+
+  @override
+  String get appearanceHint => 'Your choice is saved on this device.';
+
+  @override
+  String get billingPlanFeaturesTitle => 'Your plan includes';
+
+  @override
+  String get billingPlatformFeaturesTitle => 'BAFO features';
+
+  @override
+  String get billingFeatureGovernance =>
+      'Full governance and transparency across negotiations';
+
+  @override
+  String get billingFeatureReverseAuctions =>
+      'Reverse auctions that reduce costs and enhance efficiency';
+
+  @override
+  String get billingFeatureForwardAuctions =>
+      'Competitive (forward) auctions to sell assets and surplus';
+
+  @override
+  String get billingFeatureSuppliers =>
+      'Smart supplier management and evaluation';
+
+  @override
+  String get billingFeatureReports =>
+      'Real-time reports for informed decisions';
+
+  @override
+  String get billingFeatureCommunication =>
+      'Instantly communicate with all suppliers at once';
+
+  @override
+  String get issuerReportViewTitle => 'Report';
+
+  @override
+  String get issuerReportViewSummary => 'Summary';
+
+  @override
+  String get issuerReportViewBars => 'Bars';
+
+  @override
+  String get issuerReportBarsCaption =>
+      'Final offers, best first (SAR excl. VAT)';
+
+  @override
+  String issuerReportBarSemantics(String name, String amount) {
+    return '$name: $amount';
+  }
+
+  @override
+  String get issuerReportNoOffers => 'The report has no offers.';
 }

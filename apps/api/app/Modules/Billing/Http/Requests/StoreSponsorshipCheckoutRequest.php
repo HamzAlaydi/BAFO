@@ -6,8 +6,6 @@ namespace App\Modules\Billing\Http\Requests;
 
 use App\Modules\Billing\Enums\SponsorshipIntent;
 use App\Support\Features\Feature;
-use App\Support\Features\FeatureFlags;
-use App\Support\Features\FeatureRefusals;
 use App\Support\Http\Middleware\IdempotentRequest;
 use Illuminate\Validation\Rule;
 
@@ -23,9 +21,7 @@ final class StoreSponsorshipCheckoutRequest extends BillingFormRequest
 {
     protected function prepareForValidation(): void
     {
-        if (! app(FeatureFlags::class)->enabled(Feature::Coupons) && self::filledString($this->input('coupon_code'))) {
-            throw FeatureRefusals::disabled(Feature::Coupons);
-        }
+        $this->refuseHiddenCouponCode();
     }
 
     public function rules(): array

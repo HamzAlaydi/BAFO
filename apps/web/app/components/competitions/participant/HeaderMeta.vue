@@ -27,7 +27,10 @@ const countdown = computed<{ target: string, label: string, ended?: string } | n
   if (current.viewer_role === 'invitee') {
     const waiting = current.access.state === 'join_required' || current.access.state === 'plan_required'
     const deadline = current.access.join_deadline ?? current.invitation.join_deadline
-    return waiting && deadline ? { target: deadline, label: t('invitations.landing.join_before') } : null
+    if (!waiting || !deadline) return null
+    // FEEDBACK_R1 §7.2: a deadline at the close reads «يمكنك الانضمام حتى إغلاق المنافسة».
+    const label = joinsUntilClose(deadline, current.schedule.effective_close_at) ? t('invitations.join_deadline_until_close') : t('invitations.landing.join_before')
+    return { target: deadline, label }
   }
   const target = snapshot.value ? liveCountdownOf(snapshot.value) : null
   if (!target) return null

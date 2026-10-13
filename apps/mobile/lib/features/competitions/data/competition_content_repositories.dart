@@ -1,4 +1,5 @@
 import 'package:bafo/core/api/api_client.dart';
+import 'package:bafo/core/api/json.dart';
 import 'package:bafo/core/api/pagination.dart';
 import 'package:bafo/features/competitions/domain/attachment.dart';
 import 'package:bafo/features/competitions/domain/comment.dart';
@@ -83,18 +84,51 @@ final class ApiAttachmentsRepository implements AttachmentsRepository {
       _api.delete('competitions/$competitionId/attachments/$attachmentId');
 }
 
-/// Q&A (API.md §1.4). Posting needs `scheduled` or `live`, otherwise 409
-/// `comments_closed`.
+/// `filter` of `GET …/comments` (issuer only).
+enum QaFilter {
+  all('all'),
+  unanswered('unanswered');
+
+  const QaFilter(this.wire);
+
+  final String wire;
+}
+
+/// The Q&A room (FEEDBACK_R1.md §9.2). Readable after publish by the
+/// issuer, participants and invitees (sent or viewed); posting needs the
+/// room open (`now < qa.effective_closes_at`), otherwise 409
+/// `comments_closed` (`details.closes_at`).
 abstract interface class CommentsRepository {
-  /// `GET …/comments`: top-level comments newest first, paginated.
-  Future<Paged<Comment>> list(
+  /// `GET …/comments`: top-level comments newest first, paginated, with
+  /// `meta.qa`. [filter] is the issuer's «بلا إجابة / الكل».
+  Future<CommentsPage> list(
     String competitionId, {
     int page = 1,
     int perPage = PageMeta.defaultPerPage,
+    QaFilter? filter,
   });
 
-  /// `POST …/comments` (1–2000 characters).
-  Future<Comment> post(String competitionId, {required String body, String? parentId});
+  /// `POST …/comments` (1–2000 characters). [visibility] is for issuer
+  /// replies only (`public` publishes the whole thread without the asker's
+  /// name); participants and invitees never send it.
+  Future<Comment> post(
+    String competitionId, {
+    required String body,
+    String? parentId,
+    CommentVisibility? visibility,
+  });
+
+  /// `PATCH …/comments/{comment}` `{visibility}`: the issuer publishes a
+  /// private question (or makes it private again).
+  Future<Comment> setVisibility(
+    String competitionId,
+    String commentId,
+    CommentVisibility visibility,
+  );
+
+  /// `PUT …/qa` `{closes_at}` (`competitions.manage_all`): null follows the
+  /// close. 422 `qa_closes_at_invalid` (`details.max`).
+  Future<QaSettings> setClosesAt(String competitionId, DateTime? closesAt);
 }
 
 final class ApiCommentsRepository implements CommentsRepository {
@@ -103,39 +137,83 @@ final class ApiCommentsRepository implements CommentsRepository {
   final ApiClient _api;
 
   @override
-  Future<Paged<Comment>> list(
+  Future<CommentsPage> list(
     String competitionId, {
     int page = 1,
     int perPage = PageMeta.defaultPerPage,
-  }) async => Paged.fromResponse(
-    await _api.get(
+    QaFilter? filter,
+  }) async {
+    final response = await _api.get(
       'competitions/$competitionId/comments',
-      query: pageQuery(page, perPage),
-    ),
-    Comment.fromJson,
-  );
+      query: {
+        ...pageQuery(page, perPage),
+        if (filter != null) 'filter': filter.wire,
+      },
+    );
+    final qa = response.meta['qa'];
+    return CommentsPage(
+      page: Paged.fromResponse(response, Comment.fromJson),
+      qa: qa is Json ? QaMeta.fromJson(qa) : null,
+    );
+  }
 
   @override
   Future<Comment> post(
     String competitionId, {
     required String body,
     String? parentId,
+    CommentVisibility? visibility,
   }) async => Comment.fromJson(
     (await _api.post(
       'competitions/$competitionId/comments',
-      body: {'body': body, 'parent_id': parentId},
+      body: {
+        'body': body,
+        'parent_id': parentId,
+        if (visibility != null && visibility != CommentVisibility.unknown)
+          'visibility': visibility.wire,
+      },
+    )).dataMap,
+  );
+
+  @override
+  Future<Comment> setVisibility(
+    String competitionId,
+    String commentId,
+    CommentVisibility visibility,
+  ) async => Comment.fromJson(
+    (await _api.patch(
+      'competitions/$competitionId/comments/$commentId',
+      body: {'visibility': visibility.wire},
+    )).dataMap,
+  );
+
+  @override
+  Future<QaSettings> setClosesAt(
+    String competitionId,
+    DateTime? closesAt,
+  ) async => QaSettings.fromJson(
+    (await _api.put(
+      'competitions/$competitionId/qa',
+      body: {'closes_at': closesAt == null ? null : toApiTime(closesAt)},
     )).dataMap,
   );
 }
 
-/// The issuer's vendor directory (invite picker, API.md §1.9).
+/// The issuer's supplier book (invite picker, FEEDBACK_R1.md §10). Mobile
+/// reads it only; suppliers and tags are managed on the web.
 abstract interface class VendorsRepository {
-  /// `GET /vendors?q=` (needs `competitions.create`).
+  /// `GET /vendors?q=&tag_id=&category_id=` (needs `competitions.create`).
+  /// [tagIds] and [categoryIds] match any of the given ids.
   Future<Paged<Vendor>> search({
     String? query,
+    Set<String> tagIds = const {},
+    Set<String> categoryIds = const {},
     int page = 1,
     int perPage = PageMeta.defaultPerPage,
   });
+
+  /// `GET /vendor-tags`, sorted by name (≤ 200).
+  Future<List<VendorTag>> tags();
 }
 
 final class ApiVendorsRepository implements VendorsRepository {
@@ -146,6 +224,8 @@ final class ApiVendorsRepository implements VendorsRepository {
   @override
   Future<Paged<Vendor>> search({
     String? query,
+    Set<String> tagIds = const {},
+    Set<String> categoryIds = const {},
     int page = 1,
     int perPage = PageMeta.defaultPerPage,
   }) async {
@@ -155,6 +235,8 @@ final class ApiVendorsRepository implements VendorsRepository {
         'vendors',
         query: {
           if (search != null && search.isNotEmpty) 'q': search,
+          if (tagIds.isNotEmpty) 'tag_id': tagIds.join(','),
+          if (categoryIds.isNotEmpty) 'category_id': categoryIds.join(','),
           'status': 'active',
           ...pageQuery(page, perPage),
         },
@@ -162,4 +244,8 @@ final class ApiVendorsRepository implements VendorsRepository {
       Vendor.fromJson,
     );
   }
+
+  @override
+  Future<List<VendorTag>> tags() async =>
+      (await _api.get('vendor-tags')).dataList.map(VendorTag.fromJson).toList();
 }

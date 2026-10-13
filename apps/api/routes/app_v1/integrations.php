@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Modules\Integrations\Http\Controllers\AppV1\ApiClientController;
 use App\Modules\Integrations\Http\Controllers\AppV1\ExportController;
 use App\Modules\Integrations\Http\Controllers\AppV1\ImportController;
+use App\Modules\Integrations\Http\Controllers\AppV1\SupplierImportController;
 use App\Modules\Integrations\Http\Controllers\AppV1\VendorController;
+use App\Modules\Integrations\Http\Controllers\AppV1\VendorTagController;
 use App\Modules\Integrations\Http\Controllers\AppV1\WebhookEndpointController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,9 +25,22 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
+// FEEDBACK_R1 §10.4: the supplier book import (core), declared before `vendors/{vendor}`.
+Route::middleware('feature:supplier_import')->group(static function (): void {
+    Route::get('vendors/imports/template', [SupplierImportController::class, 'template'])->name('vendors.imports.template');
+    Route::post('vendors/imports', [SupplierImportController::class, 'store'])->name('vendors.imports.store');
+    Route::get('vendors/imports/{job}', [SupplierImportController::class, 'show'])->name('vendors.imports.show');
+});
+
 // Release scope (RELEASE_SCOPE.md §1.5): the directory, the API clients/webhooks and the CSV
 // jobs each sit behind their `feature:` gate; a hidden group answers 404 `feature_disabled`.
 Route::middleware('feature:vendor_directory')->group(static function (): void {
+    // FEEDBACK_R1 §10.2: the supplier book's own tags.
+    Route::get('vendor-tags', [VendorTagController::class, 'index'])->name('vendor-tags.index');
+    Route::post('vendor-tags', [VendorTagController::class, 'store'])->name('vendor-tags.store');
+    Route::patch('vendor-tags/{tag}', [VendorTagController::class, 'update'])->name('vendor-tags.update');
+    Route::delete('vendor-tags/{tag}', [VendorTagController::class, 'destroy'])->name('vendor-tags.destroy');
+
     Route::get('vendors', [VendorController::class, 'index'])->name('vendors.index');
     Route::post('vendors', [VendorController::class, 'store'])->name('vendors.store');
     Route::get('vendors/{vendor}', [VendorController::class, 'show'])->name('vendors.show');

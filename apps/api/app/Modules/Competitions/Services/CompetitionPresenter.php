@@ -38,6 +38,7 @@ final readonly class CompetitionPresenter
     public function __construct(
         private BiddingEngine $bidding,
         private AccessPolicy $accessPolicy,
+        private QaRoom $qa,
     ) {}
 
     /**
@@ -97,6 +98,9 @@ final readonly class CompetitionPresenter
             'issuer' => Shapes::organization($competition->organization),
             'counts' => $this->counts($competition),
             'leading_amount_minor' => $this->bidding->issuerLeadingAmount($competition),
+            // FEEDBACK_R1 §5.2: also in draft and scheduled.
+            'issuer_view' => $this->bidding->issuerView($competition),
+            'qa' => $this->qa->block($competition),
             'sponsorship' => $this->sponsorship($competition),
             'bafo_round' => $this->issuerBafoRound($competition),
             'award' => $this->awardSummary($competition),
@@ -137,6 +141,7 @@ final readonly class CompetitionPresenter
             'bafo_round' => $this->participantBafoRound($competition, $viewer),
             'cancellation' => $this->cancellation($competition),
             'not_awarded' => $this->notAwarded($competition),
+            'qa' => $this->qa->block($competition),
             'participation' => $participant !== null ? [
                 'participant_id' => $participant->public_id,
                 'alias_no' => $participant->alias_no,
@@ -193,6 +198,7 @@ final readonly class CompetitionPresenter
 
         return [
             ...$teaser,
+            'qa' => $this->qa->block($competition),
             'access' => $access,
             'invitation_documents' => AttachmentResource::collection(
                 CompetitionAttachment::query()->with('file')
@@ -291,6 +297,8 @@ final readonly class CompetitionPresenter
             'offers' => is_numeric($offers) ? (int) $offers : 0,
             'comments' => (int) $competition->getAttribute('comments_count'),
             'attachments' => (int) $competition->getAttribute('attachments_count'),
+            // FEEDBACK_R1 §9.2.
+            'unanswered_questions' => $this->qa->unansweredCount($competition),
         ];
     }
 

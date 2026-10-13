@@ -47,10 +47,10 @@ function releaseScopeCatalogue(): array
 {
     return [
         'team_management' => [false, true],
-        'vendor_directory' => [false, true],
+        'vendor_directory' => [true, true],
         'integrations_api' => [false, true],
         'csv_import_export' => [false, true],
-        'sponsorship' => [false, true],
+        'sponsorship' => [true, true],
         'bafo_round' => [false, true],
         'sealed_format' => [false, true],
         'advanced_rules' => [false, true],
@@ -60,14 +60,16 @@ function releaseScopeCatalogue(): array
         'offer_report' => [false, false],
         'login_as' => [false, false],
         'google_signin' => [false, false],
-        'dark_mode' => [false, true],
+        'dark_mode' => [true, true],
         'billing_invoices' => [false, true],
         'custom_plan_quote' => [false, true],
         'coupons' => [false, true],
         'qa_comments' => [true, true],
         'attachments' => [true, true],
-        'extend_competition' => [false, true],
+        'extend_competition' => [true, true],
         'cancel_competition' => [true, true],
+        // FEEDBACK_R1 §3: the 23rd flag.
+        'supplier_import' => [true, true],
     ];
 }
 
@@ -192,9 +194,9 @@ describe('the setting', function () {
 });
 
 describe('the flags', function () {
-    it('has exactly the 22 flags of §1.3 in catalogue order', function () {
+    it('has exactly the 23 flags of §1.3 (FEEDBACK_R1 §3) in catalogue order', function () {
         expect(Feature::values())->toBe(array_keys(releaseScopeCatalogue()))
-            ->and(Feature::cases())->toHaveCount(22);
+            ->and(Feature::cases())->toHaveCount(23);
     });
 
     it('derives every flag from the scope', function (string $flag, bool $core, bool $full) {
@@ -216,30 +218,29 @@ describe('the flags', function () {
         app(FeatureFlags::class)->enabled('sealed_bids');
     })->throws(InvalidArgumentException::class, 'Unknown feature flag [sealed_bids]');
 
-    it('keeps sponsorship behind the Billing switch as well as the scope', function () {
+    it('keeps sponsorship behind the Billing switch in both scopes (FEEDBACK_R1 §14)', function (ReleaseScope $scope) {
         $settings = app(Settings::class);
 
-        $this->releaseScope(ReleaseScope::Full);
+        $this->releaseScope($scope);
         expect(app(FeatureFlags::class)->enabled(Feature::Sponsorship))->toBeTrue();
 
         $settings->set('sponsorship.enabled', false, null);
         expect(app(FeatureFlags::class)->enabled(Feature::Sponsorship))->toBeFalse();
 
         $settings->set('sponsorship.enabled', true, null);
-        $this->releaseScope(ReleaseScope::Core);
-        expect(app(FeatureFlags::class)->enabled(Feature::Sponsorship))->toBeFalse();
-    });
+        expect(app(FeatureFlags::class)->enabled(Feature::Sponsorship))->toBeTrue();
+    })->with(['core' => [ReleaseScope::Core], 'full' => [ReleaseScope::Full]]);
 });
 
 describe('GET /app-config', function () {
-    it('exposes the scope and the 22 flags with the §1.4 values', function (ReleaseScope $scope) {
+    it('exposes the scope and the 23 flags with the §1.4 values', function (ReleaseScope $scope) {
         $this->releaseScope($scope);
 
         $response = $this->getJson('/api/app/v1/app-config')
             ->assertOk()
             ->assertJsonPath('data.features.release_scope', $scope->value)
             ->assertJsonPath('data.features.flags', releaseScopeFlags($scope))
-            ->assertJsonPath('data.features.sponsorship', $scope->isFull());
+            ->assertJsonPath('data.features.sponsorship', true);
 
         expect(array_keys($response->json('data.features.flags')))->toBe(Feature::values())
             ->and(array_keys($response->json('data.features')))->toBe(['release_scope', 'sponsorship', 'flags']);
@@ -385,15 +386,12 @@ describe('gated routes (§1.5)', function () {
         expect($this->json($method, $uri, [], $headers)->json('code'))->not->toBe('feature_disabled');
     })->with([
         'team members' => ['GET', '/api/app/v1/team/members', 'team_management'],
-        'vendors' => ['GET', '/api/app/v1/vendors', 'vendor_directory'],
         'api clients' => ['GET', '/api/app/v1/integrations/api-clients', 'integrations_api'],
         'exports' => ['POST', '/api/app/v1/integrations/exports', 'csv_import_export'],
         'custom quote (guest)' => ['GET', '/api/app/v1/plans/custom-quote', 'custom_plan_quote'],
         'coupon validation' => ['POST', '/api/app/v1/billing/coupons/validate', 'coupons'],
         // Unknown competition ids still answer feature_disabled: the gate runs before binding.
         'bafo round' => ['POST', '/api/app/v1/competitions/01J0000000000000000000ZZZZ/bafo-round', 'bafo_round'],
-        'extend' => ['POST', '/api/app/v1/competitions/01J0000000000000000000ZZZZ/extend', 'extend_competition'],
-        'sponsorship checkout' => ['POST', '/api/app/v1/competitions/01J0000000000000000000ZZZZ/sponsorship/checkout', 'sponsorship'],
     ]);
 
     it('hides the whole public API in core and authenticates it in full', function () {

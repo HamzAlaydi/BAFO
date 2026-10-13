@@ -38,4 +38,6 @@ Route::prefix('competitions/{competition}')->name('competitions.')->group(static
     Route::post('award/revoke', [AwardController::class, 'revoke'])->name('award.revoke');
 
     Route::get('report', [ReportController::class, 'show'])->name('report');
+    // FEEDBACK_R1 §15.1: the numbers behind the report's charts.
+    Route::get('report/data', [ReportController::class, 'data'])->name('report.data');
 });

@@ -29,7 +29,15 @@ final readonly class CompetitionSettings
 
     public function inviteCutoffMinutes(): int
     {
-        return $this->int('competitions.invite_cutoff_minutes', 60);
+        return $this->int('competitions.invite_cutoff_minutes', 0);
+    }
+
+    /**
+     * FEEDBACK_R1 §9.2: the latest Q&A closing date, in days after the effective close.
+     */
+    public function qaMaxDaysAfterClose(): int
+    {
+        return $this->int('competitions.qa_max_days_after_close', 14);
     }
 
     public function maxParticipants(): int

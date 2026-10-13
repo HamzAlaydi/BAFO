@@ -129,7 +129,8 @@ Status: **binding**. It is part of the same contract as `ARCHITECTURE.md` (rules
 |---|---|---|
 | `app` | 300 per minute per user (guests: per IP) | all of app v1 |
 | `auth` | 10 per minute per IP and 5 per minute per e-mail | login, register, OTP, password, team-invitation, invitation lookup, claim |
-| `guest-forms` | 5 per hour per IP | contact |
+| `guest-forms` | 5 per hour per IP | contact, enterprise leads |
+| `qa` | 10 per hour per user per competition | `POST …/comments` (FEEDBACK_R1 §9.2) |
 | `guest-actions` | 10 per minute per IP | invitation decline-by-token |
 | Offers | 1 per 2 s per participant (engine) and 60 per minute per user | `POST …/offers` |
 | `public-api` / `oauth-token` | ARCHITECTURE §14.3 | public v1 |
@@ -171,6 +172,8 @@ Route files and owners:
 | `POST /contact` | guest, `guest-forms` | `app.v1.contact.store` | Contact form |
 | `GET /legal/{code}` | guest | `app.v1.legal.show` | The latest **published** legal document in the request locale |
 | `GET /files/{file}/download` | user | `app.v1.files.download` | Streams a private file. Allowed by `FileAccessRegistry`, otherwise 403. |
+
+**Mail previews (web route, not app v1).** `GET /dev/mail-previews` lists every e-mail of the platform (invitation variants, notifications, OTP, team, account, billing and enterprise leads) in Arabic and English, rendered with sample data; `GET /dev/mail-previews/{key}?locale=ar|en` renders one. Available in `local`, or when `DEMO_MAIL_PREVIEW=true` outside `production` (never in production: 404 otherwise). Responses carry `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store`. FEEDBACK_R1 §12.3.
 
 **`POST /contact`**
 
@@ -386,6 +389,7 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 
 - Any field not allowed in the current status → 409 `competition_not_editable` with `details.fields = [..]`.
 - Release-scope field refusals as for create, for values that differ from the stored ones.
+- **After publish** (FEEDBACK_R1 §8.3), a change notifies participants and the users of invited organisations (`competition.updated`); schedule changes bypass the notification throttle and, while `scheduled`, also go by e-mail.
 - Returns `Competition`.
 
 **`DELETE /competitions/{competition}`** · issuer, `competitions.manage` · `app.v1.competitions.destroy`
@@ -411,8 +415,10 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 **`POST /competitions/{competition}/extend`** · issuer, `competitions.manage` · `app.v1.competitions.extend`
 
 - Request: `new_close_at` (required, date) and `reason` (required, 5–1000).
+- Allowed while `scheduled` or `live` (FEEDBACK_R1 §8.2; `extend_competition` is on in core). While scheduled, `scheduled_close_at` moves with the effective close; the final window (when set) and the invitation cutoff follow the new close.
+- `competition.extended` notifies participants and the users of invited organisations (in-app and by e-mail) and the issuer team (in-app, no e-mail).
 - Returns `Competition`.
-- Errors: `invalid_state_transition` (409; not live), `extend_invalid` (422; field `new_close_at`, `details.min_new_close_at`), `feature_disabled` (404; `extend_competition` off).
+- Errors: `invalid_state_transition` (409; not scheduled or live), `extend_invalid` (422; field `new_close_at`, `details.min_new_close_at`), `feature_disabled` (404; `extend_competition` off).
 
 **`POST /competitions/{competition}/cancel`** · issuer, `competitions.manage` · `app.v1.competitions.cancel`
 
@@ -453,11 +459,12 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 | `invitations` | required, array, min:1, max:100 |
 | `invitations.*.email` | required_without_all:organization_id,vendor_id, email |
 | `invitations.*.organization_id` | nullable, from suggestions |
-| `invitations.*.vendor_id` | nullable, one of the caller organization's vendors (present while `vendor_directory` is off → 422 `errors.feature_disabled_field` on the path) |
+| `invitations.*.vendor_id` | nullable, one of the caller organization's vendors (core; present while `vendor_directory` is off → 422 `errors.feature_disabled_field` on the path) |
 | `invitations.*.name` | nullable, max:150 |
-| `invitations.*.sponsored` | boolean, default false (counts only in `selected` sponsorship mode; `true` while `sponsorship` is off → 422 `errors.feature_disabled_field` on the path, as for `PATCH …/invitations/{invitation}` unless the invitation is already sponsored) |
+| `invitations.*.sponsored` | boolean, default false (counts only in `selected` sponsorship mode; `true` while `sponsorship` is off, or in core without `advanced_rules` unless the competition already has a sponsorship row → 422 `errors.feature_disabled_field` on the path, as for `PATCH …/invitations/{invitation}` unless the invitation is already sponsored) |
 
 - Response 201 `[Invitation]`: status `draft` on a draft competition, `sent` otherwise.
+- Invitations can be sent until the effective close (`competitions.invite_cutoff_minutes` defaults to 0, FEEDBACK_R1 §4). The e-mail comes in the variant of each invitee (subscriber, non-subscriber, sponsored, unknown e-mail; FEEDBACK_R1 §12.4).
 
 | Error | Status | Notes |
 |---|---|---|
@@ -466,6 +473,22 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 | `max_participants_exceeded` | 422 | – |
 | `sponsorship_payment_required` | 409 | `details.quote`. Nothing is created: use sponsorship checkout with `intent: invite`. |
 | `invalid_state_transition` | 409 | competition not in draft, scheduled or live |
+
+**`POST /competitions/{competition}/invitations/from-vendors`** · issuer, `competitions.manage` · `feature:vendor_directory` · `app.v1.competitions.invitations.from-vendors`
+
+"Invite this group" from the supplier book in one call (FEEDBACK_R1 §10.2).
+
+| Field | Rules |
+|---|---|
+| `vendor_ids` | required_without_all:tag_ids,category_ids, array ≤ 200 of the caller's vendor ids |
+| `tag_ids` | required_without_all:vendor_ids,category_ids, array ≤ 50 of the caller's tag ids |
+| `category_ids` | required_without_all:vendor_ids,tag_ids, array ≤ 50 of category ids |
+| `sponsored` | boolean (`true` while `sponsorship` is off → 422 `errors.feature_disabled_field`) |
+
+- **Expansion:** the union of the caller's non-archived vendors matching any given vendor, tag or category, ordered by name, at most 200. Ids of another organisation simply match nothing.
+- **Skipping:** rows that `POST …/invitations` would reject with `invitation_duplicate`, `vendor_blocked`, `cannot_invite_own_organization` or `vendor_not_found` are skipped, not fatal.
+- Response 201 `[Invitation]` with `meta.created` (count) and `meta.skipped = [{"vendor_id", "email", "code"}]`. Every other rule (cutoff, participant cap, sponsorship payment) applies as for `POST …/invitations`.
+- Errors: `no_vendors_matched` (422, `details.skipped`) when nothing is left to invite, plus the errors of `POST …/invitations`.
 
 **`PATCH /competitions/{competition}/invitations/{invitation}`** · issuer, `competitions.manage` · `app.v1.competitions.invitations.update`
 
@@ -507,18 +530,42 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 
 - Draft or scheduled only → 204. Otherwise 409 `competition_not_editable`.
 
-**`GET /competitions/{competition}/comments`** · issuer / participant · `app.v1.competitions.comments.index`
+**Q&A room** (FEEDBACK_R1 §9). It opens at publish and closes at `qa.effective_closes_at` = `qa_closes_at ?? effective_close_at` (it follows extensions while `qa_closes_at` is null). **Readers:** the issuer's members, participants, and invitees whose invitation is `sent` or `viewed`. A participant's or invitee's question is **private** (the issuer and the asker's organisation) until the issuer answers it publicly or publishes the thread; announcements are public.
 
-- Returns `[Comment]` (top-level, newest first, each with `replies` oldest first), paginated by top-level comment.
+**`GET /competitions/{competition}/comments`** · issuer / participant / invitee (sent or viewed) · `app.v1.competitions.comments.index`
 
-**`POST /competitions/{competition}/comments`** · issuer (any member) / participant · `app.v1.competitions.comments.store`
+- Query: `filter` (issuer only: `unanswered` = top-level questions without an issuer reply; default all), `page`, `per_page`.
+- Returns `[Comment]` (top-level, newest first, each with `replies` oldest first), paginated by top-level comment. Each viewer gets the public threads and its own organisation's private ones; the issuer gets all.
+- `meta.qa = {"closes_at", "effective_closes_at", "open", "can_post"}` plus, for the issuer, `"unanswered_count"`.
+- A draft has an empty room (issuer only).
 
-- Request: `body` (required, 1–2000) and `parent_id` (nullable, a top-level comment of this competition).
+**`POST /competitions/{competition}/comments`** · issuer (any member) / participant / invitee (sent or viewed) · `throttle:qa` · `app.v1.competitions.comments.store`
+
+| Field | Rules |
+|---|---|
+| `body` | required, 1–2000 |
+| `parent_id` | nullable, a top-level comment of this competition visible to the caller (else 422 on `parent_id`) |
+| `visibility` | issuer replies only: in:public,private (default `public`). Sent by a participant or invitee → 422 on `visibility`. |
+
 - **Rules:**
-  - participants may post top-level questions, or replies under their own organization's questions;
-  - the issuer may reply to any comment or post top-level announcements;
-  - the competition must be `scheduled` or `live`, otherwise 409 `comments_closed`.
+  - participants and invitees may post top-level questions (private), or replies under their own organisation's questions (a reply inherits the thread's visibility);
+  - the issuer may reply to any question (`public` makes the whole thread public; `private` answers only the asker) or post top-level announcements (always public); the first issuer reply sets the question's `answered_at`;
+  - posting is open while the competition is `scheduled`, `live`, `closed` or `bafo_round` and before `qa.effective_closes_at`, otherwise 409 `comments_closed` with `details.closes_at`.
+- Notifications (`comment.created`, `params.kind`): `question` → the issuer team; `announcement` and `answer_public` → participant and invitee users; `answer_private` → the asker organisation's users. The author is never notified.
 - Response 201 `Comment`.
+
+**`PATCH /competitions/{competition}/comments/{comment}`** · issuer, `competitions.manage` · `app.v1.competitions.comments.update`
+
+- Request: `visibility` (required, in:public,private). Publishes a participant's or invitee's question thread to everyone, or makes it private again (the question and its replies follow).
+- Returns the thread as `Comment` (with `replies`). Publishing notifies the participants and invitee users; it broadcasts `qa.changed`.
+- Errors: 422 `validation_failed` on `visibility` with `competitions.validation.qa_question_only` for a reply or an announcement.
+
+**`PUT /competitions/{competition}/qa`** · issuer, owner or admin (`competitions.manage_all`) · `app.v1.competitions.qa.update`
+
+- Request: `closes_at` (present, nullable, date). `null` follows the effective close.
+- A date must be later than now and at most `competitions.qa_max_days_after_close` (14) days after the effective close (the scheduled close in draft) → otherwise 422 `qa_closes_at_invalid` with `details.max`.
+- Allowed in draft, scheduled, live, closed and bafo_round; otherwise 409 `competition_not_editable`.
+- Returns the `qa` block `{"closes_at", "effective_closes_at", "open"}`. After publish it broadcasts `competition.updated` with `fields: ["qa"]` (no notification).
 
 ### 1.5 Invitations (invitee side)
 
@@ -528,12 +575,13 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 - Returns `InvitationLookup`:
 
   ```json
-  {"invitation": {"id": "…", "status": "sent", "email_masked": "s***@acme.sa", "join_deadline": "…", "sponsored": true},
+  {"invitation": {"id": "…", "status": "sent", "email_masked": "s***@acme.sa", "join_deadline": "…", "sponsored": true,
+                  "requires_subscription": false},
    "competition": CompetitionTeaser,
    "next_step": "register"}
   ```
 
-  `next_step` is `register` or `login`.
+  `next_step` is `register` or `login`. `requires_subscription` (FEEDBACK_R1 §7.1) is `false` only when a sponsored pass covers the invitee; a guest never learns the organisation's plan.
 - Errors: `invitation_invalid` (404).
 - **Side effect:** `sent` → `viewed`.
 
@@ -555,6 +603,7 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 
 - Request: `accept_terms` (required, accepted).
 - Returns `Competition` (participant projection).
+- Joining is possible until the effective close (`join_deadline` = `invitation_cutoff_at`, which equals the effective close by default; FEEDBACK_R1 §4), also while live.
 - **Errors:**
   - `terms_not_accepted` (422);
   - `invalid_state_transition` (409);
@@ -572,6 +621,7 @@ Errors: `invitation_email_mismatch` (422). An unknown or expired `invitation_tok
 **`GET /competitions/{competition}/live`** · issuer / participant · `app.v1.competitions.live`
 
 - Returns `IssuerLiveSnapshot` or `ParticipantLiveSnapshot` (§2.8), depending on the viewer. Available from publish onward.
+- REST reads always carry `last_change = {"kind": "snapshot", "reason": null, "signal": null}`.
 - Invitees → 403 `not_a_participant`.
 - **Cache-Control:** `no-store`.
 
@@ -601,6 +651,8 @@ Response **201** (or **200** on an idempotent replay):
 }
 ```
 
+`live.last_change` is `{"kind": "offer", "reason": null, "signal": "became_leader" | "kept_lead" | "offer_not_leading" | null}`: the bidder's own signal (FEEDBACK_R1 §6.1), the same as the realtime one. An idempotent replay returns `{"kind": "snapshot", "signal": null}`.
+
 | Error | Status | `details` |
 |---|---|---|
 | `idempotency_key_required` | 400 | – |
@@ -626,12 +678,15 @@ Response **201** (or **200** on an idempotent replay):
 **`GET /competitions/{competition}/offers`** · issuer · `app.v1.competitions.offers.index`
 
 - Returns `[ParticipantStandingRow]` (§2.8), ordered by rank; participants without offers come last.
+- `meta.issuer_view` is `full`, `sealed_until_close` or `blind_until_close` (FEEDBACK_R1 §5.2).
 - While sealed and before unlock: amounts and ranks are `null` and `submitted` is shown.
+- While `blind_until_close`: an empty list (who offered what is hidden until the close).
 
 **`GET /competitions/{competition}/offers/log`** · issuer · `app.v1.competitions.offers.log`
 
 - Query: `after_seq` (default 0) and `limit` (≤ 500, default 200).
-- Returns `[OfferLogEntry]` in ascending `seq`, with `meta.last_seq` and `meta.has_more`.
+- Returns `[OfferLogEntry]` in ascending `seq`, with `meta.last_seq`, `meta.has_more` and `meta.issuer_view`.
+- While `blind_until_close`, entries are anonymous (`participant` and `amount_minor` are `null`); `improved_best` stays.
 
 **`POST /competitions/{competition}/bafo-round`** · issuer, `competitions.award` · `app.v1.competitions.bafo-round.store`
 
@@ -678,12 +733,19 @@ Response **201** (or **200** on an idempotent replay):
 - **202** `Report` `{"status": "pending", …}` when generation was queued (poll every 3 s).
 - Download through `GET /files/{file}/download`.
 - Before the first close → 409 `report_not_available`.
+- The PDF has a **Charts** section (FEEDBACK_R1 §15.1): the final ranking bars and the offers timeline, built from the same data as `GET …/report/data`.
+
+**`GET /competitions/{competition}/report/data`** · issuer · `app.v1.competitions.report.data`
+
+- Returns `ReportData` (§2.9): the numbers behind the report's charts, for the web and mobile charts. `meta.truncated` is `true` when the series were thinned.
+- Before the first close → 409 `report_not_available`.
 
 ### 1.7 Billing
 
 **`GET /plans`** · guest · `app.v1.plans.index`
 
-- Returns `[Plan]` (§2.10). Active plans only, ordered by `sort_order`, with the custom plan last. The custom plan is omitted while `custom_plan_quote` is off (and `GET /plans/custom-quote` is 404 `feature_disabled`).
+- Returns `[Plan]` (§2.10). Active plans only, ordered by `sort_order`, with the custom plan and then the contact-only plans last. The custom plan is omitted while `custom_plan_quote` is off (and `GET /plans/custom-quote` is 404 `feature_disabled`).
+- The **enterprise** plan (`code = "enterprise"`, `is_contact_only = true`, FEEDBACK_R1 §11) is listed in every scope with prices and seats `null`; it is bought through a quote (`POST /enterprise-leads`), never through checkout.
 
 **`GET /plans/custom-quote`** · guest · `app.v1.plans.custom-quote`
 
@@ -732,13 +794,37 @@ Response **201** (or **200** on an idempotent replay):
   - `billing_profile_incomplete` (422; `errors` has the organization fields);
   - `return_url_not_allowed` (422);
   - `plan_not_available` (422);
+  - `plan_contact_only` (422; the enterprise plan is quote-based);
   - `seats_out_of_range` (422);
   - `subscription_downgrade_not_allowed` (409);
   - `subscription_renewal_too_early` (409, `details.renewable_from`);
   - the coupon errors;
-  - `feature_disabled` (404): a non-blank `coupon_code` while `coupons` is off, or the custom plan while `custom_plan_quote` is off (the same `coupons` rule applies to the sponsorship checkout);
+  - `feature_disabled` (404): a non-blank `coupon_code` while `coupons` is off, except a voucher of the caller's own organisation (FEEDBACK_R1 §14, D-R1-16), or the custom plan while `custom_plan_quote` is off (the same `coupons` rule applies to the sponsorship checkout);
   - `gateway_not_configured` (503);
   - `gateway_error` (502).
+
+**`POST /enterprise-leads`** · guest, `guest-forms`, honeypot · `app.v1.enterprise-leads.store`
+
+The enterprise plan's request-a-quote form (FEEDBACK_R1 §11.2). Every field but `email` is optional.
+
+| Field | Rules |
+|---|---|
+| `company_name` | nullable, max:200 |
+| `contact_name` | nullable, max:150 |
+| `email` | required, email, max:255 |
+| `phone` | nullable, Saudi mobile (local forms are normalised to E.164) |
+| `procurement_staff_count`, `users_count` | nullable, integer 0–100000 |
+| `procurement_value_minor` | nullable, integer ≥ 0 |
+| `procurement_value_period` | required_with:procurement_value_minor, in:annual,monthly |
+| `erp_system` | nullable, in:sap,oracle,microsoft_dynamics,odoo,other,none |
+| `erp_other` | required_if:erp_system,other, max:100 |
+| `active_suppliers_count`, `approved_suppliers_count` | nullable, integer 0–10000000 |
+| `budget_minor` | nullable, integer ≥ 0 |
+| `timeline` | nullable, in:asap,exploring |
+| `message` | nullable, max:5000 |
+| `website_url` | honeypot |
+
+- Response 201 `{"id": "01j…"}`. The lead is stored with status `new` (ops panel «العملاء المحتملون» / "Leads"); the requester gets a confirmation e-mail in the request language, and `sales.leads_notify_email` (when set) an internal e-mail.
 
 **`GET /billing/payments/{payment}`** · perm:`billing.view`, or the payer · `app.v1.billing.payments.show`
 
@@ -782,6 +868,7 @@ Response **201** (or **200** on an idempotent replay):
 - Request: `mode` (required, in:none,all,selected) and `max_passes` (nullable, integer 1–200).
 - Returns `Sponsorship`.
 - Errors: `sponsorship_not_enabled` (403; organization flag off), `sponsorship_locked` (409), `invalid_state_transition` (409; competition not in draft, scheduled or live before the cutoff), `feature_disabled` (404; `mode` all or selected while `flags.sponsorship` is off; `mode: none` stays accepted).
+- **Core** (FEEDBACK_R1 §14): sponsorship is one switch, `all` ↔ `none`. `mode: selected` and a non-null `max_passes` need `advanced_rules` (422 `errors.feature_disabled_field` on the field). `flags.sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes, and organisations have `sponsorship_enabled` by default.
 
 **`GET /competitions/{competition}/sponsorship/quote`** · issuer · `app.v1.competitions.sponsorship.quote`
 
@@ -826,7 +913,7 @@ Response **201** (or **200** on an idempotent replay):
 
 | Group | Permission | Needs `organizations.api_enabled`? (otherwise 403 `api_access_disabled`) |
 |---|---|---|
-| Vendors | `competitions.create` (every issuer member) | no |
+| Vendors, vendor tags, supplier book import | `competitions.create` (every issuer member) | no |
 | Import and export | `integrations.manage` | no (CSV/XLSX is the no-code integration path) |
 | API clients, keys, webhook endpoints, deliveries, event types | `integrations.manage` | **yes** |
 
@@ -834,11 +921,33 @@ Response **201** (or **200** on an idempotent replay):
 
 | Method and path | Name | Request | Returns |
 |---|---|---|---|
-| `GET /vendors` | `app.v1.vendors.index` | `q`, `status`, `category_id`, `region_id`, page | Paginated `[Vendor]` (§2.12) |
-| `POST /vendors` | `app.v1.vendors.store` | `name` (required, max:200), `name_en`, `email` (required, unique per organization → `vendor_email_taken`), `contact_name`, `phone`, `cr_number`, `vat_number`, `region_id`, `city`, `category_ids[]`, `status` (in:active,blocked), `notes`, `external_refs[]` (`{system, type, id, number?, url?}`; uniqueness → 409 `external_ref_conflict`, `details.existing_id`) | 201 `Vendor` |
+| `GET /vendors` | `app.v1.vendors.index` | `q` (name, English name, e-mail, CR, contact name, phone), `status`, `category_id` and `tag_id` (each a comma list of ids: any of them), `region_id`, page | Paginated `[Vendor]` (§2.12) |
+| `POST /vendors` | `app.v1.vendors.store` | `name` (required, max:200), `name_en`, `email` (required, unique per organization → `vendor_email_taken`), `contact_name`, `phone` (Saudi mobile; local forms such as `0551234567` are normalised to E.164), `cr_number`, `vat_number`, `region_id`, `city`, `category_ids[]`, `tag_ids[]` (≤ 20, the caller's tags), `new_tags[]` (≤ 10 names, 1–60; created when missing, matched case-insensitively), `status` (in:active,blocked), `notes`, `external_refs[]` (`{system, type, id, number?, url?}`; uniqueness → 409 `external_ref_conflict`, `details.existing_id`) | 201 `Vendor` |
 | `GET /vendors/{vendor}` | `app.v1.vendors.show` | – | `Vendor` |
-| `PATCH /vendors/{vendor}` | `app.v1.vendors.update` | any create field (`sometimes`); `external_refs` replaces the whole list | `Vendor` |
+| `PATCH /vendors/{vendor}` | `app.v1.vendors.update` | any create field (`sometimes`); `external_refs` and `tag_ids` replace the whole list (`new_tags` are added) | `Vendor` |
 | `DELETE /vendors/{vendor}` | `app.v1.vendors.destroy` | – | 200 `Vendor` with status `archived` |
+
+- **Simplified supplier book in core** (FEEDBACK_R1 §10.1): without `integrations_api`, a value that changes `name_en`, `vat_number`, `status = blocked` or `external_refs` → 422 `errors.feature_disabled_field` on the field (stored values keep saving).
+- More than 20 tags on a vendor → 422 `vendor_tag_limit_reached`.
+
+**Vendor tags** (`feature:vendor_directory`, FEEDBACK_R1 §10.2)
+
+| Method and path | Name | Request | Returns |
+|---|---|---|---|
+| `GET /vendor-tags` | `app.v1.vendor-tags.index` | – | `[VendorTag]` (§2.12) by name, at most 200 |
+| `POST /vendor-tags` | `app.v1.vendor-tags.store` | `name` (required, 1–60, trimmed) | 201 `VendorTag`. A name taken (case-insensitive) → 422 on `name`; more than 200 tags → 422 `vendor_tag_limit_reached` |
+| `PATCH /vendor-tags/{tag}` | `app.v1.vendor-tags.update` | `name` | `VendorTag` |
+| `DELETE /vendor-tags/{tag}` | `app.v1.vendor-tags.destroy` | – | 204; the tag is removed from every vendor |
+
+**Supplier book import** (`feature:supplier_import`, core; FEEDBACK_R1 §10.4)
+
+A simple template for every member who creates competitions, separate from the full ERP import below (`csv_import_export`). Columns: `name, email, phone, contact_name, categories, tags, cr_number, city, notes` (Arabic headers accepted); `categories` and `tags` are `;`-separated (categories by code or name, tags created when missing); rows are upserted by e-mail and tags are added, never removed.
+
+| Method and path | Name | Request | Returns |
+|---|---|---|---|
+| `GET /vendors/imports/template` | `app.v1.vendors.imports.template` | `?format=csv\|xlsx` (default csv) | A file stream `suppliers-import-template.<format>` |
+| `POST /vendors/imports` | `app.v1.vendors.imports.store` | multipart `file` (csv or xlsx ≤ 20 MB), `mode` (in:validate,commit) | 202 `ImportJob` (`type = vendors`) |
+| `GET /vendors/imports/{job}` | `app.v1.vendors.imports.show` | – | `ImportJob` (the caller organisation's only) |
 
 
 **API clients and keys**
@@ -876,7 +985,7 @@ Response **201** (or **200** on an idempotent replay):
 | `GET /integrations/imports/templates/{type}` | `…imports.template` | `type` = vendors; `?format=csv\|xlsx` | A file stream |
 | `POST /integrations/imports` | `…imports.store` | multipart `file` (csv or xlsx ≤ 20 MB), `type` (in:vendors), `mode` (in:validate,commit) | 202 `ImportJob` |
 | `GET /integrations/imports/{job}` | `…imports.show` | – | `ImportJob` |
-| `POST /integrations/exports` | `…exports.store` | `type` (in:results,offer_log,awards,vendors), `format` (in:csv,xlsx), `competition_id` (required for results and offer_log; the caller must be its issuer), `from`/`to` (dates; awards only) | 202 `ExportJob` |
+| `POST /integrations/exports` | `…exports.store` | `type` (in:results,offer_log,awards,vendors), `format` (in:csv,xlsx), `competition_id` (required for results and offer_log; the caller must be its issuer), `from`/`to` (dates; awards only) | 202 `ExportJob`. `results` or `offer_log` while the issuer is blind → 409 `results_hidden_until_close` |
 | `GET /integrations/exports/{job}` | `…exports.show` | – | `ExportJob`. Download through `/files/{file}/download` when `status = completed`. |
 
 ---
@@ -1006,7 +1115,8 @@ Response **201** (or **200** on an idempotent replay):
   "final_window_minutes": 60,
   "bafo_round": {"enabled": false, "duration_minutes": null},
   "min_participants": 2,
-  "result_publication": "outcome_only"
+  "result_publication": "outcome_only",
+  "issuer_live_visibility": "blind_until_close"
 }
 ```
 
@@ -1018,6 +1128,12 @@ Response **201** (or **200** on an idempotent replay):
 | `rank_visibility` | `full`, `leading_flag`, `none` |
 | `result_publication` | `none`, `outcome_only`, `outcome_and_amount` |
 | `amount_granularity_minor` | `1`, `100` |
+| `min_participants` | 2–50 (R13, FEEDBACK_R1 §13.5) |
+| `issuer_live_visibility` | `blind_until_close` (default) or `live` (FEEDBACK_R1 §5.2). Presets never set it. `live` while `advanced_rules` is off → 422 `errors.feature_disabled_field` on `rules.issuer_live_visibility` (a stored `live` keeps saving). |
+
+**R22** (FEEDBACK_R1 §5.3): `show_prices = true` needs `rank_visibility` `full` or `leading_flag` → otherwise 422 on `rules.show_prices` (`competitions.validation.prices_need_rank`).
+
+**`rules_summary`** adds, when blind, «لن تطّلع على الأسعار أو الترتيب أو هويات أصحاب العروض قبل الإغلاق، وستظهر لك مؤشرات النشاط فقط.» for the issuer (`issuer_blind`) and «لا يطّلع طارح المنافسة على الأسعار أو الترتيب قبل الإغلاق.» for participants and invitees (`issuer_blind_participant`), and always ends with the timing sentence «قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.» / "Changes to the competition timing may occur, so please follow your notifications." (`timing_changes`, FEEDBACK_R1 §8.4). The texts are the lang files' (`competitions.rules_summary.*`).
 
 **Mapping to columns:**
 
@@ -1061,7 +1177,9 @@ Response **201** (or **200** on an idempotent replay):
   },
   "issuer": {"id": "…", "name": "شركة المصدر", "logo_url": null, "verified": true},
   "counts": {"invitations": 5, "joined": 4, "declined": 0, "participants_with_offers": 3, "offers": 17,
-             "comments": 2, "attachments": 3},
+             "comments": 2, "attachments": 3, "unanswered_questions": 1},
+  "issuer_view": "full",
+  "qa": {"closes_at": null, "effective_closes_at": "2026-11-09T12:03:00.000Z", "open": true},
   "leading_amount_minor": 9800000,
   "sponsorship": {"mode": "all", "status": "active", "funded_passes": 4, "free_slots": 0},
   "bafo_round": null,
@@ -1074,7 +1192,7 @@ Response **201** (or **200** on an idempotent replay):
     "can_edit": true, "can_delete": false, "can_publish": false, "can_invite": true, "can_extend": true,
     "can_cancel": true, "can_start_bafo": false, "can_award": false, "can_revoke_award": false,
     "can_close_without_award": false, "can_manage_sponsorship": true, "can_comment": true,
-    "can_join": false, "can_decline": false, "can_submit_offer": false
+    "can_join": false, "can_decline": false, "can_submit_offer": false, "can_manage_qa": true
   },
   "viewer_role": "issuer",
   "live": { "…": "IssuerLiveSnapshot (§2.8), or null in draft/scheduled" },
@@ -1088,7 +1206,10 @@ Response **201** (or **200** on an idempotent replay):
 
 | Key | Shape | When set |
 |---|---|---|
-| `leading_amount_minor` | int | `null` while sealed and not yet unlocked, or when there are no offers |
+| `leading_amount_minor` | int | `null` while sealed and not yet unlocked, while blind (`issuer_view = blind_until_close`), or when there are no offers |
+| `issuer_view` | `full`, `sealed_until_close` or `blind_until_close` | what the issuer may see of the offers now (FEEDBACK_R1 §5.2): blind until `closed_at` when `rules.issuer_live_visibility = blind_until_close` (a competition cancelled while live stays blind) |
+| `qa` | `{"closes_at", "effective_closes_at", "open"}` | the Q&A room (§1.4); also in the participant and invitee projections |
+| `counts.unanswered_questions` | int | top-level questions without an issuer reply |
 | `sponsorship` | `{"mode", "status", "funded_passes", "free_slots"}` | `null` when the mode is none |
 | `bafo_round` | `BafoRound` (§2.9) | `null` when there is no round |
 | `award` | `AwardSummary` `{"id", "status", "participant": {"id", "alias_no", "organization": OrganizationSummary}, "amount_minor", "awarded_at"}` | `null` when there is no award |
@@ -1100,6 +1221,7 @@ Response **201** (or **200** on an idempotent replay):
 - `phase` is `null` unless the status is `live`.
 - `permissions` values follow ARCHITECTURE §8.3 and §6. The participant-side flags are always false for the issuer, and the reverse holds for participants.
 - Release scope: `can_extend`, `can_start_bafo` and `can_manage_sponsorship` are false while `extend_competition`, `bafo_round` or `sponsorship` is off.
+- `can_extend` is true while `scheduled` or `live` (FEEDBACK_R1 §8.2). `can_comment` follows the Q&A room (readers, before `qa.effective_closes_at`). `can_manage_qa` (owner or admin) allows `PUT …/qa`.
 
 #### Competition (participant projection, `viewer_role = "participant"`)
 
@@ -1116,6 +1238,7 @@ The same keys as the issuer projection, **except:**
 
 - **Changed:** `live` is a `ParticipantLiveSnapshot`. `bafo_round` is `null`, or `{"status", "cutoff_at", "shortlisted": bool, "submitted": bool}`.
 - **Permissions:** `can_submit_offer` = `live.accepting_offers`; `can_comment`; everything else is false.
+- `qa` as in the issuer projection.
 
 #### Competition (invitee projection, `viewer_role = "invitee"`) = CompetitionTeaser
 
@@ -1129,9 +1252,10 @@ The same keys as the issuer projection, **except:**
   "rules_summary": ["…"],
   "schedule": {"bidding_opens_at": "…", "scheduled_close_at": "…", "effective_close_at": "…", "invitation_cutoff_at": "…"},
   "invitation": {"id": "01j…", "status": "sent", "join_deadline": "…", "sent_at": "…"},
-  "access": {"state": "join_required", "coverage": "sponsored", "sponsor_name": "شركة المصدر", "join_deadline": "…"},
+  "access": {"state": "join_required", "coverage": "sponsored", "sponsor_name": "شركة المصدر", "join_deadline": "…", "cta": null},
+  "qa": {"closes_at": null, "effective_closes_at": "…", "open": true},
   "invitation_documents": [ { "…": "Attachment" } ],
-  "permissions": {"can_join": true, "can_decline": true, "…other flags": false},
+  "permissions": {"can_join": true, "can_decline": true, "can_comment": true, "…other flags": false},
   "viewer_role": "invitee",
   "server_time": "…"
 }
@@ -1139,6 +1263,8 @@ The same keys as the issuer projection, **except:**
 
 - **`access.state`:** `join_required`, `plan_required`, `full`, `read_only` or `unavailable`.
 - **`access.coverage`:** `sponsored`, `own_plan` or `none`.
+- **`access.cta`** (FEEDBACK_R1 §7.1): `start_trial` or `subscribe` when `state = plan_required` (the trial while it is still available to the organisation), otherwise `null`. Invitations stay visible without a plan; only joining needs one.
+- An invitee whose invitation is `sent` or `viewed` reads and posts in the Q&A room (`can_comment`).
 - **In the guest `InvitationLookup`**, the teaser omits `invitation_documents`, `access` and `permissions`.
 
 #### CompetitionListItem
@@ -1208,18 +1334,24 @@ The same keys as the issuer projection, **except:**
 ```json
 {
   "id": "01j…", "parent_id": null, "body": "هل يشمل السعر التوصيل؟",
+  "visibility": "public", "answered_at": "…",
   "author": {"kind": "participant", "alias_no": 3, "organization_name": "شركة الريادة"},
   "created_at": "…",
-  "replies": [ {"id": "…", "parent_id": "01j…", "body": "نعم.", "author": {"kind": "issuer", "organization_name": "شركة المصدر"}, "created_at": "…", "replies": []} ]
+  "replies": [ {"id": "…", "parent_id": "01j…", "body": "نعم.", "visibility": "public", "answered_at": null,
+                "author": {"kind": "issuer", "organization_name": "شركة المصدر"}, "created_at": "…", "replies": []} ]
 }
 ```
 
-**`author` projection:**
+- `visibility` is `public` or `private` (FEEDBACK_R1 §9). A thread (question and replies) shares one visibility.
+- `answered_at` is set on a question when the issuer first replies; `null` otherwise.
 
-| Author | Issuer sees | The author's own organization sees | Other participants see |
+**`author` projection** (FEEDBACK_R1 §9.1):
+
+| Author | Issuer sees | The author's own organization sees | Everyone else sees |
 |---|---|---|---|
 | issuer | `{"kind": "issuer", "organization_name": issuer name}` | same | same |
-| participant | `{"kind": "participant", "alias_no", "organization_name"}` | `{"kind": "me"}` | `{"kind": "participant", "alias_no"}` (**no name**) |
+| participant | `{"kind": "participant", "alias_no", "organization_name"}` | `{"kind": "me"}` | `{"kind": "participant"}` (**no alias, no name**: «أحد المتنافسين») |
+| invitee (no participant row) | `{"kind": "invitee", "organization_name"}` | `{"kind": "me"}` | `{"kind": "participant"}` |
 
 ### 2.8 Live snapshots and offer rows
 
@@ -1251,7 +1383,7 @@ The same keys as the issuer projection, **except:**
   "required_next_amount_minor": 9800800,
   "bafo": null,
   "result": null,
-  "last_change": {"kind": "offer", "reason": null}
+  "last_change": {"kind": "offer", "reason": null, "signal": "lost_lead"}
 }
 ```
 
@@ -1260,6 +1392,7 @@ The same keys as the issuer projection, **except:**
 - **`result`** is `{"outcome": "won"|"not_selected"|"not_awarded", "winning_amount_minor": int|null}`.
 - **`last_change.kind`** is `offer`, `extension`, `status`, `bafo`, `award`, `void` or `snapshot` (REST reads).
 - **`last_change.reason`**, for an extension, is `auto`, `manual` or `admin`.
+- **`last_change.signal`** (FEEDBACK_R1 §6.1), for an accepted offer in stage `live` and only with `rank_visibility` `full` or `leading_flag`, computed per recipient: `became_leader`, `kept_lead`, `offer_not_leading` (the bidder) or `lost_lead` (the previous leader); otherwise `null`. Clients turn it into a sound, a vibration and an in-room toast, and ignore unknown values.
 - **Visibility.** Which fields are null or set follows ARCHITECTURE §7.9 exactly.
 - **`accepting_offers`** is true when the server would accept an offer from this participant now: live and open (any phase) before `effective_close_at`, or `bafo_round`, shortlisted, not yet submitted and before the cutoff.
 - **Bound direction of `required_next_amount_minor`:** tender → the next offer must be **≤** it; auction → **≥** it.
@@ -1273,6 +1406,7 @@ The same keys as the issuer projection, **except:**
   "direction": "tender",
   "status": "live",
   "phase": "final_window",
+  "issuer_view": "full",
   "server_time": "…",
   "bidding_opens_at": "…",
   "effective_close_at": "…",
@@ -1287,10 +1421,11 @@ The same keys as the issuer projection, **except:**
      "bafo": {"shortlisted": false, "submitted": false}}
   ],
   "metrics": {"offers_count": 17, "participants_joined": 4, "participants_with_offers": 3, "invitations_count": 5,
-              "improvement_vs_start_bps": 6080},
+              "improvement_vs_start_bps": 6080, "best_improvements_count": 9},
+  "activity": [{"seq": 17, "accepted_at": "…", "improved_best": true}],
   "online_participants_count": 3,
   "bafo": null,
-  "last_change": {"kind": "offer", "reason": null}
+  "last_change": {"kind": "offer", "reason": null, "signal": "best_improved"}
 }
 ```
 
@@ -1302,7 +1437,12 @@ The same keys as the issuer projection, **except:**
 | `reserve_met` | `null` without a reserve |
 | `metrics.improvement_vs_start_bps` | `null` without a start price or a leader |
 | `bafo` | `{"status", "cutoff_at", "shortlist_count", "submitted_count"}` |
-| **Sealed, before unlock** | every `current_amount_minor`, `first_amount_minor`, `rank` and `is_leader` is `null`; `submitted` shows who has offered |
+| `issuer_view` | `full`, `sealed_until_close` or `blind_until_close` (§2.6) |
+| `metrics.best_improvements_count` | accepted, non-voided offers that improved the best offer (the first offer counts) |
+| `activity` | the last 20 accepted, non-voided offers, newest first, without who or how much: `{"seq", "accepted_at", "improved_best"}` (both views) |
+| `last_change.signal` | for an accepted offer in stage `live` or `initial`: `best_improved` when it moved the leading amount, else `offer_no_improvement`; otherwise `null` |
+| **Sealed, before unlock** (`sealed_until_close`) | every `current_amount_minor`, `first_amount_minor`, `rank` and `is_leader` is `null`; `submitted` shows who has offered |
+| **Blind, before the close** (`blind_until_close`) | `leader`, `reserve_met` and `metrics.improvement_vs_start_bps` are `null` and `ranking` is `[]`; counts, `activity`, `best_improvements_count` and the signals stay |
 
 #### ParticipantStandingRow (issuer `GET …/offers`)
 
@@ -1319,10 +1459,12 @@ The same keys as the issuer projection, **except:**
 
 ```json
 {"id": "01jb…", "seq": 57, "participant": {"id": "01j…", "alias_no": 3, "organization": {"id": "…", "name": "…"}},
- "amount_minor": 9800000, "stage": "live", "accepted_at": "…", "channel": "web", "voided": false}
+ "amount_minor": 9800000, "stage": "live", "accepted_at": "…", "channel": "web", "improved_best": true, "voided": false}
 ```
 
-`amount_minor` is `null` while sealed and not yet unlocked.
+- `amount_minor` is `null` while sealed and not yet unlocked, and while blind.
+- `participant` is `null` while blind (FEEDBACK_R1 §5.2).
+- `improved_best` is true when the offer moved the leading amount (stages `live` and `initial`; the first offer counts).
 
 #### MyOffer
 
@@ -1369,6 +1511,31 @@ The same keys as the issuer projection, **except:**
 
 `status` is `pending`, `ready` or `failed`.
 
+**ReportData** (`GET …/report/data`, FEEDBACK_R1 §15.1):
+
+```json
+{
+  "direction": "tender", "currency": "SAR", "start_price_minor": 25000000,
+  "opened_at": "…", "closed_at": "…",
+  "final_ranking": [
+    {"participant_id": "01j…", "alias_no": 3, "organization": {"id": "…", "name": "شركة الريادة"},
+     "rank": 1, "amount_minor": 9800000, "first_amount_minor": 11000000, "change_ratio_bps": 1090,
+     "offers_count": 6, "reached_at": "…", "is_best": true, "awarded": false}
+  ],
+  "series": [
+    {"participant_id": "01j…", "alias_no": 3,
+     "points": [{"t": "…", "amount_minor": 11000000, "improved_best": true}]}
+  ],
+  "extensions": [{"at": "…", "kind": "auto", "new_close_at": "…"}],
+  "summary": {"offers_count": 17, "participants_joined": 4, "participants_with_offers": 3,
+              "improvement_vs_start_bps": 6080, "best_improvements_count": 9, "extension_count": 1}
+}
+```
+
+- `final_ranking`: one row per participant, best first; participants without an offer last (`rank`, amounts `null`).
+- `series`: each participant's non-voided offers in `seq` order. Beyond 10,000 points in all, each series keeps its first, its last and every point that improved the best offer, and `meta.truncated` is `true`.
+- `extensions[].kind` is `auto`, `manual` or `admin`.
+
 ### 2.10 Billing
 
 **Plan:**
@@ -1377,8 +1544,11 @@ The same keys as the issuer projection, **except:**
 {"id": "01j…", "code": "pro", "name": "باقة برو", "description": "…", "features": ["…", "…"], "seats": 3,
  "monthly_price_minor": 150000, "annual_price_minor": 1500000,
  "monthly_list_price_minor": 300000, "annual_list_price_minor": 3000000,
- "is_custom": false, "is_featured": true, "currency": "SAR", "vat_rate_bp": 1500}
+ "is_custom": false, "is_featured": true, "is_contact_only": false, "currency": "SAR", "vat_rate_bp": 1500}
 ```
+
+- `features` is the localised list of plan lines (FEEDBACK_R1 §11.1).
+- `is_contact_only` is `true` for the enterprise plan: `seats` and all prices are `null`, and the client shows "request a quote" (`POST /enterprise-leads`) instead of checkout.
 
 The custom plan has `seats`, the prices and the list prices set to `null`, and adds:
 
@@ -1522,10 +1692,20 @@ The custom plan has `seats`, the prices and the list prices set to `null`, and a
  "vat_number": "300000000000013", "email": "sales@riyada.sa", "contact_name": "Khalid", "phone": "+966551234567",
  "region": Region, "city": "الرياض", "categories": [Category], "status": "active",
  "linked_organization": OrganizationSummary, "source": "api", "notes": null,
+ "tags": [{"id": "01j…", "name": "كهرباء"}],
  "external_refs": [ExternalRef], "created_at": "…", "updated_at": "…"}
 ```
 
-`region` and `linked_organization` may be `null`.
+- `region` and `linked_organization` may be `null`.
+- `tags` are the issuer's own supplier book tags (FEEDBACK_R1 §10.2).
+
+**VendorTag:**
+
+```json
+{"id": "01j…", "name": "كهرباء", "vendors_count": 4, "created_at": "…"}
+```
+
+`vendors_count` counts the non-archived vendors carrying the tag.
 
 **ApiClient:**
 
@@ -1602,20 +1782,20 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
             "competition_rules": {"version": "2026-10-01"}},
   "features": {
     "release_scope": "core",
-    "sponsorship": false,
-    "flags": {"team_management": false, "vendor_directory": false, "integrations_api": false, "csv_import_export": false,
-              "sponsorship": false, "bafo_round": false, "sealed_format": false, "advanced_rules": false,
+    "sponsorship": true,
+    "flags": {"team_management": false, "vendor_directory": true, "integrations_api": false, "csv_import_export": false,
+              "sponsorship": true, "bafo_round": false, "sealed_format": false, "advanced_rules": false,
               "final_pricing_window": false, "deletion_approval": false, "deleted_competitions": false,
-              "offer_report": false, "login_as": false, "google_signin": false, "dark_mode": false,
+              "offer_report": false, "login_as": false, "google_signin": false, "dark_mode": true,
               "billing_invoices": false, "custom_plan_quote": false, "coupons": false, "qa_comments": true,
-              "attachments": true, "extend_competition": false, "cancel_competition": true}
+              "attachments": true, "extend_competition": true, "cancel_competition": true, "supplier_import": true}
   },
   "currency": "SAR", "vat_rate_bp": 1500, "supported_locales": ["ar", "en"],
   "server_time": "…"
 }
 ```
 
-`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 22 keys of `RELEASE_SCOPE.md` §1.3 in that order (unknown keys ignored, missing keys read as `false`). `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`.
+`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 23 keys of `RELEASE_SCOPE.md` §1.3 in that order, `supplier_import` last (unknown keys ignored, missing keys read as `false`). The core values above are FEEDBACK_R1 §2 (`vendor_directory`, `dark_mode`, `extend_competition` and `supplier_import` on in core). `sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes. `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`.
 
 `maintenance.message` is localised. `store_links` and `support` are admin settings (empty strings until set). The local demo seed (`PlatformDemoSeeder`) fills them with clearly marked placeholders on the reserved `bafo.example` domain; real values are set in the admin before release.
 
@@ -1634,8 +1814,9 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
 ```
 
 - `subscription` is `null` when there is none.
-- **`alerts[].code`:** `subscription_expiring`, `subscription_expired`, `plan_required`, `trial_available`, `billing_profile_incomplete`.
-- **`alerts[].params`** is always a JSON object: `{"days_left": 3}` for `subscription_expiring`, `{}` for the other codes (never `[]`).
+- **`alerts[].code`:** `invitations_waiting_plan`, `subscription_expiring`, `subscription_expired`, `plan_required`, `trial_available`, `billing_profile_incomplete`.
+- **`invitations_waiting_plan`** (FEEDBACK_R1 §7.1) comes first when the organisation has no current subscription and holds `sent` or `viewed` invitations to scheduled or live competitions; `params = {"count": 2}`.
+- **`alerts[].params`** is always a JSON object: `{"days_left": 3}` for `subscription_expiring`, `{"count": n}` for `invitations_waiting_plan`, `{}` for the other codes (never `[]`).
 - **`activities[].id`** is an **opaque**, stable 26-character string (audit entries have no public ULID). Use it only as a list key; it is not accepted by any endpoint. This is the one exception to the ULID rule of §0.6.
 - **`activities`:** the last 10 audit entries of the organization whose action is one of `competition.created`, `competition.published`, `competition.cancelled`, `competition.closed`, `award.issued`, `invitation.joined`, `member.added` or `subscription.activated`. Clients render them with the i18n key `home.activity.<action with . → _>`.
 
@@ -1783,7 +1964,7 @@ The public `Vendor` shape is the §2.12 `Vendor`, with `region` as `{"code", "na
 
 | Method and path | Scope | Name | Returns |
 |---|---|---|---|
-| `GET /competitions/{competition}/offers` | `offers:read` | `public.v1.competitions.offers.index` | `[PublicStandingRow]`: the §2.8 `ParticipantStandingRow` plus `"vendor": {"id", "external_refs"}` or null. Sealed before unlock: amounts and ranks `null`. |
+| `GET /competitions/{competition}/offers` | `offers:read` | `public.v1.competitions.offers.index` | `[PublicStandingRow]`: the §2.8 `ParticipantStandingRow` plus `"vendor": {"id", "external_refs"}` or null. Sealed before unlock: amounts and ranks `null`. Blind before the close (FEEDBACK_R1 §5.2): `[]`. |
 | `GET /competitions/{competition}/results` | `offers:read` | `public.v1.competitions.results` | `PublicResults`. Available when the status is `closed`, `bafo_round`, `awarded`, `not_awarded` or `cancelled`; otherwise 409 `results_not_available`. |
 | `GET /awards` | `awards:read` | `public.v1.awards.index` | Filters: `status` (issued, revoked), `erp_sync_status`, `competition_id`, `updated_since`, `external_system` + `external_id` (the competition's refs). Cursor paginated. **This is the main polling endpoint for firewalled ERPs.** |
 | `GET /awards/{award}` | `awards:read` | `public.v1.awards.show` | `PublicAward` |
@@ -1805,7 +1986,8 @@ The public `Vendor` shape is the §2.12 `Vendor`, with `region` as `{"code", "na
 }
 ```
 
-`vendor` may be `null`.
+- `vendor` may be `null`.
+- While the issuer is blind (a competition cancelled while live never reaches `closed_at`), `leader_amount_minor`, `reserve_met` and `improvement_vs_start_bps` are `null` and `ranking` is `[]`.
 
 **PublicAward:**
 
@@ -1881,7 +2063,9 @@ That makes 42 public routes in total (41 operations plus `openapi.yaml`), above 
 | `award.cancelled` | `AwardRevoked` | `id, object:"award", competition_id, status:"revoked", revoked_at, reason` |
 | `webhook.test` | test button or API | `id:<endpoint id>, object:"webhook_endpoint", message:"BAFO test event"` |
 
-**`offer.*.amount_minor`** is `null` for offers in the `sealed` stage, whose webhooks fire before `offers_opened_at`. For every other stage (initial, live, bafo) the issuer may see the amount, so it is included.
+**`offer.*.amount_minor`** is `null` for offers in the `sealed` stage, whose webhooks fire before `offers_opened_at`. For every other stage (initial, live, bafo) it is included when the issuer may see it.
+
+**Blind competitions** (`issuer_live_visibility = blind_until_close`, FEEDBACK_R1 §5.2): until `closed_at`, `offer.*` objects keep their shape with `participant_id`, `organization`, `vendor` and `amount_minor` set to `null`.
 
 ### 4.2 Envelope
 
@@ -1973,14 +2157,17 @@ const ok = sigHeader.split(' ').some(s => s.startsWith('v1,') &&
 
 | Event name (Echo: `.name`) | Channel | Payload |
 |---|---|---|
-| `live.updated` | `private-competition.{competitionId}` | `IssuerLiveSnapshot` (§2.8) |
-| `live.updated` | `private-competition.{competitionId}.participant.{organizationId}` | `ParticipantLiveSnapshot` (§2.8) |
-| `offer.accepted` | `private-competition.{competitionId}` | `OfferLogEntry` (§2.8) |
-| `competition.updated` | both competition channels | `{"competition_id", "fields": ["title", "description", "schedule", "attachments", "invitations"], "server_time"}` |
-| `comment.created` | both competition channels | `Comment` (§2.7), projected per audience (so the per-participant payloads differ) |
+| `live.updated` | `private-competition.{competitionId}` | `IssuerLiveSnapshot` (§2.8), with `issuer_view`, `activity`, `metrics.best_improvements_count` and `last_change.signal` (`best_improved` / `offer_no_improvement`); blind nulls as in §2.8 |
+| `live.updated` | `private-competition.{competitionId}.participant.{organizationId}` | `ParticipantLiveSnapshot` (§2.8), with `last_change.signal` computed for that participant |
+| `offer.accepted` | `private-competition.{competitionId}` | `OfferLogEntry` (§2.8) with `improved_best`; anonymous while blind |
+| `competition.updated` | both competition channels | `{"competition_id", "fields": ["title", "description", "schedule", "attachments", "invitations", "qa"], "server_time"}` (`qa`: the Q&A closing date changed) |
+| `comment.created` | both competition channels | `Comment` (§2.7), projected per audience (so the per-participant payloads differ). A private thread's messages go only to the issuer channel and the asker's participant channel. |
+| `qa.changed` | the issuer channel and every participant channel | `{"competition_id", "comment_id", "server_time"}`: the issuer published a thread or made it private; clients refetch `GET …/comments` |
 | `invitation.updated` | `private-competition.{competitionId}` | `Invitation` (issuer view, §2.7) |
 | `notification.created` | `private-user.{userId}` | `{"notification": Notification, "unread_count": 4}` |
 | `notifications.unread_count` | `private-user.{userId}` | `{"unread_count": 0}` |
+
+Invitees have no competition channel: they see Q&A changes on their next `GET …/comments`.
 
 **Web example:**
 

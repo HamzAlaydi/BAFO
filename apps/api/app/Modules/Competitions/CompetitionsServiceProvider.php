@@ -7,8 +7,10 @@ namespace App\Modules\Competitions;
 use App\Modules\Competitions\Console\Commands\CompetitionsTickCommand;
 use App\Modules\Competitions\Contracts\CompetitionStateMachine;
 use App\Modules\Competitions\Contracts\CompetitionTimingService;
+use App\Modules\Competitions\Enums\InvitationMailVariant;
 use App\Modules\Competitions\Events\AttachmentAdded;
 use App\Modules\Competitions\Events\CommentPosted;
+use App\Modules\Competitions\Events\CommentVisibilityChanged;
 use App\Modules\Competitions\Events\CompetitionUpdated;
 use App\Modules\Competitions\Events\InvitationDeclined;
 use App\Modules\Competitions\Events\InvitationJoined;
@@ -20,21 +22,29 @@ use App\Modules\Competitions\Listeners\AttachPendingInvitations;
 use App\Modules\Competitions\Listeners\BroadcastCommentCreated;
 use App\Modules\Competitions\Listeners\BroadcastCompetitionUpdated;
 use App\Modules\Competitions\Listeners\BroadcastInvitationUpdated;
+use App\Modules\Competitions\Listeners\BroadcastQaChanged;
+use App\Modules\Competitions\Mail\CompetitionInvitationMail;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Policies\CompetitionPolicy;
 use App\Modules\Competitions\Services\AttachmentAccess;
 use App\Modules\Competitions\Services\CompetitionTiming;
 use App\Modules\Competitions\Services\StateMachine;
+use App\Modules\Competitions\Support\InvitationMailSamples;
 use App\Modules\Identity\Events\EmailVerified;
+use App\Modules\Identity\Events\UserLoggedIn;
 use App\Modules\Identity\Models\User;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
 use App\Support\Files\File;
 use App\Support\Files\FileAccessRegistry;
 use App\Support\Files\FilePurpose;
 use App\Support\Modules\ModuleServiceProvider;
 use App\Support\Settings\Settings;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Competitions module.
@@ -82,6 +92,7 @@ final class CompetitionsServiceProvider extends ModuleServiceProvider
         Event::listen(CompetitionUpdated::class, BroadcastCompetitionUpdated::class);
         Event::listen(AttachmentAdded::class, BroadcastCompetitionUpdated::class);
         Event::listen(CommentPosted::class, BroadcastCommentCreated::class);
+        Event::listen(CommentVisibilityChanged::class, BroadcastQaChanged::class);
 
         foreach ([InvitationSent::class, InvitationViewed::class, InvitationJoined::class, InvitationDeclined::class,
             InvitationRevoked::class, InvitationsExpired::class] as $event) {
@@ -89,6 +100,23 @@ final class CompetitionsServiceProvider extends ModuleServiceProvider
         }
 
         Event::listen(EmailVerified::class, AttachPendingInvitations::class);
+        Event::listen(UserLoggedIn::class, AttachPendingInvitations::class);
+
+        // FEEDBACK_R1 §12.3: the four invitation e-mails of /dev/mail-previews, built in memory.
+        $this->callAfterResolving(MailPreviewRegistry::class, static function (MailPreviewRegistry $registry): void {
+            foreach (InvitationMailVariant::cases() as $variant) {
+                $registry->register('invitation.'.$variant->value, 'invitations',
+                    static fn (string $locale): CompetitionInvitationMail => new CompetitionInvitationMail(InvitationMailSamples::data($variant, $locale)));
+            }
+        });
+
+        // FEEDBACK_R1 §9.1: 10 Q&A posts per hour per user per competition.
+        RateLimiter::for('qa', static function (Request $request): Limit {
+            $competition = $request->route('competition');
+            $key = $competition instanceof Competition ? $competition->public_id : (is_string($competition) ? strtolower($competition) : '');
+
+            return Limit::perHour(10)->by('qa:'.($request->user()?->getAuthIdentifier() ?? 'ip:'.$request->ip()).':'.$key);
+        });
 
         if ($this->app->runningInConsole()) {
             $this->commands([CompetitionsTickCommand::class]);

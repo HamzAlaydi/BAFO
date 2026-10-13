@@ -8,6 +8,7 @@ use App\Modules\Billing\Models\CompetitionSponsorship;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Plan;
 use App\Support\Features\ReleaseScope;
+use App\Support\Settings\Settings;
 use Tests\Support\Billing\Billing;
 
 /*
@@ -41,10 +42,10 @@ function scopeCheckoutBody(string $plan = 'pro', array $overrides = []): array
 describe('custom_plan_quote', function () {
     it('omits the custom plan from GET /plans in core only', function () {
         $this->releaseScope(ReleaseScope::Core);
-        expect($this->getJson('/api/app/v1/plans')->assertOk()->json('data.*.code'))->toBe(['single', 'plus', 'pro']);
+        expect($this->getJson('/api/app/v1/plans')->assertOk()->json('data.*.code'))->toBe(['single', 'plus', 'pro', 'enterprise']);
 
         $this->releaseScope(ReleaseScope::Full);
-        expect($this->getJson('/api/app/v1/plans')->assertOk()->json('data.*.code'))->toBe(['single', 'plus', 'pro', 'custom']);
+        expect($this->getJson('/api/app/v1/plans')->assertOk()->json('data.*.code'))->toBe(['single', 'plus', 'pro', 'custom', 'enterprise']);
     });
 
     it('answers 404 feature_disabled for a checkout of the custom plan in core', function () {
@@ -101,18 +102,45 @@ describe('coupons', function () {
 });
 
 describe('sponsorship', function () {
-    it('answers 404 feature_disabled for a covered-fees mode in core', function (string $mode) {
+    it('covers every invitee with mode all in core (FEEDBACK_R1 §14)', function () {
         [$owner, $competition] = Billing::sponsoringIssuer();
         Billing::actingAs($owner);
         $this->releaseScope(ReleaseScope::Core);
 
-        $this->putJson("/api/app/v1/competitions/{$competition->public_id}/sponsorship", ['mode' => $mode])
+        $this->putJson("/api/app/v1/competitions/{$competition->public_id}/sponsorship", ['mode' => 'all'])
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'all');
+
+        expect(CompetitionSponsorship::query()->count())->toBe(1);
+    });
+
+    it('refuses mode selected and a passes cap in core (advanced_rules)', function (array $body, string $path) {
+        [$owner, $competition] = Billing::sponsoringIssuer();
+        Billing::actingAs($owner);
+        $this->releaseScope(ReleaseScope::Core);
+
+        $response = $this->putJson("/api/app/v1/competitions/{$competition->public_id}/sponsorship", $body)
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'validation_failed');
+
+        expect($response->json('errors')[$path])->toBe([__('errors.feature_disabled_field')])
+            ->and(CompetitionSponsorship::query()->count())->toBe(0);
+    })->with([
+        'selected' => [['mode' => 'selected'], 'mode'],
+        'max passes' => [['mode' => 'all', 'max_passes' => 3], 'max_passes'],
+    ]);
+
+    it('answers 404 feature_disabled for a covered-fees mode while the Billing switch is off', function () {
+        [$owner, $competition] = Billing::sponsoringIssuer();
+        Billing::actingAs($owner);
+        $this->releaseScope(ReleaseScope::Core);
+        app(Settings::class)->set('sponsorship.enabled', false, null);
+
+        $this->putJson("/api/app/v1/competitions/{$competition->public_id}/sponsorship", ['mode' => 'all'])
             ->assertNotFound()
             ->assertJsonPath('code', 'feature_disabled')
             ->assertJsonPath('details.feature', 'sponsorship');
-
-        expect(CompetitionSponsorship::query()->count())->toBe(0);
-    })->with(['all', 'selected']);
+    });
 
     it('keeps the reads and mode none for a sponsorship configured in full', function () {
         [$owner, $competition] = Billing::sponsoringIssuer();

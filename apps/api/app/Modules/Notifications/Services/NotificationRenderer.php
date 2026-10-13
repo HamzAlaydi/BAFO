@@ -41,17 +41,32 @@ final class NotificationRenderer
     {
         $key = 'notifications.'.$type->key().'.body';
         $replace = $this->replacements($params, $locale);
+
+        // A variant body by `params.kind` when the type defines one (FEEDBACK_R1 §9.2
+        // `comment.created`: body_question, body_answer_public, body_answer_private, body_announcement).
+        $kind = $params['kind'] ?? null;
+
+        if (is_string($kind) && preg_match('/^[a-z_]+$/', $kind) === 1) {
+            $variant = 'notifications.'.$type->key().'.body_'.$kind;
+
+            if (__($variant, [], $locale) !== $variant) {
+                $key = $variant;
+            }
+        }
         $countParam = $type->countParam();
 
         $body = $countParam !== null
             ? trans_choice($key, $this->count($params[$countParam] ?? null), $replace, $locale)
             : $this->translate($key, $replace, $locale);
 
-        // The "Fees covered" line (§11.3 `competition.invited`, `invitation.joined`).
-        $suffixKey = 'notifications.'.$type->key().'.body_sponsored_suffix';
+        // Flag suffixes: "Fees covered" (§11.3 `competition.invited`, `invitation.joined`) and
+        // "Joining requires an active subscription" (FEEDBACK_R1 §7.1 `competition.invited`).
+        foreach (['sponsored' => 'body_sponsored_suffix', 'requires_plan' => 'body_plan_suffix'] as $flag => $suffix) {
+            $suffixKey = 'notifications.'.$type->key().'.'.$suffix;
 
-        if (($params['sponsored'] ?? false) === true && __($suffixKey, [], $locale) !== $suffixKey) {
-            $body .= $this->translate($suffixKey, [], $locale);
+            if (($params[$flag] ?? false) === true && __($suffixKey, [], $locale) !== $suffixKey) {
+                $body .= $this->translate($suffixKey, [], $locale);
+            }
         }
 
         return $body;

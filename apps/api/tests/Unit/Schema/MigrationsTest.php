@@ -53,10 +53,12 @@ it('names module migrations inside the module range', function (string $module, 
 
     foreach ($files as $file) {
         // Tables are created on 2026_01_01; a later change carries a later date (CONVENTIONS §2.4),
-        // and its number stays inside the module range.
+        // and its number stays inside the module range. Round 1 (FEEDBACK_R1 §4) creates its new
+        // tables on 2026_10_14.
         expect(basename($file))->toMatch('/^\d{4}_\d{2}_\d{2}_\d{6}_[a-z0-9_]+\.php$/')
             ->and(substr(basename($file), 0, 10) >= '2026_01_01')->toBeTrue()
-            ->and(str_starts_with(basename($file), '2026_01_01_') || ! str_contains(basename($file), '_create_'))->toBeTrue();
+            ->and(str_starts_with(basename($file), '2026_01_01_') || str_starts_with(basename($file), '2026_10_14_')
+                || ! str_contains(basename($file), '_create_'))->toBeTrue();
 
         $number = (int) substr(basename($file), 11, 6);
 

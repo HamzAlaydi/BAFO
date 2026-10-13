@@ -42,7 +42,8 @@ const iconComponent = computed(() => props.icon ?? (props.offline ? WifiOff : pr
       class="shrink-0"
       aria-hidden="true"
     />
-    <div class="min-w-0 flex-1 font-medium">
+    <!-- At least 12rem for the text: on narrow screens the actions wrap below it instead of squeezing it. -->
+    <div class="min-w-48 flex-1 font-medium">
       <slot />
     </div>
     <div

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CircleCheck, Download, FileSpreadsheet, RotateCcw, Upload } from '@lucide/vue'
-import { createImportJob, fetchImportJob, importTemplatePath } from '~/services/integrations'
+import { createImportJob, createVendorImportJob, fetchImportJob, fetchVendorImportJob, importTemplatePath, vendorImportTemplatePath } from '~/services/integrations'
 import type { ExportFormat, ImportJob } from '~/types/api/integrations'
 import type { StepItem } from '~/types/ui'
 
@@ -9,9 +9,14 @@ import type { StepItem } from '~/types/ui'
  * (≤ 20 MB) and validate it (`mode: validate`, polled every 2 s), 3 review totals and row errors
  * (errors file download), 4 import the valid rows by re-posting the same file (`mode: commit`).
  * The file stays in memory between steps; the parent guards leaving the page (`dirty`).
+ *
+ * `source = supplier_book` (FEEDBACK_R1 §10.4, flag `supplier_import`): the supplier book's own import
+ * (`/vendors/imports`, core template with specialties and tags, upsert by e-mail); `done` fires after
+ * a successful commit so the book reloads.
  */
-const props = withDefaults(defineProps<{ pollIntervalMs?: number }>(), { pollIntervalMs: 2000 })
-const emit = defineEmits<{ dirty: [value: boolean] }>()
+const props = withDefaults(defineProps<{ pollIntervalMs?: number, source?: 'integrations' | 'supplier_book' }>(), { pollIntervalMs: 2000, source: 'integrations' })
+const emit = defineEmits<{ dirty: [value: boolean], done: [job: ImportJob], close: [] }>()
+const supplierBook = computed(() => props.source === 'supplier_book')
 
 const { t } = useI18n()
 const { message } = useErrorMessage()
@@ -30,7 +35,10 @@ const downloadError = ref<string | null>(null)
 let currentJobId: string | null = null
 
 const file = computed(() => selectedFiles.value[0] ?? null)
-const poll = useJobPoll<ImportJob>(() => fetchImportJob(currentJobId ?? ''), { intervalMs: props.pollIntervalMs })
+const poll = useJobPoll<ImportJob>(
+  () => (supplierBook.value ? fetchVendorImportJob(currentJobId ?? '') : fetchImportJob(currentJobId ?? '')),
+  { intervalMs: props.pollIntervalMs },
+)
 
 const dirty = computed(() => file.value !== null && phase.value !== 'done')
 watch(dirty, value => emit('dirty', value), { immediate: true })
@@ -43,7 +51,10 @@ watch(() => poll.data.value, (job) => {
   }
   if (job.mode === 'commit' && phase.value === 'committing') {
     commitJob.value = job
-    if (job.status === 'completed') phase.value = 'done'
+    if (job.status === 'completed') {
+      phase.value = 'done'
+      emit('done', job)
+    }
     else if (job.status === 'failed') phase.value = 'reviewed'
   }
 })
@@ -65,7 +76,7 @@ async function downloadTemplate(format: ExportFormat): Promise<void> {
   downloading.value = format
   downloadError.value = null
   try {
-    await files.download(importTemplatePath(format), `vendors-template.${format}`)
+    await files.download(supplierBook.value ? vendorImportTemplatePath(format) : importTemplatePath(format), `vendors-template.${format}`)
   }
   catch (error) {
     downloadError.value = message(error)
@@ -81,7 +92,7 @@ async function start(mode: 'validate' | 'commit'): Promise<void> {
   starting.value = true
   startError.value = null
   try {
-    const job = await createImportJob(current, mode)
+    const job = supplierBook.value ? await createVendorImportJob(current, mode) : await createImportJob(current, mode)
     currentJobId = job.id
     if (mode === 'validate') {
       validateJob.value = job
@@ -150,7 +161,7 @@ const reviewJob = computed(() => (commitJob.value?.status === 'failed' ? commitJ
     <UiCard
       as="section"
       :title="t('integrations.import.template.title')"
-      :description="t('integrations.import.template.body')"
+      :description="supplierBook ? t('vendors.import.template_body') : t('integrations.import.template.body')"
     >
       <div class="flex flex-wrap gap-2">
         <UiButton
@@ -372,7 +383,16 @@ const reviewJob = computed(() => (commitJob.value?.status === 'failed' ? commitJ
           </p>
         </div>
         <div class="flex flex-wrap justify-center gap-2">
-          <UiButton to="/dashboard/vendors">
+          <UiButton
+            v-if="supplierBook"
+            @click="emit('close')"
+          >
+            {{ t('vendors.import.back_to_book') }}
+          </UiButton>
+          <UiButton
+            v-else
+            to="/dashboard/vendors"
+          >
             {{ t('integrations.import.done.to_vendors') }}
           </UiButton>
           <UiButton

@@ -19,16 +19,18 @@ describe('schedule preview (SCREENS §6 G3)', () => {
     const preview = editorSchedulePreview({ biddingOpensAt: null, scheduledCloseAt: iso(close), rules, nowMs: NOW })
     expect(preview.opensOnPublish).toBe(true)
     expect(preview.finalWindowStartsAtMs).toBe(close - 60 * MIN)
-    expect(preview.invitationCutoffAtMs).toBe(close - 60 * MIN)
+    // FEEDBACK_R1 D-R1-05: the final window no longer cuts invitations; joining is open until the close.
+    expect(preview.invitationCutoffAtMs).toBe(close)
     expect(preview.hardStopAtMs).toBe(close + 10 * 180 * 1000)
     expect(preview.durationMs).toBe(close - NOW)
   })
 
-  it('uses the 60-minute cutoff without a final window, never before the opening', () => {
+  it('lets invitees join until the close (cutoff setting 0, FEEDBACK_R1 §7.2), never before the opening', () => {
     const opens = NOW + 10 * MIN
     const close = opens + 30 * MIN
     const preview = editorSchedulePreview({ biddingOpensAt: iso(opens), scheduledCloseAt: iso(close), rules: { final_window_minutes: null, auto_extend: { enabled: false, window_seconds: null, by_seconds: null, max_extensions: null } }, nowMs: NOW })
-    expect(preview.invitationCutoffAtMs).toBe(opens)
+    expect(preview.invitationCutoffAtMs).toBe(close)
+    expect(preview.invitationCutoffAtMs).toBeGreaterThanOrEqual(opens)
     expect(preview.hardStopAtMs).toBeNull()
   })
 

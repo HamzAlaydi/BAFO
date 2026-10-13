@@ -62,7 +62,7 @@ final class CompetitionPresetFactory extends Factory
                 PresetTier::Simple => [
                     'min_step_bps' => null,
                     'auto_extend' => ['enabled' => false, 'window_seconds' => null, 'by_seconds' => null, 'max_extensions' => null],
-                    'min_participants' => 1,
+                    'min_participants' => 2, // FEEDBACK_R1 §13.5
                 ],
                 PresetTier::Standard => [],
                 PresetTier::Protected => [

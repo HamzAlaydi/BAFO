@@ -29,6 +29,13 @@ interface AccessPolicy
     public function activeSubscription(Organization $org): ?Subscription;
 
     /**
+     * Whether the organization can still start the free trial (the rule of `StartTrial`: never
+     * used, nothing paid, nothing current). FEEDBACK_R1 §7.1, §12.4: the "start the free trial"
+     * call to action.
+     */
+    public function trialAvailable(Organization $org): bool;
+
+    /**
      * Plan seats, or 1 without a plan.
      */
     public function seatLimit(Organization $org): int;

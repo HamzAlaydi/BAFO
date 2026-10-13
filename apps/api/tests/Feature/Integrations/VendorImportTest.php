@@ -94,7 +94,7 @@ it('validates every row without writing anything', function () {
     $response = integrationsImport(integrationsCsv([
         'sap_s4,100045,شركة الريادة,Al Riyada,1010987654,300000000000013,sales@riyada.sa,خالد,+966551234567,RIY,الرياض,it_hardware;logistics,active',
         ',,,Nameless,,,x@y.sa,,,,,,',
-        'SAP S4,1,Bad System,,123,999,not-an-email,,0551234567,ZZZ,,unknown_cat,archived',
+        'SAP S4,1,Bad System,,123,999,not-an-email,,12345,ZZZ,,unknown_cat,archived',
         ',,Duplicate,,,,sales@riyada.sa,,,,,,',
         'odoo,,Missing key,,,,k@k.sa,,,,,,',
     ]), ImportMode::Validate)->assertStatus(202);

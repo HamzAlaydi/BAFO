@@ -22,6 +22,7 @@ use App\Modules\Competitions\Enums\CompetitionSource;
 use App\Modules\Competitions\Enums\CompetitionStatus;
 use App\Modules\Competitions\Enums\Direction;
 use App\Modules\Competitions\Enums\Format;
+use App\Modules\Competitions\Enums\IssuerLiveVisibility;
 use App\Modules\Competitions\Enums\MustBeat;
 use App\Modules\Competitions\Enums\Phase;
 use App\Modules\Competitions\Enums\RankVisibility;
@@ -106,6 +107,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int|null $cancelled_by_admin_id
  * @property int|null $not_awarded_reason_id
  * @property string|null $not_awarded_note
+ * @property IssuerLiveVisibility $issuer_live_visibility
+ * @property CarbonImmutable|null $qa_closes_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property CarbonImmutable|null $deleted_at
@@ -173,6 +176,8 @@ class Competition extends Model
         'cancelled_by_admin_id',
         'not_awarded_reason_id',
         'not_awarded_note',
+        'issuer_live_visibility',
+        'qa_closes_at',
     ];
 
     /**
@@ -192,6 +197,7 @@ class Competition extends Model
         'result_publication' => 'outcome_only',
         'extension_count' => 0,
         'notified_thresholds' => '[]',
+        'issuer_live_visibility' => 'blind_until_close',
     ];
 
     /**
@@ -231,6 +237,15 @@ class Competition extends Model
     public function isSealed(): bool
     {
         return $this->format === Format::Sealed;
+    }
+
+    /**
+     * When the Q&A room stops accepting posts (FEEDBACK_R1 §9.1): the issuer's date, else the
+     * effective close (it follows extensions while `qa_closes_at` is null). Null in draft.
+     */
+    public function qaEffectiveClosesAt(): ?CarbonImmutable
+    {
+        return $this->qa_closes_at ?? $this->effective_close_at ?? $this->scheduled_close_at;
     }
 
     /**
@@ -479,6 +494,8 @@ class Competition extends Model
             'awarded_at' => 'immutable_datetime',
             'not_awarded_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
+            'issuer_live_visibility' => IssuerLiveVisibility::class,
+            'qa_closes_at' => 'immutable_datetime',
         ];
     }
 }

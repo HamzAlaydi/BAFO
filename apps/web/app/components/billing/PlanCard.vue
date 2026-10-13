@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { Check, Users } from '@lucide/vue'
+import { Building2, Check, Users } from '@lucide/vue'
 import type { BillingInterval, Plan } from '~/types/api/billing'
 
 /**
  * A fixed plan (SCREENS W31): name, features, seats, the server price for the interval excl. VAT
  * (the list price struck through when higher), the VAT note, "Current plan" and the CTA slot.
  * The custom plan uses `BillingCustomPlanCard`.
+ *
+ * FEEDBACK_R1 §11: every feature line is listed, each with the brand's green chevron as the bullet. A
+ * contact-only plan (the enterprise plan) shows «السعر حسب احتياجكم» instead of a price; its CTA (slot)
+ * is «اطلب عرض سعر» to `/enterprise`.
  */
 const props = defineProps<{
   plan: Plan
@@ -18,14 +22,16 @@ const money = useMoney()
 const titleId = useId()
 
 const price = computed(() => planIntervalPrice(props.plan, props.interval))
+const contactOnly = computed(() => props.plan.is_contact_only === true)
 const periodLabel = computed(() => t(props.interval === 'monthly' ? 'billing.common.per_month' : 'billing.common.per_year'))
 </script>
 
 <template>
   <article
     class="relative flex h-full flex-col gap-5 rounded-lg border bg-surface p-5 shadow-xs sm:p-6"
-    :class="plan.is_featured ? 'border-primary ring-1 ring-primary' : 'border-line'"
+    :class="plan.is_featured ? 'border-primary ring-1 ring-primary' : contactOnly ? 'border-line bg-surface-muted' : 'border-line'"
     :aria-labelledby="titleId"
+    :data-contact-only="contactOnly || undefined"
   >
     <div
       v-if="current || plan.is_featured"
@@ -65,7 +71,19 @@ const periodLabel = computed(() => t(props.interval === 'monthly' ? 'billing.com
     </div>
 
     <div class="flex flex-col gap-1">
-      <template v-if="price.price !== null">
+      <p
+        v-if="contactOnly"
+        class="inline-flex items-center gap-2 text-xl font-bold text-fg"
+        data-testid="plan-contact-price"
+      >
+        <Building2
+          :size="20"
+          class="text-brand"
+          aria-hidden="true"
+        />
+        {{ t('billing.plans.contact_price') }}
+      </p>
+      <template v-else-if="price.price !== null">
         <p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <bdi class="text-3xl font-bold whitespace-nowrap text-fg tabular-nums">{{ money.format(price.price) }}</bdi>
           <span class="text-sm text-fg-muted">{{ periodLabel }}</span>
@@ -114,10 +132,10 @@ const periodLabel = computed(() => t(props.interval === 'monthly' ? 'billing.com
         :key="feature"
         class="flex items-start gap-2"
       >
-        <Check
-          :size="16"
-          class="mt-0.5 shrink-0 text-brand"
-          aria-hidden="true"
+        <AppBrandChevron
+          shape="down"
+          tone="green"
+          size-class="mt-1 size-3.5"
         />
         <span class="text-fg">{{ feature }}</span>
       </li>

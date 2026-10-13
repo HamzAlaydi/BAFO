@@ -73,8 +73,9 @@ final class Rules extends Equatable {
     this.autoExtend = AutoExtendRule.off,
     this.finalWindowMinutes,
     this.bafoRound = BafoRoundRule.off,
-    this.minParticipants = 1,
+    this.minParticipants = defaultMinParticipants,
     this.resultPublication = ResultPublication.outcomeOnly,
+    this.issuerLiveVisibility,
   });
 
   factory Rules.fromJson(Json json) => Rules(
@@ -91,9 +92,17 @@ final class Rules extends Equatable {
     finalWindowMinutes: json.intOrNull('final_window_minutes'),
     bafoRound: json.parse('bafo_round', BafoRoundRule.fromJson) ??
         BafoRoundRule.off,
-    minParticipants: json.intOrNull('min_participants') ?? 1,
+    minParticipants:
+        json.intOrNull('min_participants') ?? defaultMinParticipants,
     resultPublication: ResultPublication.parse(json['result_publication']),
+    issuerLiveVisibility: IssuerLiveVisibility.parse(
+      json['issuer_live_visibility'],
+    ),
   );
+
+  /// R13 (FEEDBACK_R1.md §13.5): 2–50 participants; 2 is the default and
+  /// the fallback when a payload omits the value.
+  static const int defaultMinParticipants = 2;
 
   final int? startPriceMinor;
 
@@ -114,6 +123,14 @@ final class Rules extends Equatable {
   final BafoRoundRule bafoRound;
   final int minParticipants;
   final ResultPublication resultPublication;
+
+  /// What the issuer sees while live (FEEDBACK_R1.md §5.1). Null when the
+  /// payload omits it (presets never carry it): the server then applies its
+  /// default, `blind_until_close`.
+  final IssuerLiveVisibility? issuerLiveVisibility;
+
+  /// R22: prices need the rank or the leading flag to be shown.
+  bool get pricesAllowed => rankVisibility != RankVisibility.none;
 
   /// Whole riyals only (no halalas) in offers and prices.
   bool get wholeRiyalsOnly => amountGranularityMinor == 100;
@@ -136,11 +153,17 @@ final class Rules extends Equatable {
     'min_participants': minParticipants,
     if (resultPublication != ResultPublication.unknown)
       'result_publication': resultPublication.wire,
+    if (issuerLiveVisibility case final visibility?
+        when visibility != IssuerLiveVisibility.unknown)
+      'issuer_live_visibility': visibility.wire,
   };
 
   Rules copyWith({
     int? Function()? startPriceMinor,
     int? Function()? reservePriceMinor,
+    RankVisibility? rankVisibility,
+    bool? showPrices,
+    MustBeat? Function()? mustBeat,
   }) => Rules(
     startPriceMinor: startPriceMinor == null
         ? this.startPriceMinor
@@ -151,14 +174,15 @@ final class Rules extends Equatable {
     minStepMinor: minStepMinor,
     minStepBps: minStepBps,
     amountGranularityMinor: amountGranularityMinor,
-    mustBeat: mustBeat,
-    rankVisibility: rankVisibility,
-    showPrices: showPrices,
+    mustBeat: mustBeat == null ? this.mustBeat : mustBeat(),
+    rankVisibility: rankVisibility ?? this.rankVisibility,
+    showPrices: showPrices ?? this.showPrices,
     autoExtend: autoExtend,
     finalWindowMinutes: finalWindowMinutes,
     bafoRound: bafoRound,
     minParticipants: minParticipants,
     resultPublication: resultPublication,
+    issuerLiveVisibility: issuerLiveVisibility,
   );
 
   @override
@@ -176,5 +200,6 @@ final class Rules extends Equatable {
     bafoRound,
     minParticipants,
     resultPublication,
+    issuerLiveVisibility,
   ];
 }

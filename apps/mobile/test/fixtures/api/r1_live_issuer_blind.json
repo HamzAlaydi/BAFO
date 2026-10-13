@@ -1,0 +1,58 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "v": 6,
+      "competition_id": "01m3q4e71m4tnkvsecsj2f351b",
+      "direction": "tender",
+      "status": "live",
+      "phase": "final_window",
+      "server_time": "2026-09-29T17:52:18.697Z",
+      "bidding_opens_at": "2026-09-29T14:47:12.829Z",
+      "effective_close_at": "2026-09-29T18:17:12.667Z",
+      "hard_stop_at": "2026-09-29T18:47:12.667Z",
+      "extension_count": 0,
+      "leader": null,
+      "reserve_met": null,
+      "ranking": [],
+      "metrics": {
+        "offers_count": 3,
+        "participants_joined": 3,
+        "participants_with_offers": 3,
+        "invitations_count": 3,
+        "improvement_vs_start_bps": null,
+        "best_improvements_count": 2
+      },
+      "online_participants_count": 0,
+      "bafo": null,
+      "last_change": {
+        "kind": "offer",
+        "reason": null,
+        "signal": "best_improved"
+      },
+      "issuer_view": "blind_until_close",
+      "activity": [
+        {
+          "seq": 4,
+          "accepted_at": "2026-09-29T17:50:01.120Z",
+          "improved_best": false
+        },
+        {
+          "seq": 3,
+          "accepted_at": "2026-09-29T17:48:30.500Z",
+          "improved_best": true
+        },
+        {
+          "seq": 2,
+          "accepted_at": "2026-09-29T17:47:12.929Z",
+          "improved_best": false
+        },
+        {
+          "seq": 1,
+          "accepted_at": "2026-09-29T17:47:12.914Z",
+          "improved_best": true
+        }
+      ]
+    }
+  }
+}

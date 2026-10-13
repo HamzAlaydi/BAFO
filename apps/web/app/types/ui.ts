@@ -1,7 +1,7 @@
 import type { Component } from 'vue'
 import type { RouteLocationNamedI18n } from 'vue-router'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost' | 'link'
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'danger-ghost' | 'link'
 export type ControlSize = 'sm' | 'md' | 'lg'
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info'
 

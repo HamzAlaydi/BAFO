@@ -151,6 +151,9 @@ final readonly class HomeStats
     }
 
     /**
+     * FEEDBACK_R1 §7.1: `invitations_waiting_plan` (`params.count`) comes first when the
+     * organization holds open invitations to scheduled or live competitions and has no plan.
+     *
      * CONTRACT-GAP: API.md §2.13 names the alert codes but not their conditions. Chosen:
      * `subscription_expiring` within 7 days of the end; `subscription_expired` / `plan_required`
      * without a current subscription (expired when the latest one expired); `trial_available`
@@ -192,6 +195,19 @@ final readonly class HomeStats
 
         if (! $organization->isBillingProfileComplete()) {
             $alerts[] = ['code' => 'billing_profile_incomplete', 'params' => []];
+        }
+
+        // FEEDBACK_R1 §7.1 (item 1): open invitations waiting for a plan come first.
+        if ($current === null) {
+            $waiting = Invitation::query()
+                ->where('organization_id', $organization->id)
+                ->whereIn('status', [InvitationStatus::Sent->value, InvitationStatus::Viewed->value])
+                ->whereHas('competition', static fn ($q) => $q->whereIn('status', [S::Scheduled->value, S::Live->value]))
+                ->count();
+
+            if ($waiting > 0) {
+                array_unshift($alerts, ['code' => 'invitations_waiting_plan', 'params' => ['count' => $waiting]]);
+            }
         }
 
         return array_map(

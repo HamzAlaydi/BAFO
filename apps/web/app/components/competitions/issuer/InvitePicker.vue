@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { BadgeCheck, Building2, Contact, Mail, Plus, Trash2 } from '@lucide/vue'
-import { fetchSuggestions } from '~/services/competitions'
-import { listVendors } from '~/services/integrations'
-import type { Invitation, Suggestion } from '~/types/api/competitions'
-import type { Vendor } from '~/types/api/integrations'
+import { BadgeCheck, Building2, Contact, Mail, Plus, Send, Trash2 } from '@lucide/vue'
+import { fetchSuggestions, inviteFromVendors } from '~/services/competitions'
+import { listVendors, listVendorTags } from '~/services/integrations'
+import type { Invitation, InviteFromVendorsRequest, Suggestion } from '~/types/api/competitions'
+import type { Vendor, VendorTag } from '~/types/api/integrations'
 import type { TabItem } from '~/types/ui'
 import {
   addStaged,
@@ -18,11 +18,15 @@ import {
 
 /**
  * Invite picker (SCREENS W15 step 4 and the W17 invite drawer): Suggestions (`GET …/suggestions`,
- * match chips), E-mail (pasted list as chips) and Vendors (`GET /vendors`; blocked vendors disabled;
- * the tab exists only with the `vendor_directory` flag, RELEASE_SCOPE.md §2.4). Picks are staged
- * below with an optional name and, in `selected` fee mode with the `sponsorship` flag, a "cover fees"
- * switch. The parent sends the staged rows (all-or-nothing) and puts the per-row server errors back
- * on them.
+ * match chips), «بريد إلكتروني» (pasted list as chips, FEEDBACK_R1 §7.3) and «دليل الموردين»
+ * (`GET /vendors`; blocked suppliers disabled; the tab follows the `vendor_directory` flag, core since
+ * FEEDBACK_R1 §3). Picks are staged below with an optional name and, in `selected` fee mode with the
+ * `sponsorship` flag, a "cover fees" switch. The parent sends the staged rows (all-or-nothing) and
+ * puts the per-row server errors back on them.
+ *
+ * Supplier groups (FEEDBACK_R1 §10.3): the book's tags and specialties as chips at the top of the tab,
+ * each with «دعوة الكل ({n})», which invites the whole group at once (`POST …/invitations/from-vendors`;
+ * duplicates and blocked suppliers are skipped) and fires `invited` with the created invitations.
  */
 const props = withDefaults(defineProps<{
   competitionId: string
@@ -40,8 +44,11 @@ const props = withDefaults(defineProps<{
 })
 
 const staged = defineModel<StagedInvitation[]>({ default: () => [] })
+const emit = defineEmits<{ invited: [invitations: Invitation[]] }>()
 
 const { t } = useI18n()
+const toast = useToast()
+const { message } = useErrorMessage()
 const locale = useAppLocale()
 const lookups = useLookupsStore()
 const features = useFeatures()
@@ -169,8 +176,65 @@ async function loadVendors(): Promise<void> {
 
 watch(vendorQuery, () => void loadVendors())
 watch(tab, (value) => {
-  if (value === 'vendors' && !vendorsLoaded.value) void loadVendors()
+  if (value === 'vendors' && !vendorsLoaded.value) {
+    void loadVendors()
+    void loadGroups()
+  }
 })
+
+// ---------- Supplier groups (tags and specialties) ----------
+
+interface VendorGroup {
+  key: string
+  kind: 'tag' | 'category'
+  id: string
+  name: string
+  count: number | null
+}
+
+const groups = ref<VendorGroup[]>([])
+const groupBusy = ref<string | null>(null)
+const groupError = ref<string | null>(null)
+
+async function loadGroups(): Promise<void> {
+  const [tagsResult, bookResult] = await Promise.allSettled([listVendorTags(), listVendors({ status: 'active', per_page: 100 })])
+  const tags: VendorTag[] = tagsResult.status === 'fulfilled' ? tagsResult.value : []
+  const list: VendorGroup[] = tags
+    .filter(tag => tag.vendors_count > 0)
+    .map(tag => ({ key: `tag:${tag.id}`, kind: 'tag' as const, id: tag.id, name: tag.name, count: tag.vendors_count }))
+  if (bookResult.status === 'fulfilled') {
+    // Specialty counts are exact only when the whole active book fits one page.
+    const complete = !bookResult.value.pagination.has_more
+    const counts = new Map<string, VendorGroup>()
+    for (const vendor of bookResult.value.items) {
+      for (const category of vendor.categories) {
+        const entry = counts.get(category.id) ?? { key: `category:${category.id}`, kind: 'category' as const, id: category.id, name: category.name, count: 0 }
+        entry.count = (entry.count ?? 0) + 1
+        counts.set(category.id, entry)
+      }
+    }
+    list.push(...[...counts.values()].map(entry => ({ ...entry, count: complete ? entry.count : null })))
+  }
+  groups.value = list
+}
+
+async function inviteGroup(group: VendorGroup): Promise<void> {
+  if (groupBusy.value) return
+  groupBusy.value = group.key
+  groupError.value = null
+  try {
+    const body: InviteFromVendorsRequest = group.kind === 'tag' ? { tag_ids: [group.id] } : { category_ids: [group.id] }
+    const result = await inviteFromVendors(props.competitionId, body)
+    toast.success(t('vendors.invite.result', { created: result.created, skipped: result.skipped.length }))
+    emit('invited', result.invitations)
+  }
+  catch (error) {
+    groupError.value = message(error)
+  }
+  finally {
+    groupBusy.value = null
+  }
+}
 
 // ---------- Staged rows ----------
 
@@ -336,6 +400,51 @@ const KIND_ICONS = { email: Mail, organization: Building2, vendor: Contact } as 
 
       <template #vendors>
         <div class="flex flex-col gap-4">
+          <section
+            v-if="groups.length > 0"
+            class="flex flex-col gap-2"
+            :aria-label="t('invitations.issuer.picker.groups_title')"
+            data-testid="picker-vendor-groups"
+          >
+            <h4 class="text-sm font-bold text-fg">
+              {{ t('invitations.issuer.picker.groups_title') }}
+            </h4>
+            <ul class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <li
+                v-for="group in groups"
+                :key="group.key"
+                class="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-muted py-1 ps-3 pe-1"
+              >
+                <span class="flex min-w-0 items-center gap-1.5 text-sm">
+                  <UiBadge
+                    size="sm"
+                    :tone="group.kind === 'tag' ? 'info' : 'neutral'"
+                  >
+                    {{ group.kind === 'tag' ? t('invitations.issuer.picker.group_tag') : t('invitations.issuer.picker.group_specialty') }}
+                  </UiBadge>
+                  <span class="truncate font-semibold text-fg">{{ group.name }}</span>
+                </span>
+                <UiButton
+                  size="sm"
+                  variant="ghost"
+                  :icon="Send"
+                  :loading="groupBusy === group.key"
+                  :disabled="groupBusy !== null && groupBusy !== group.key"
+                  data-testid="picker-invite-all"
+                  @click="inviteGroup(group)"
+                >
+                  {{ group.count !== null ? t('invitations.issuer.picker.invite_all_count', { count: group.count }) : t('invitations.issuer.picker.invite_all') }}
+                </UiButton>
+              </li>
+            </ul>
+            <UiAlert
+              v-if="groupError"
+              tone="danger"
+              role="alert"
+            >
+              {{ groupError }}
+            </UiAlert>
+          </section>
           <UiSearchInput
             v-model="vendorQuery"
             :label="t('invitations.issuer.picker.search_vendors')"

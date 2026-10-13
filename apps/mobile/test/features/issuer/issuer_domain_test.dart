@@ -265,11 +265,12 @@ void main() {
         preview.finalWindowStartsAt,
         close.subtract(const Duration(minutes: 60)),
       );
-      expect(preview.invitationCutoffAt, preview.finalWindowStartsAt);
+      // D-R1-05: the final window no longer cuts invitations.
+      expect(preview.invitationCutoffAt, close);
       expect(preview.hardStopAt, close.add(const Duration(seconds: 180 * 10)));
     });
 
-    test('without a final window the cutoff is 60 minutes before, never before opening', () {
+    test('invitees can join until the close (FEEDBACK_R1.md §7.2)', () {
       final close = now.add(const Duration(minutes: 30));
       final preview = SchedulePreview.of(
         opensAt: null,
@@ -278,7 +279,7 @@ void main() {
         publishAt: now,
       );
       expect(preview.finalWindowStartsAt, isNull);
-      expect(preview.invitationCutoffAt, now);
+      expect(preview.invitationCutoffAt, close);
       expect(preview.hardStopAt, isNull);
     });
   });

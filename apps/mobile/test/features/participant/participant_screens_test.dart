@@ -339,18 +339,92 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text(ar.invitationsPlanRequiredBody), findsOneWidget);
-        expect(find.text(ar.billingManagedOnWeb), findsOneWidget);
+        // FEEDBACK_R1.md §7.1: the invitation shows before subscribing,
+        // with what to do on the web and no link or purchase button.
+        expect(find.text(ar.invitationsPlanRequiredTitle), findsOneWidget);
+        expect(find.text(ar.invitationsPlanRequiredInfo), findsOneWidget);
+        expect(find.byKey(const Key('invitee-plan-required')), findsOneWidget);
         expect(find.byKey(const Key('invitee-join')), findsNothing);
         expect(find.byKey(const Key('invitee-decline')), findsOneWidget);
-
-        await tester.tap(find.text(ar.invitationsPlanRequiredMore));
-        await tester.pumpAndSettle();
-        expect(find.text(ar.invitationsAccessInfoPlanRequired), findsOneWidget);
+        expect(find.text(ar.invitationsPlanRequiredMore), findsNothing);
         for (final text in visibleTexts(tester)) {
           expect(text, isNot(matches(RegExp(r'https?://|www\.'))));
         }
         expect(find.textContaining(RegExp(r'^\s*SAR|ر\.س')), findsNothing);
+      },
+    );
+  });
+
+  group('round 1 invitee (FEEDBACK_R1.md §7–§9)', () {
+    Competition untilClose() {
+      final json = fixtureData('competition_buyer_d_live_initial_invitee');
+      final schedule = json['schedule'] as Map<String, dynamic>;
+      final close = schedule['effective_close_at'];
+      return Competition.fromJson({
+        ...json,
+        'schedule': {...schedule, 'invitation_cutoff_at': close},
+        'access': {
+          ...(json['access'] as Map<String, dynamic>),
+          'join_deadline': close,
+        },
+      });
+    }
+
+    testWidgets(
+      'join any time until close: the label, the Q&A link and the timing '
+      'sentence above the terms',
+      (tester) async {
+        final competition = untilClose();
+        when(() => h.competitions.show(competition.id))
+            .thenAnswer((_) async => competition);
+        await pumpRouter(
+          tester,
+          initialLocation: '/competitions/${competition.id}',
+          providers: h.providers(),
+          routes: [detailRoute()],
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('invitee-join-until-close')),
+          findsOneWidget,
+        );
+        expect(find.text(ar.invitationsJoinUntilClose), findsWidgets);
+        // §9.1: invitees read and ask in the Q&A room before joining.
+        expect(find.byKey(const Key('invitee-open-qa')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('invitee-join')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('join-timing-changes')), findsOneWidget);
+        expect(find.text(ar.competitionsTimingChanges), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'list card: plan_required explains the subscription, no purchase button',
+      (tester) async {
+        final json = fixtureList('competitions_participant_d').first;
+        final item = CompetitionListItem.fromJson({
+          ...json,
+          'access': {
+            'state': 'plan_required',
+            'coverage': 'none',
+            'cta': 'start_trial',
+          },
+        });
+        await pumpLocalized(
+          tester,
+          ParticipantCompetitionCard(
+            item: item,
+            onOpen: () {},
+            onDecline: () {},
+          ),
+          providers: h.providers(),
+        );
+        expect(find.byKey(const Key('card-plan-required')), findsOneWidget);
+        expect(find.text(ar.invitationsPlanRequiredInfo), findsOneWidget);
+        expect(find.text(ar.invitationsPlanRequiredMore), findsNothing);
+        expect(find.text(ar.invitationsDeclineAction), findsOneWidget);
       },
     );
   });

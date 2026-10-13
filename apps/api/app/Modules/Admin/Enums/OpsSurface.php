@@ -36,6 +36,8 @@ enum OpsSurface: string
     case Presets = 'presets';
     case LegalDocuments = 'legal_documents';
     case ContactMessages = 'contact_messages';
+    /** FEEDBACK_R1 §16: request-a-quote leads of the enterprise plan. */
+    case EnterpriseLeads = 'enterprise_leads';
     case Settings = 'settings';
     case AuditLog = 'audit_log';
     case Admins = 'admins';
@@ -59,9 +61,11 @@ enum OpsSurface: string
     case CompetitionBafoRound = 'competition_bafo_round';
     /** Competition view: the final pricing window rule and its timeline rows. */
     case CompetitionFinalWindow = 'competition_final_window';
+    /** Competition view: the read-only Q&A relation manager (FEEDBACK_R1 §16). */
+    case CompetitionComments = 'competition_comments';
     /** Competition view: the ERP sync status of an award. */
     case CompetitionErpSync = 'competition_erp_sync';
-    /** Organizations: the API and sponsorship switches (the auction switch stays). */
+    /** Organizations: the API switch (the auction and sponsorship switches stay, FEEDBACK_R1 §16). */
     case OrganizationAdvancedFeatures = 'organization_advanced_features';
     /** Organization members and users: the award / purchase permissions of a team member. */
     case TeamPermissions = 'team_permissions';
@@ -87,7 +91,15 @@ enum OpsSurface: string
             self::Users,
             self::Competitions,
             self::Subscriptions,
-            self::Settings => true,
+            self::Settings,
+            // FEEDBACK_R1 §16: leads, extend, sponsorship and the Q&A are core.
+            self::EnterpriseLeads,
+            self::Payments,
+            self::Sponsorships,
+            self::CompetitionExtend,
+            self::CompetitionExtensions,
+            self::CompetitionSponsorship,
+            self::CompetitionComments => true,
             default => false,
         };
     }

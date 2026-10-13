@@ -55,7 +55,8 @@ it('projects Q&A authors per audience without revealing names to other participa
 
     expect($projector->commentAuthor($question, true, $s->issuerOrganization->id))->toBe(['kind' => 'participant', 'alias_no' => $alias, 'organization_name' => $name])
         ->and($projector->commentAuthor($question, false, $s->participant(0)->organization_id))->toBe(['kind' => 'me'])
-        ->and($projector->commentAuthor($question, false, $s->participant(1)->organization_id))->toBe(['kind' => 'participant', 'alias_no' => $alias])
+        // FEEDBACK_R1 §9.1: other participants see neither the name nor the alias.
+        ->and($projector->commentAuthor($question, false, $s->participant(1)->organization_id))->toBe(['kind' => 'participant'])
         ->and($projector->commentAuthor($announcement, false, $s->participant(1)->organization_id))->toBe(['kind' => 'issuer', 'organization_name' => $s->issuerOrganization->name]);
 });
 

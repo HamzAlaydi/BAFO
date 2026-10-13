@@ -4,13 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../helpers/fakes.dart';
 import '../../helpers/scope.dart';
 
-/// RELEASE_SCOPE.md §1.4: `features.release_scope` and the 22 `features.flags`
-/// as the app reads them.
+/// RELEASE_SCOPE.md §1.4: `features.release_scope` and the 23
+/// `features.flags` (FEEDBACK_R1.md §3 adds `supplier_import`) as the app
+/// reads them.
 void main() {
-  test('the catalogue has the 22 flags of §1.3, in order', () {
-    expect(Feature.values, hasLength(22));
+  test('the catalogue has the 23 flags of §1.3, in order', () {
+    expect(Feature.values, hasLength(23));
     expect(Feature.values.first.wire, 'team_management');
-    expect(Feature.values.last.wire, 'cancel_competition');
+    // FEEDBACK_R1.md §3: the 23rd flag is appended last.
+    expect(Feature.values.last, Feature.supplierImport);
+    expect(Feature.values.last.wire, 'supplier_import');
+    expect(Feature.parse('supplier_import'), Feature.supplierImport);
     expect(Feature.parse('sealed_format'), Feature.sealedFormat);
     expect(Feature.parse('not_a_flag'), isNull);
     expect(Feature.parse(42), isNull);
@@ -40,7 +44,7 @@ void main() {
     expect(config.flags.enabled(Feature.qaComments), isTrue);
     expect(config.flags.enabled(Feature.billingInvoices), isFalse);
     expect(config.flags.enabled(Feature.coupons), isFalse);
-    expect(config.flags.asMap, hasLength(22));
+    expect(config.flags.asMap, hasLength(23));
   });
 
   test('a server without flags (today\'s fixture) reads as nothing on', () {
@@ -59,12 +63,26 @@ void main() {
       ScopeFlags.appConfigJson(ScopeFlags.core, scope: 'core'),
     );
     expect(core.releaseScope, 'core');
-    expect(core.sponsorshipEnabled, isFalse);
+    // Sponsorship is core since FEEDBACK_R1.md §14 (`sponsorship.enabled`).
+    expect(core.sponsorshipEnabled, isTrue);
     expect(core.flags.enabled(Feature.qaComments), isTrue);
     expect(core.flags.enabled(Feature.attachments), isTrue);
     expect(core.flags.enabled(Feature.cancelCompetition), isTrue);
     expect(core.flags.enabled(Feature.teamManagement), isFalse);
     expect(core.flags.enabled(Feature.sealedFormat), isFalse);
+    // FEEDBACK_R1.md §3: the new core values.
+    for (final feature in [
+      Feature.vendorDirectory,
+      Feature.sponsorship,
+      Feature.darkMode,
+      Feature.extendCompetition,
+      Feature.supplierImport,
+    ]) {
+      expect(core.flags.enabled(feature), isTrue, reason: feature.wire);
+    }
+    expect(core.flags.enabled(Feature.advancedRules), isFalse);
+    expect(core.flags.enabled(Feature.coupons), isFalse);
+    expect(core.flags.enabled(Feature.csvImportExport), isFalse);
 
     final full = AppConfig.fromJson(
       ScopeFlags.appConfigJson(ScopeFlags.full, scope: 'full'),

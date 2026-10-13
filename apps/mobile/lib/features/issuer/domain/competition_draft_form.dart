@@ -2,6 +2,7 @@ import 'package:bafo/core/api/api_exception.dart';
 import 'package:bafo/core/api/json.dart';
 import 'package:bafo/core/models/competition_enums.dart';
 import 'package:bafo/core/models/lookups.dart';
+import 'package:bafo/core/models/rules.dart';
 import 'package:bafo/features/competitions/domain/issuer_models.dart';
 import 'package:equatable/equatable.dart';
 
@@ -149,8 +150,9 @@ abstract final class DraftRules {
   /// Setting `competitions.max_duration_days`.
   static const int maxDurationDays = 90;
 
-  /// Setting `competitions.invite_cutoff_minutes`.
-  static const int inviteCutoffMinutes = 60;
+  /// Setting `competitions.invite_cutoff_minutes`: 0 since FEEDBACK_R1.md
+  /// §7.2 (invitees can join until the close).
+  static const int inviteCutoffMinutes = 0;
 }
 
 /// The mobile creation form (M34–M37). Immutable; the cubit replaces it.
@@ -170,6 +172,8 @@ final class CompetitionDraftForm extends Equatable {
     this.biddingOpensAt,
     this.scheduledCloseAt,
     this.unreadableAmounts = const {},
+    this.rankVisibility,
+    this.showPrices,
   });
 
   /// The local autosave shape (RELEASE_SCOPE.md FQ6): what the user typed,
@@ -192,6 +196,10 @@ final class CompetitionDraftForm extends Equatable {
     opensOnPublish: json.flag('opens_on_publish', fallback: true),
     biddingOpensAt: json.dateOrNull('bidding_opens_at'),
     scheduledCloseAt: json.dateOrNull('scheduled_close_at'),
+    rankVisibility: json['rank_visibility'] == null
+        ? null
+        : RankVisibility.parse(json['rank_visibility']),
+    showPrices: json.boolOrNull('show_prices'),
   );
 
   final Direction? direction;
@@ -213,6 +221,13 @@ final class CompetitionDraftForm extends Equatable {
   final bool opensOnPublish;
   final DateTime? biddingOpensAt;
   final DateTime? scheduledCloseAt;
+
+  /// "What participants see" (FEEDBACK_R1.md §5.3), chosen on M36. Null
+  /// follows the preset tier chosen on M34 (the tier pre-fills them).
+  final RankVisibility? rankVisibility;
+
+  /// "Show competitors' prices" (item Q0); null follows the preset.
+  final bool? showPrices;
 
   /// Amount fields whose typed text cannot be used (FQ2, FQ8), with why. Their
   /// halalas are null meanwhile; without this the step would move on and save
@@ -237,7 +252,43 @@ final class CompetitionDraftForm extends Equatable {
     'scheduled_close_at': scheduledCloseAt == null
         ? null
         : toApiTime(scheduledCloseAt!),
+    'rank_visibility': rankVisibility?.wire,
+    'show_prices': showPrices,
   };
+
+  /// The rank participants see: the choice, else the preset's.
+  RankVisibility effectiveRankVisibility(Preset? preset) {
+    final chosen = rankVisibility;
+    if (chosen != null && chosen != RankVisibility.unknown) return chosen;
+    final fromPreset = preset?.rules.rankVisibility;
+    return fromPreset == null || fromPreset == RankVisibility.unknown
+        ? RankVisibility.leadingFlag
+        : fromPreset;
+  }
+
+  /// Prices shown to participants: the choice, else the preset's, and never
+  /// with `rank_visibility = none` (R22).
+  bool effectiveShowPrices(Preset? preset) =>
+      effectiveRankVisibility(preset) != RankVisibility.none &&
+      (showPrices ?? preset?.rules.showPrices ?? false);
+
+  /// R3: `must_beat = best` needs visible prices; hiding them switches the
+  /// rule to `own` (with the visible note of §5.1).
+  bool mustBeatSwitched(Preset? preset) =>
+      preset?.rules.mustBeat == MustBeat.best && !effectiveShowPrices(preset);
+
+  /// The visibility differs from the tier (the tier card reads «مخصّص»).
+  bool visibilityCustomised(Preset? preset) =>
+      preset != null &&
+      (effectiveRankVisibility(preset) != preset.rules.rankVisibility ||
+          effectiveShowPrices(preset) != preset.rules.showPrices);
+
+  /// The preset's rules with the M36 visibility applied (R22, R3).
+  Rules visibilityRules(Preset preset) => preset.rules.copyWith(
+    rankVisibility: effectiveRankVisibility(preset),
+    showPrices: effectiveShowPrices(preset),
+    mustBeat: mustBeatSwitched(preset) ? () => MustBeat.own : null,
+  );
 
   /// The opening that is sent: null when it opens on publish.
   DateTime? get effectiveOpensAt => opensOnPublish ? null : biddingOpensAt;
@@ -265,6 +316,8 @@ final class CompetitionDraftForm extends Equatable {
     DateTime? Function()? biddingOpensAt,
     DateTime? Function()? scheduledCloseAt,
     Map<DraftField, DraftProblem>? unreadableAmounts,
+    RankVisibility? Function()? rankVisibility,
+    bool? Function()? showPrices,
   }) => CompetitionDraftForm(
     direction: direction ?? this.direction,
     format: format ?? this.format,
@@ -288,6 +341,10 @@ final class CompetitionDraftForm extends Equatable {
         ? this.scheduledCloseAt
         : scheduledCloseAt(),
     unreadableAmounts: unreadableAmounts ?? this.unreadableAmounts,
+    rankVisibility: rankVisibility == null
+        ? this.rankVisibility
+        : rankVisibility(),
+    showPrices: showPrices == null ? this.showPrices : showPrices(),
   );
 
   /// Presets that match the chosen direction and format.
@@ -434,7 +491,7 @@ final class CompetitionDraftForm extends Equatable {
       direction: direction!,
       format: format!,
       presetCode: preset.code,
-      rules: preset.rules.copyWith(
+      rules: visibilityRules(preset).copyWith(
         startPriceMinor: () => startPriceMinor,
         reservePriceMinor: () => reservePriceMinor,
       ),
@@ -459,5 +516,7 @@ final class CompetitionDraftForm extends Equatable {
     biddingOpensAt,
     scheduledCloseAt,
     unreadableAmounts,
+    rankVisibility,
+    showPrices,
   ];
 }

@@ -71,6 +71,7 @@ export function makeIssuerCompetition(overrides: Partial<IssuerCompetition> = {}
       bafo_round: { enabled: false, duration_minutes: null },
       min_participants: 2,
       result_publication: 'outcome_only',
+      issuer_live_visibility: 'blind_until_close',
     },
     rules_summary: ['مناقصة: الأقل سعراً يفوز.'],
     schedule: {

@@ -1462,7 +1462,7 @@
   "@errorsNotAParticipant": {
     "description": "errors.not_a_participant (CONVENTIONS §8)."
   },
-  "errorsCommentsClosed": "الاستفسارات مغلقة لهذه المنافسة.",
+  "errorsCommentsClosed": "أُغلقت غرفة الأسئلة.",
   "@errorsCommentsClosed": {
     "description": "errors.comments_closed (CONVENTIONS §8)."
   },
@@ -3341,9 +3341,9 @@
   "@issuerWebOnly": {
     "description": "Issuer actions that are web-only on mobile (SCREENS §3.7, CD5)."
   },
-  "issuerWebOnlyActions": "تمديد الإغلاق وجولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.",
+  "issuerWebOnlyActions": "جولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.",
   "@issuerWebOnlyActions": {
-    "description": "M38 notice when web-only issuer actions are open to the user."
+    "description": "M38: the web-only notice when the BAFO round is in this release (extend is on mobile since FEEDBACK_R1 §8.2)."
   },
   "issuerPlanRequired": "تحتاج منشأتكم إلى باقة فعّالة لطرح المنافسات.",
   "@issuerPlanRequired": {
@@ -4050,9 +4050,9 @@
   "@issuerInviteTabSuggestions": {
     "description": "M40 segment."
   },
-  "issuerInviteTabEmail": "بالبريد",
+  "issuerInviteTabEmail": "بريد إلكتروني",
   "@issuerInviteTabEmail": {
-    "description": "M40 segment."
+    "description": "M40 segment: add invitees by e-mail (FEEDBACK_R1 §7.3)."
   },
   "issuerInviteTabVendors": "دليل الموردين",
   "@issuerInviteTabVendors": {
@@ -4094,11 +4094,11 @@
   "@issuerInviteVendorRegistered": {
     "description": "Vendor with a BAFO account."
   },
-  "issuerInviteEmailsLabel": "عناوين البريد الإلكتروني",
+  "issuerInviteEmailsLabel": "البريد الإلكتروني",
   "@issuerInviteEmailsLabel": {
     "description": "M40 e-mail field."
   },
-  "issuerInviteEmailsHelper": "افصل بين العناوين بفاصلة أو مسافة أو سطر جديد.",
+  "issuerInviteEmailsHelper": "افصل بين رسائل البريد الإلكتروني بفاصلة أو مسافة أو سطر جديد.",
   "@issuerInviteEmailsHelper": {
     "description": "M40 e-mail helper."
   },
@@ -4106,7 +4106,7 @@
   "@issuerInviteEmailsAdd": {
     "description": "M40 add e-mails."
   },
-  "issuerInviteEmailsAdded": "{count, plural, =1{أُضيف عنوان واحد.} =2{أُضيف عنوانان.} few{أُضيفت {count} عناوين.} many{أُضيف {count} عنواناً.} other{أُضيف {count} عنوان.}}",
+  "issuerInviteEmailsAdded": "{count, plural, =1{أُضيف بريد إلكتروني واحد.} =2{أُضيف بريدان إلكترونيان.} few{أُضيفت {count} عناوين بريد إلكتروني.} many{أُضيف {count} عنوان بريد إلكتروني.} other{أُضيف {count} عنوان بريد إلكتروني.}}",
   "@issuerInviteEmailsAdded": {
     "description": "M40 toast after adding e-mails.",
     "placeholders": {
@@ -4115,7 +4115,7 @@
       }
     }
   },
-  "issuerInviteEmailsInvalid": "عناوين غير صالحة: {emails}",
+  "issuerInviteEmailsInvalid": "بريد إلكتروني غير صالح: {emails}",
   "@issuerInviteEmailsInvalid": {
     "description": "M40 invalid pasted e-mails.",
     "placeholders": {
@@ -4133,7 +4133,7 @@
       }
     }
   },
-  "issuerInviteStagedEmpty": "اختر من المقترحين أو دليل الموردين، أو أضف عناوين بريد.",
+  "issuerInviteStagedEmpty": "اختر من المقترحين أو دليل الموردين، أو أضف بريداً إلكترونياً.",
   "@issuerInviteStagedEmpty": {
     "description": "M40 staged empty."
   },
@@ -4994,5 +4994,527 @@
   "issuerWebOnlyAwardActions": "الترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.",
   "@issuerWebOnlyAwardActions": {
     "description": "M38: the web-only notice when extend and the BAFO round are not in this release (RELEASE_SCOPE.md §4)."
+  },
+  "priceChevronBest": "أفضل سعر",
+  "@priceChevronBest": {
+    "description": "FEEDBACK_R1 §13.2: accessible label of the green logo chevron next to the best price."
+  },
+  "priceChevronNotBest": "ليس أفضل سعر",
+  "@priceChevronNotBest": {
+    "description": "FEEDBACK_R1 §13.2: accessible label of the red logo chevron next to any other price."
+  },
+  "liveSignalBecameLeader": "عرضك الآن العرض المتصدر",
+  "@liveSignalBecameLeader": {
+    "description": "FEEDBACK_R1 §6.2 toast: became_leader."
+  },
+  "liveSignalKeptLead": "استُلم عرضك وما زال متصدراً",
+  "@liveSignalKeptLead": {
+    "description": "FEEDBACK_R1 §6.2 toast: kept_lead."
+  },
+  "liveSignalLostLead": "تجاوزك متنافس آخر، ولم يعد عرضك متصدراً",
+  "@liveSignalLostLead": {
+    "description": "FEEDBACK_R1 §6.2 toast: lost_lead (amber, never red)."
+  },
+  "liveSignalOfferNotLeading": "استُلم عرضك، لكنه ليس العرض المتصدر",
+  "@liveSignalOfferNotLeading": {
+    "description": "FEEDBACK_R1 §6.2 toast: offer_not_leading."
+  },
+  "liveSignalBestImproved": "تحسّن أفضل عرض",
+  "@liveSignalBestImproved": {
+    "description": "FEEDBACK_R1 §6.2 issuer toast: best_improved."
+  },
+  "liveSignalOfferNoImprovement": "وصل عرض جديد لم يحسّن أفضل عرض",
+  "@liveSignalOfferNoImprovement": {
+    "description": "FEEDBACK_R1 §6.2 issuer toast: offer_no_improvement."
+  },
+  "liveFeedbackToggle": "الأصوات والاهتزاز",
+  "@liveFeedbackToggle": {
+    "description": "FEEDBACK_R1 §6.2: the mute switch in the live room header."
+  },
+  "liveFeedbackOn": "الأصوات والاهتزاز مفعّلة",
+  "@liveFeedbackOn": {
+    "description": "Live room header: the switch is on (tooltip / screen reader)."
+  },
+  "liveFeedbackOff": "الأصوات والاهتزاز متوقفة",
+  "@liveFeedbackOff": {
+    "description": "Live room header: the switch is off (tooltip / screen reader)."
+  },
+  "issuerBlindTitle": "العروض مخفية حتى الإغلاق",
+  "@issuerBlindTitle": {
+    "description": "FEEDBACK_R1 §5.4: title of the issuer's blind live panel."
+  },
+  "issuerBlindBody": "حفاظاً على عدالة المنافسة لا تظهر لك الأسعار ولا الترتيب ولا هوية أصحاب العروض قبل الإغلاق. تظهر لك هنا مؤشرات النشاط، وتُكشف النتائج كاملة عند الإغلاق.",
+  "@issuerBlindBody": {
+    "description": "FEEDBACK_R1 §5.4: body of the blind panel."
+  },
+  "issuerBlindOffers": "العروض المستلمة",
+  "@issuerBlindOffers": {
+    "description": "Blind panel counter: offers_count."
+  },
+  "issuerBlindWithOffers": "متنافسون قدّموا عروضاً",
+  "@issuerBlindWithOffers": {
+    "description": "Blind panel counter: participants_with_offers."
+  },
+  "issuerBlindJoined": "المنضمّون",
+  "@issuerBlindJoined": {
+    "description": "Blind panel counter: participants_joined."
+  },
+  "issuerBlindOnline": "متصلون الآن",
+  "@issuerBlindOnline": {
+    "description": "Blind panel counter: online participants."
+  },
+  "issuerBlindImprovements": "مرات تحسّن أفضل عرض",
+  "@issuerBlindImprovements": {
+    "description": "Blind panel counter: best_improvements_count."
+  },
+  "issuerBlindActivityTitle": "نشاط العروض",
+  "@issuerBlindActivityTitle": {
+    "description": "Blind panel: heading of the activity feed."
+  },
+  "issuerActivityImproved": "تحسّن أفضل عرض",
+  "@issuerActivityImproved": {
+    "description": "Blind activity row: an offer that improved the best one."
+  },
+  "issuerActivityNotImproved": "عرض جديد لم يحسّن أفضل عرض",
+  "@issuerActivityNotImproved": {
+    "description": "Blind activity row: an offer that did not improve the best one."
+  },
+  "issuerBlindHidden": "مخفي حتى الإغلاق",
+  "@issuerBlindHidden": {
+    "description": "FEEDBACK_R1 §5.4: the leading-offer row (M38) and anonymous values while blind."
+  },
+  "issuerOfferBidderHidden": "مقدّم العرض مخفي حتى الإغلاق",
+  "@issuerOfferBidderHidden": {
+    "description": "Offers log (M47): an anonymous row while the issuer is blind."
+  },
+  "issuerBlindReserveNote": "تُكشف الأسعار والترتيب وهوية المتصدر عند الإغلاق.",
+  "@issuerBlindReserveNote": {
+    "description": "M38 leading-offer card while blind."
+  },
+  "invitationsPlanRequiredTitle": "الانضمام يتطلب اشتراكاً فعّالاً",
+  "@invitationsPlanRequiredTitle": {
+    "description": "FEEDBACK_R1 §7.1: title of the plan_required card."
+  },
+  "invitationsPlanRequiredInfo": "يتطلب قبول الدعوة اشتراكاً فعّالاً. ابدأ الفترة التجريبية أو اشترك من لوحة تحكم بافو على الويب، ثم انضم من هنا.",
+  "@invitationsPlanRequiredInfo": {
+    "description": "FEEDBACK_R1 §7.1 (mobile): plan_required info card and home alert. No link or button."
+  },
+  "homeAlertInvitationsWaitingPlan": "{count, plural, =1{لديكم دعوة واحدة بانتظار الاشتراك} =2{لديكم دعوتان بانتظار الاشتراك} few{لديكم {count} دعوات بانتظار الاشتراك} many{لديكم {count} دعوة بانتظار الاشتراك} other{لديكم {count} دعوة بانتظار الاشتراك}}",
+  "@homeAlertInvitationsWaitingPlan": {
+    "description": "FEEDBACK_R1 §7.1: home alert invitations_waiting_plan.",
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "homeAlertInvitationsWaitingPlanGeneric": "لديكم دعوات بانتظار الاشتراك",
+  "@homeAlertInvitationsWaitingPlanGeneric": {
+    "description": "Home alert invitations_waiting_plan without a count."
+  },
+  "invitationsJoinUntilClose": "يمكنك الانضمام حتى إغلاق المنافسة",
+  "@invitationsJoinUntilClose": {
+    "description": "FEEDBACK_R1 §7.2: the join deadline equals the effective close."
+  },
+  "competitionsTimingChanges": "قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.",
+  "@competitionsTimingChanges": {
+    "description": "FEEDBACK_R1 item 2: highlighted line in the join sheet above the terms checkbox."
+  },
+  "issuerInviteVendorsOnWeb": "يُدار دليل الموردين من لوحة التحكم على الويب.",
+  "@issuerInviteVendorsOnWeb": {
+    "description": "FEEDBACK_R1 §10.3: M40 supplier book segment notice."
+  },
+  "issuerInviteVendorTags": "وسوم خاصة بكم",
+  "@issuerInviteVendorTags": {
+    "description": "M40 supplier book: the issuer's free tags."
+  },
+  "issuerInviteVendorCategories": "التخصصات (من فئات المنصة)",
+  "@issuerInviteVendorCategories": {
+    "description": "M40 supplier book: platform categories."
+  },
+  "issuerInviteAllGroup": "دعوة الكل ({count})",
+  "@issuerInviteAllGroup": {
+    "description": "FEEDBACK_R1 §10.3: invite a whole tag or category group.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "issuerInviteGroupResult": "أُضيف {created}، وتم تجاوز {skipped}",
+  "@issuerInviteGroupResult": {
+    "description": "Toast after inviting a group from the supplier book.",
+    "placeholders": {
+      "created": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "issuerInviteGroupConfirmTitle": "دعوة مجموعة «{name}»؟",
+  "@issuerInviteGroupConfirmTitle": {
+    "description": "Confirm dialog before inviting a supplier group.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "issuerInviteGroupConfirmBody": "ستُرسل الدعوات إلى موردي هذه المجموعة في دليل الموردين، ويُتجاوز من دُعي من قبل.",
+  "@issuerInviteGroupConfirmBody": {
+    "description": "Confirm dialog body before inviting a supplier group."
+  },
+  "issuerInviteGroupAction": "دعوة",
+  "@issuerInviteGroupAction": {
+    "description": "Confirm button of the group invitation dialog."
+  },
+  "errorsNoVendorsMatched": "لا يوجد موردون مطابقون لم تتم دعوتهم بعد.",
+  "@errorsNoVendorsMatched": {
+    "description": "errors.no_vendors_matched (FEEDBACK_R1 §18.1)."
+  },
+  "errorsResultsHiddenUntilClose": "تظهر النتائج بعد إغلاق المنافسة.",
+  "@errorsResultsHiddenUntilClose": {
+    "description": "errors.results_hidden_until_close (FEEDBACK_R1 §18.1)."
+  },
+  "errorsQaClosesAtInvalid": "اختر موعداً بعد الآن وقبل {max}.",
+  "@errorsQaClosesAtInvalid": {
+    "description": "errors.qa_closes_at_invalid with details.max.",
+    "placeholders": {
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "issuerExtendTitle": "تمديد الإغلاق",
+  "@issuerExtendTitle": {
+    "description": "M63 extend sheet title (FEEDBACK_R1 §8.2)."
+  },
+  "issuerExtendCurrentClose": "الإغلاق الحالي: {date}",
+  "@issuerExtendCurrentClose": {
+    "description": "M63: the current effective close (Riyadh time).",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "issuerExtendPlus30": "+30 دقيقة",
+  "@issuerExtendPlus30": {
+    "description": "M63 quick pick."
+  },
+  "issuerExtendPlusHour": "+ساعة",
+  "@issuerExtendPlusHour": {
+    "description": "M63 quick pick."
+  },
+  "issuerExtendPlusDay": "+يوم",
+  "@issuerExtendPlusDay": {
+    "description": "M63 quick pick."
+  },
+  "issuerExtendCustom": "مخصص",
+  "@issuerExtendCustom": {
+    "description": "M63 quick pick: a Riyadh date and time."
+  },
+  "issuerExtendNewClose": "موعد الإغلاق الجديد",
+  "@issuerExtendNewClose": {
+    "description": "M63: the picked new close."
+  },
+  "issuerExtendReasonLabel": "سبب التمديد",
+  "@issuerExtendReasonLabel": {
+    "description": "M63 reason field."
+  },
+  "issuerExtendReasonParticipants": "طلب المتنافسين وقتاً إضافياً",
+  "@issuerExtendReasonParticipants": {
+    "description": "M63 reason chip."
+  },
+  "issuerExtendReasonDocuments": "تحديث المستندات",
+  "@issuerExtendReasonDocuments": {
+    "description": "M63 reason chip."
+  },
+  "issuerExtendReasonOther": "أخرى",
+  "@issuerExtendReasonOther": {
+    "description": "M63 reason chip: the text is required."
+  },
+  "issuerExtendReasonHelper": "من 5 إلى 1000 حرف. يُبلَّغ المتنافسون والمدعوون بالتمديد.",
+  "@issuerExtendReasonHelper": {
+    "description": "M63 reason helper."
+  },
+  "issuerExtendReasonTooShort": "اكتب سبباً من 5 أحرف على الأقل.",
+  "@issuerExtendReasonTooShort": {
+    "description": "M63 reason validation."
+  },
+  "issuerExtendPickClose": "اختر موعد الإغلاق الجديد.",
+  "@issuerExtendPickClose": {
+    "description": "M63: no new close picked yet."
+  },
+  "issuerExtendTooEarly": "اختر موعداً بعد {date}.",
+  "@issuerExtendTooEarly": {
+    "description": "M63: the new close is below the minimum (details.min_new_close_at).",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "issuerExtendConfirm": "تمديد",
+  "@issuerExtendConfirm": {
+    "description": "M63 confirm button."
+  },
+  "issuerExtendDone": "مُدِّد موعد الإغلاق، وأُبلغ المتنافسون والمدعوون.",
+  "@issuerExtendDone": {
+    "description": "M63 success toast."
+  },
+  "issuerEditLockedNote": "القواعد (الأسعار والتحسين وما يراه المتنافسون) مقفلة بعد النشر حفاظاً على عدالة المنافسة. سيُبلَّغ المتنافسون والمدعوون بأي تعديل.",
+  "@issuerEditLockedNote": {
+    "description": "FEEDBACK_R1 §8.1: fixed note of the edit screen after publish."
+  },
+  "qaVisibilityPrivate": "خاص",
+  "@qaVisibilityPrivate": {
+    "description": "FEEDBACK_R1 §9.3: chip of a private Q&A thread."
+  },
+  "qaVisibilityPublic": "منشور للجميع",
+  "@qaVisibilityPublic": {
+    "description": "FEEDBACK_R1 §9.3: chip of a public Q&A thread."
+  },
+  "qaReplyPublic": "إجابة للجميع (يُنشر السؤال دون اسم السائل)",
+  "@qaReplyPublic": {
+    "description": "Issuer reply visibility: public (default)."
+  },
+  "qaReplyPrivate": "إجابة خاصة للسائل",
+  "@qaReplyPrivate": {
+    "description": "Issuer reply visibility: private."
+  },
+  "qaPublishAction": "نشر للجميع",
+  "@qaPublishAction": {
+    "description": "Issuer action on a private thread."
+  },
+  "qaPublished": "نُشر السؤال وإجابته للجميع دون اسم السائل.",
+  "@qaPublished": {
+    "description": "Toast after publishing a private thread."
+  },
+  "qaComposerNote": "يرى طارح المنافسة سؤالك. لا يظهر لغيرك إلا إذا نشر الطارح الإجابة للجميع، ودون اسم منشأتك.",
+  "@qaComposerNote": {
+    "description": "FEEDBACK_R1 §9.3: note in the participant and invitee question composer."
+  },
+  "qaClosedOn": "أُغلقت غرفة الأسئلة في {date}.",
+  "@qaClosedOn": {
+    "description": "Q&A closed state with its date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "qaOpenUntil": "غرفة الأسئلة مفتوحة حتى {date}.",
+  "@qaOpenUntil": {
+    "description": "Q&A open state with its closing date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "qaAuthorAParticipant": "أحد المتنافسين",
+  "@qaAuthorAParticipant": {
+    "description": "FEEDBACK_R1 §9.1: an anonymous participant or invitee as other participants see them."
+  },
+  "qaAuthorInvitee": "مدعو: {name}",
+  "@qaAuthorInvitee": {
+    "description": "Issuer view: a question from an invitee who has not joined.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "qaFilterAll": "الكل",
+  "@qaFilterAll": {
+    "description": "Issuer Q&A filter."
+  },
+  "qaFilterUnanswered": "بلا إجابة ({count})",
+  "@qaFilterUnanswered": {
+    "description": "Issuer Q&A filter with the count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "qaUnanswered": "بلا إجابة",
+  "@qaUnanswered": {
+    "description": "Pill on an unanswered question (issuer)."
+  },
+  "qaSettingsTitle": "إعدادات غرفة الأسئلة",
+  "@qaSettingsTitle": {
+    "description": "M64 sheet title."
+  },
+  "qaSettingsOpenUntil": "تبقى غرفة الأسئلة مفتوحة حتى:",
+  "@qaSettingsOpenUntil": {
+    "description": "M64 choice label."
+  },
+  "qaSettingsFollowClose": "إغلاق المنافسة (افتراضي)",
+  "@qaSettingsFollowClose": {
+    "description": "M64 option: follow the effective close."
+  },
+  "qaSettingsCustomDate": "تاريخ محدد",
+  "@qaSettingsCustomDate": {
+    "description": "M64 option: a Riyadh date and time."
+  },
+  "qaSettingsMaxHint": "يمكن أن يمتد حتى 14 يوماً بعد إغلاق المنافسة.",
+  "@qaSettingsMaxHint": {
+    "description": "M64 hint (setting competitions.qa_max_days_after_close)."
+  },
+  "qaSettingsSaved": "حُفظ موعد إغلاق غرفة الأسئلة.",
+  "@qaSettingsSaved": {
+    "description": "M64 success toast."
+  },
+  "qaSettingsPickDate": "اختر التاريخ والوقت.",
+  "@qaSettingsPickDate": {
+    "description": "M64: a specific date without a value."
+  },
+  "issuerVisibilityTitle": "ما يراه المتنافسون أثناء المنافسة",
+  "@issuerVisibilityTitle": {
+    "description": "FEEDBACK_R1 §5.3: the visibility card of M36."
+  },
+  "issuerVisibilityRankFull": "ترتيبهم الكامل",
+  "@issuerVisibilityRankFull": {
+    "description": "rank_visibility = full."
+  },
+  "issuerVisibilityRankFullHint": "يرى كل متنافس ترتيبه بين المتنافسين، مثل: الثاني من خمسة.",
+  "@issuerVisibilityRankFullHint": {
+    "description": "Hint of rank_visibility = full."
+  },
+  "issuerVisibilityLeadingFlag": "هل هم المتصدرون فقط",
+  "@issuerVisibilityLeadingFlag": {
+    "description": "rank_visibility = leading_flag."
+  },
+  "issuerVisibilityLeadingFlagHint": "يعرف كل متنافس إن كان عرضه هو المتصدر دون ترتيب.",
+  "@issuerVisibilityLeadingFlagHint": {
+    "description": "Hint of rank_visibility = leading_flag."
+  },
+  "issuerVisibilityNone": "لا شيء",
+  "@issuerVisibilityNone": {
+    "description": "rank_visibility = none."
+  },
+  "issuerVisibilityNoneHint": "يرى كل متنافس عرضه فقط.",
+  "@issuerVisibilityNoneHint": {
+    "description": "Hint of rank_visibility = none."
+  },
+  "issuerVisibilityShowPrices": "إظهار أسعار المتنافسين",
+  "@issuerVisibilityShowPrices": {
+    "description": "show_prices switch (item Q0)."
+  },
+  "issuerVisibilityShowPricesHint": "يرى المتنافسون سعر العرض المتصدر، ومع الترتيب الكامل يرون قائمة الأسعار بأرقام مستعارة دون أسماء.",
+  "@issuerVisibilityShowPricesHint": {
+    "description": "Hint of the show_prices switch."
+  },
+  "issuerVisibilityPricesNeedRank": "اختر إظهار الترتيب أو التصدر أولاً لعرض الأسعار.",
+  "@issuerVisibilityPricesNeedRank": {
+    "description": "R22: why the prices switch is disabled."
+  },
+  "issuerVisibilityIssuerNote": "ما تراه أنت: لا تظهر لك الأسعار ولا الترتيب قبل الإغلاق.",
+  "@issuerVisibilityIssuerNote": {
+    "description": "FEEDBACK_R1 §5.3: the issuer's own view (blind until close)."
+  },
+  "issuerVisibilityMustBeatChanged": "عُدّل شرط التحسين إلى «تحسين العرض الذاتي» لأن الأسعار مخفية.",
+  "@issuerVisibilityMustBeatChanged": {
+    "description": "R3: must_beat switched from best to own when prices are hidden."
+  },
+  "issuerVisibilityCustom": "مخصّص",
+  "@issuerVisibilityCustom": {
+    "description": "Badge of the tier card when the visibility differs from the tier."
+  },
+  "issuerVisibilityPricesShown": "الأسعار ظاهرة",
+  "@issuerVisibilityPricesShown": {
+    "description": "Review step: show_prices on."
+  },
+  "issuerVisibilityPricesHidden": "الأسعار مخفية",
+  "@issuerVisibilityPricesHidden": {
+    "description": "Review step: show_prices off."
+  },
+  "accountAppearanceTitle": "المظهر",
+  "@accountAppearanceTitle": {
+    "description": "FEEDBACK_R1 §13.4: Account hub row and M62 sheet title."
+  },
+  "appearanceSystem": "حسب النظام",
+  "@appearanceSystem": {
+    "description": "M62 option: follow the device setting."
+  },
+  "appearanceLight": "فاتح",
+  "@appearanceLight": {
+    "description": "M62 option: white background."
+  },
+  "appearanceDark": "داكن",
+  "@appearanceDark": {
+    "description": "M62 option: brand charcoal background."
+  },
+  "appearanceHint": "يُحفظ اختيارك على هذا الجهاز.",
+  "@appearanceHint": {
+    "description": "M62 hint (per-device preference)."
+  },
+  "billingPlanFeaturesTitle": "مزايا باقتكم",
+  "@billingPlanFeaturesTitle": {
+    "description": "M58: the current plan's feature lines."
+  },
+  "billingPlatformFeaturesTitle": "مزايا بافو",
+  "@billingPlatformFeaturesTitle": {
+    "description": "M58: the platform feature lines when the plan's are unknown."
+  },
+  "billingFeatureGovernance": "حوكمة وشفافية في جميع مراحل التفاوض",
+  "@billingFeatureGovernance": {
+    "description": "FEEDBACK_R1 §11.1 feature line 1."
+  },
+  "billingFeatureReverseAuctions": "مزادات عكسية تقلل التكاليف وترفع الكفاءة",
+  "@billingFeatureReverseAuctions": {
+    "description": "FEEDBACK_R1 §11.1 feature line 2."
+  },
+  "billingFeatureForwardAuctions": "مزايدات تنافسية (تصاعدية) لبيع الأصول والفائض",
+  "@billingFeatureForwardAuctions": {
+    "description": "FEEDBACK_R1 §11.1 feature line 3."
+  },
+  "billingFeatureSuppliers": "إدارة وتقييم الموردين بذكاء وسهولة",
+  "@billingFeatureSuppliers": {
+    "description": "FEEDBACK_R1 §11.1 feature line 4."
+  },
+  "billingFeatureReports": "تقارير فورية تدعم اتخاذ القرار",
+  "@billingFeatureReports": {
+    "description": "FEEDBACK_R1 §11.1 feature line 5."
+  },
+  "billingFeatureCommunication": "تواصل مباشر مع جميع الموردين في آن واحد",
+  "@billingFeatureCommunication": {
+    "description": "FEEDBACK_R1 §11.1 feature line 6."
+  },
+  "issuerReportViewTitle": "التقرير",
+  "@issuerReportViewTitle": {
+    "description": "FEEDBACK_R1 §15.3: M48 report section."
+  },
+  "issuerReportViewSummary": "الملخص",
+  "@issuerReportViewSummary": {
+    "description": "M48 report view: summary list."
+  },
+  "issuerReportViewBars": "الأعمدة",
+  "@issuerReportViewBars": {
+    "description": "M48 report view: bar chart."
+  },
+  "issuerReportBarsCaption": "العروض النهائية، الأفضل أولاً (ر.س غير شامل الضريبة)",
+  "@issuerReportBarsCaption": {
+    "description": "M48 bar chart caption."
+  },
+  "issuerReportBarSemantics": "{name}: {amount}",
+  "@issuerReportBarSemantics": {
+    "description": "M48 bar chart: one bar for screen readers.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "issuerReportNoOffers": "لا توجد عروض في التقرير.",
+  "@issuerReportNoOffers": {
+    "description": "M48 report without offers."
   }
 }

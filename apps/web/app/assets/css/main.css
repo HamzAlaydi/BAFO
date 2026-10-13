@@ -165,6 +165,24 @@
   --bafo-neutral-soft: var(--color-gray-100);
   --bafo-neutral-soft-fg: var(--color-gray-700);
 
+  /* Logo chevrons as signals (FEEDBACK_R1 §13.1–13.2): never mirrored, colour never the only cue. */
+  --bafo-chevron-green: var(--color-green-500);
+  --bafo-chevron-red: var(--color-red-500);
+
+  /* Report charts (FEEDBACK_R1 §15.2): 8 categorical slots in fixed order, validated (dataviz
+     validator: lightness band, chroma, adjacent CVD ΔE ≥ 9, normal-vision ΔE ≥ 17, ≥ 3:1) against the
+     light surface #ffffff; the dark steps against #1c1f26. `--bafo-chart-muted` is the non-best bar. */
+  --bafo-chart-1: #2a78d6;
+  --bafo-chart-2: #d9581f;
+  --bafo-chart-3: #14876a;
+  --bafo-chart-4: #a86f00;
+  --bafo-chart-5: #cc4f84;
+  --bafo-chart-6: #008300;
+  --bafo-chart-7: #4a3aa7;
+  --bafo-chart-8: #d23b3a;
+  --bafo-chart-muted: var(--color-gray-500);
+  --bafo-chart-grid: var(--color-gray-200);
+
   --bafo-overlay: rgb(20 22 27 / 0.55);
   --bafo-shadow-rgb: 28 31 38;
   --bafo-shadow-strength: 1;
@@ -216,6 +234,20 @@
     --bafo-neutral-soft: var(--color-gray-925);
     --bafo-neutral-soft-fg: var(--color-gray-300);
 
+    --bafo-chevron-green: var(--color-green-bright);
+    --bafo-chevron-red: var(--color-red-300);
+
+    --bafo-chart-1: #3987e5;
+    --bafo-chart-2: #d95926;
+    --bafo-chart-3: #199e70;
+    --bafo-chart-4: #c98500;
+    --bafo-chart-5: #d55181;
+    --bafo-chart-6: #008300;
+    --bafo-chart-7: #9085e9;
+    --bafo-chart-8: #e66767;
+    --bafo-chart-muted: var(--color-gray-400);
+    --bafo-chart-grid: var(--color-gray-930);
+
     --bafo-overlay: rgb(10 11 14 / 0.7);
     --bafo-shadow-rgb: 0 0 0;
     --bafo-shadow-strength: 2.5;
@@ -262,6 +294,20 @@
 
   --bafo-neutral-soft: var(--color-gray-925);
   --bafo-neutral-soft-fg: var(--color-gray-300);
+
+  --bafo-chevron-green: var(--color-green-bright);
+  --bafo-chevron-red: var(--color-red-300);
+
+  --bafo-chart-1: #3987e5;
+  --bafo-chart-2: #d95926;
+  --bafo-chart-3: #199e70;
+  --bafo-chart-4: #c98500;
+  --bafo-chart-5: #d55181;
+  --bafo-chart-6: #008300;
+  --bafo-chart-7: #9085e9;
+  --bafo-chart-8: #e66767;
+  --bafo-chart-muted: var(--color-gray-400);
+  --bafo-chart-grid: var(--color-gray-930);
 
   --bafo-overlay: rgb(10 11 14 / 0.7);
   --bafo-shadow-rgb: 0 0 0;
@@ -321,6 +367,9 @@
 
   --color-neutral-soft: var(--bafo-neutral-soft);
   --color-neutral-soft-fg: var(--bafo-neutral-soft-fg);
+
+  --color-chevron-green: var(--bafo-chevron-green);
+  --color-chevron-red: var(--bafo-chevron-red);
 
   --color-overlay: var(--bafo-overlay);
 

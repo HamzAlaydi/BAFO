@@ -137,10 +137,17 @@ const asEntry = (row: unknown) => row as OfferLogEntry
         </span>
       </template>
       <template #cell-participant="{ row }">
-        <span class="flex min-w-0 flex-col">
-          <span class="font-semibold text-fg">{{ t('offers.participant_alias', { number: asEntry(row).participant.alias_no }) }}</span>
-          <span class="truncate text-xs text-fg-muted">{{ asEntry(row).participant.organization.name }}</span>
+        <span
+          v-if="asEntry(row).participant"
+          class="flex min-w-0 flex-col"
+        >
+          <span class="font-semibold text-fg">{{ t('offers.participant_alias', { number: asEntry(row).participant?.alias_no }) }}</span>
+          <span class="truncate text-xs text-fg-muted">{{ asEntry(row).participant?.organization.name }}</span>
         </span>
+        <span
+          v-else
+          class="text-fg-muted"
+        >{{ t('offers.hidden_bidder') }}</span>
       </template>
       <template #cell-amount="{ row }">
         <UiAmount
@@ -154,7 +161,7 @@ const asEntry = (row: unknown) => row as OfferLogEntry
         ><Lock
           :size="14"
           aria-hidden="true"
-        />{{ t('offers.sealed_amount') }}</span>
+        />{{ asEntry(row).participant ? t('offers.sealed_amount') : t('offers.hidden_until_close') }}</span>
       </template>
       <template #cell-stage="{ row }">
         <UiBadge

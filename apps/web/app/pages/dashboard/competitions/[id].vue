@@ -14,7 +14,8 @@ import type { CompetitionStatus, ViewerRole } from '~/types/api/competitions'
  *   covered), the connection indicator for published competitions;
  * - the issuer's action bar (from `permissions`);
  * - tabs by `viewer_role` (issuer: overview, participants, Q&A, live, offers log, evaluation and
- *   award; participant: overview, live room, Q&A, my offers; invitee: none). Tab routes the viewer
+ *   award; participant: overview, live room, Q&A, my offers; invitee with a pending invitation:
+ *   overview and Q&A, FEEDBACK_R1 §9). Tab routes the viewer
  *   cannot use redirect to the overview.
  *
  * The setup wizard (`/setup/{step}`) gets a compact header without tabs or actions.
@@ -63,9 +64,10 @@ const EVALUATION: CompetitionStatus[] = ['closed', 'bafo_round', 'awarded', 'not
 
 /** Child segments each role may open (SCREENS W13: other tabs redirect to the overview). */
 const ALLOWED: Record<ViewerRole, readonly string[]> = {
-  issuer: ['', 'participants', 'qa', 'live', 'offers', 'award', 'edit', 'setup'],
+  issuer: ['', 'participants', 'qa', 'live', 'offers', 'award', 'report', 'edit', 'setup'],
   participant: ['', 'live', 'qa', 'my-offers'],
-  invitee: [''],
+  // FEEDBACK_R1 §9.1: invitees (sent or viewed) read and ask in the Q&A room before joining.
+  invitee: ['', 'qa'],
 }
 
 const tabs = computed<DetailTab[]>(() => {
@@ -84,6 +86,8 @@ const tabs = computed<DetailTab[]>(() => {
     }
     if (status.value && EVALUATION.includes(status.value)) {
       list.push({ key: 'award', path: `${base}/award`, label: t('competitions.detail.tabs.award') })
+      // FEEDBACK_R1 §15.2: W45 result report with charts, after the first close.
+      list.push({ key: 'report', path: `${base}/report`, label: t('competitions.detail.tabs.report') })
     }
   }
   else if (role.value === 'participant') {
@@ -93,8 +97,10 @@ const tabs = computed<DetailTab[]>(() => {
       { key: 'my-offers', path: `${base}/my-offers`, label: t('competitions.detail.tabs.my_offers') },
     )
   }
-  else {
-    return []
+  else if (role.value === 'invitee') {
+    const invitation = 'invitation' in current ? current.invitation : null
+    if (!invitation || !['sent', 'viewed'].includes(invitation.status)) return []
+    list.push({ key: 'qa', path: `${base}/qa`, label: t('competitions.detail.tabs.qa') })
   }
   return list
 })

@@ -54,7 +54,10 @@ async function loadSponsorship(): Promise<void> {
   if (!id) return
   try {
     const result = await fetchSponsorship(id)
-    sponsorship.value = result.mode === 'none' && result.funded_passes === 0 ? null : result
+    // FEEDBACK_R1 §14: the card carries the «تغطية رسوم المشاركة» switch, so an issuer who may manage
+    // coverage sees it even before any coverage exists.
+    const manageable = competition.value?.permissions.can_manage_sponsorship === true && ['scheduled', 'live'].includes(competition.value.status)
+    sponsorship.value = result.mode === 'none' && result.funded_passes === 0 && !manageable ? null : result
   }
   catch {
     sponsorship.value = null
@@ -159,7 +162,7 @@ function onCreated(): void {
     </div>
 
     <CompetitionsIssuerSponsorshipCard
-      v-if="sponsorship && features.enabled('sponsorship')"
+      v-if="sponsorship && features.enabled('sponsorship') && (sponsorship.enabled || sponsorship.funded_passes > 0)"
       :competition-id="competition.id"
       :sponsorship="sponsorship"
       :can-manage="competition.permissions.can_manage_sponsorship"

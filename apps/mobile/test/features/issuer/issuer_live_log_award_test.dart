@@ -257,6 +257,100 @@ void main() {
     );
   });
 
+  group('IssuerLiveBloc signals (FEEDBACK_R1.md §6)', () {
+    final competition = issuerCompetition(
+      'competition_issuer_live_final_window',
+    );
+    final channel = 'competition.${competition.id}';
+
+    test('socket snapshots emit best_improved / offer_no_improvement once '
+        'per v; REST resyncs never do', () async {
+      realtime.setConnection(RealtimeConnectionState.connected);
+      when(() => competitions.show(competition.id))
+          .thenAnswer((_) async => competition);
+      when(() => live.issuerSnapshot(competition.id)).thenAnswer(
+        (_) async => snapshot(
+          v: 6,
+          edit: (json) => json['last_change'] = {
+            'kind': 'offer',
+            'signal': 'best_improved',
+          },
+        ),
+      );
+      final bloc = IssuerLiveBloc(
+        competitions: competitions,
+        live: live,
+        hub: hub,
+        now: () => DateTime.utc(2026, 9, 29, 17),
+        competitionId: competition.id,
+      );
+      final signals = <LiveSignal>[];
+      final subscription = bloc.signals.listen(signals.add);
+      bloc.add(const IssuerLiveOpened());
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      // The REST resync (v 6) carried a signal: ignored.
+      expect(signals, isEmpty);
+
+      Map<String, dynamic> signalled(int v, String signal) => snapshot(
+        v: v,
+        edit: (json) =>
+            json['last_change'] = {'kind': 'offer', 'signal': signal},
+      ).$2;
+      realtime
+        ..emit(
+          channel,
+          RealtimeEvents.liveUpdated,
+          signalled(7, 'best_improved'),
+        )
+        ..emit(
+          channel,
+          RealtimeEvents.liveUpdated,
+          signalled(7, 'best_improved'),
+        )
+        ..emit(
+          channel,
+          RealtimeEvents.liveUpdated,
+          signalled(8, 'offer_no_improvement'),
+        );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(signals, [LiveSignal.bestImproved, LiveSignal.offerNoImprovement]);
+      await subscription.cancel();
+      await bloc.close();
+    });
+  });
+
+  group('ReportDataCubit (M48 report views)', () {
+    const id = '01m3q4e71m4tnkvsecsj2f351b';
+
+    blocTest<ReportDataCubit, ReportDataState>(
+      'loads GET …/report/data',
+      setUp: () => when(() => competitions.reportData(id)).thenAnswer(
+        (_) async => ReportData.fromJson(fixtureData('r1_report_data_issuer')),
+      ),
+      build: () =>
+          ReportDataCubit(competitions: competitions, competitionId: id),
+      act: (cubit) => cubit.load(),
+      expect: () => [
+        isA<ReportDataLoaded>().having(
+          (state) => state.data.finalRanking.length,
+          'rows',
+          3,
+        ),
+      ],
+    );
+
+    blocTest<ReportDataCubit, ReportDataState>(
+      'before the first close the section is unavailable',
+      setUp: () =>
+          when(() => competitions.reportData(id))
+              .thenThrow(apiError('report_not_available', status: 409)),
+      build: () =>
+          ReportDataCubit(competitions: competitions, competitionId: id),
+      act: (cubit) => cubit.load(),
+      expect: () => [isA<ReportDataUnavailable>()],
+    );
+  });
+
   group('OffersLogBloc (M47)', () {
     final competition = issuerCompetition(
       'competition_issuer_live_final_window',

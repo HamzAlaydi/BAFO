@@ -107,15 +107,17 @@ enum NotificationType: string
         return match ($this) {
             self::CompetitionClosingSoon => [$push],
             self::CompetitionInvited,
-            self::CompetitionUpdated,
             self::CompetitionOpened,
             self::CompetitionFinalWindowStarted,
-            self::CompetitionExtended,
             self::OfferReceived,
             self::StandingLostLead,
             self::BafoEnded,
             self::CommentCreated,
             self::InvitationJoined => [$inApp, $push],
+            // FEEDBACK_R1 §8.1: schedule changes and manual extensions are also e-mailed
+            // (narrowed per recipient by the notifier).
+            self::CompetitionUpdated,
+            self::CompetitionExtended,
             self::CompetitionClosed,
             self::CompetitionCancelled,
             self::CompetitionNotAwarded,

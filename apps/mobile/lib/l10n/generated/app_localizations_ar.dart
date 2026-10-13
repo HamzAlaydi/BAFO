@@ -1189,7 +1189,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'هذا الإجراء متاح للمنشآت المنضمة إلى المنافسة فقط.';
 
   @override
-  String get errorsCommentsClosed => 'الاستفسارات مغلقة لهذه المنافسة.';
+  String get errorsCommentsClosed => 'أُغلقت غرفة الأسئلة.';
 
   @override
   String get errorsReportNotAvailable => 'التقرير غير متاح قبل إغلاق المنافسة.';
@@ -2650,7 +2650,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get issuerWebOnlyActions =>
-      'تمديد الإغلاق وجولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.';
+      'جولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.';
 
   @override
   String get issuerPlanRequired =>
@@ -3229,7 +3229,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get issuerInviteTabSuggestions => 'مقترحون';
 
   @override
-  String get issuerInviteTabEmail => 'بالبريد';
+  String get issuerInviteTabEmail => 'بريد إلكتروني';
 
   @override
   String get issuerInviteTabVendors => 'دليل الموردين';
@@ -3262,11 +3262,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get issuerInviteVendorRegistered => 'مسجّل في بافو';
 
   @override
-  String get issuerInviteEmailsLabel => 'عناوين البريد الإلكتروني';
+  String get issuerInviteEmailsLabel => 'البريد الإلكتروني';
 
   @override
   String get issuerInviteEmailsHelper =>
-      'افصل بين العناوين بفاصلة أو مسافة أو سطر جديد.';
+      'افصل بين رسائل البريد الإلكتروني بفاصلة أو مسافة أو سطر جديد.';
 
   @override
   String get issuerInviteEmailsAdd => 'إضافة';
@@ -3276,18 +3276,18 @@ class AppLocalizationsAr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'أُضيف $count عنوان.',
-      many: 'أُضيف $count عنواناً.',
-      few: 'أُضيفت $count عناوين.',
-      two: 'أُضيف عنوانان.',
-      one: 'أُضيف عنوان واحد.',
+      other: 'أُضيف $count عنوان بريد إلكتروني.',
+      many: 'أُضيف $count عنوان بريد إلكتروني.',
+      few: 'أُضيفت $count عناوين بريد إلكتروني.',
+      two: 'أُضيف بريدان إلكترونيان.',
+      one: 'أُضيف بريد إلكتروني واحد.',
     );
     return '$_temp0';
   }
 
   @override
   String issuerInviteEmailsInvalid(String emails) {
-    return 'عناوين غير صالحة: $emails';
+    return 'بريد إلكتروني غير صالح: $emails';
   }
 
   @override
@@ -3297,7 +3297,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get issuerInviteStagedEmpty =>
-      'اختر من المقترحين أو دليل الموردين، أو أضف عناوين بريد.';
+      'اختر من المقترحين أو دليل الموردين، أو أضف بريداً إلكترونياً.';
 
   @override
   String issuerInviteRemove(String name) {
@@ -4060,4 +4060,403 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get issuerWebOnlyAwardActions =>
       'الترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.';
+
+  @override
+  String get priceChevronBest => 'أفضل سعر';
+
+  @override
+  String get priceChevronNotBest => 'ليس أفضل سعر';
+
+  @override
+  String get liveSignalBecameLeader => 'عرضك الآن العرض المتصدر';
+
+  @override
+  String get liveSignalKeptLead => 'استُلم عرضك وما زال متصدراً';
+
+  @override
+  String get liveSignalLostLead => 'تجاوزك متنافس آخر، ولم يعد عرضك متصدراً';
+
+  @override
+  String get liveSignalOfferNotLeading => 'استُلم عرضك، لكنه ليس العرض المتصدر';
+
+  @override
+  String get liveSignalBestImproved => 'تحسّن أفضل عرض';
+
+  @override
+  String get liveSignalOfferNoImprovement => 'وصل عرض جديد لم يحسّن أفضل عرض';
+
+  @override
+  String get liveFeedbackToggle => 'الأصوات والاهتزاز';
+
+  @override
+  String get liveFeedbackOn => 'الأصوات والاهتزاز مفعّلة';
+
+  @override
+  String get liveFeedbackOff => 'الأصوات والاهتزاز متوقفة';
+
+  @override
+  String get issuerBlindTitle => 'العروض مخفية حتى الإغلاق';
+
+  @override
+  String get issuerBlindBody =>
+      'حفاظاً على عدالة المنافسة لا تظهر لك الأسعار ولا الترتيب ولا هوية أصحاب العروض قبل الإغلاق. تظهر لك هنا مؤشرات النشاط، وتُكشف النتائج كاملة عند الإغلاق.';
+
+  @override
+  String get issuerBlindOffers => 'العروض المستلمة';
+
+  @override
+  String get issuerBlindWithOffers => 'متنافسون قدّموا عروضاً';
+
+  @override
+  String get issuerBlindJoined => 'المنضمّون';
+
+  @override
+  String get issuerBlindOnline => 'متصلون الآن';
+
+  @override
+  String get issuerBlindImprovements => 'مرات تحسّن أفضل عرض';
+
+  @override
+  String get issuerBlindActivityTitle => 'نشاط العروض';
+
+  @override
+  String get issuerActivityImproved => 'تحسّن أفضل عرض';
+
+  @override
+  String get issuerActivityNotImproved => 'عرض جديد لم يحسّن أفضل عرض';
+
+  @override
+  String get issuerBlindHidden => 'مخفي حتى الإغلاق';
+
+  @override
+  String get issuerOfferBidderHidden => 'مقدّم العرض مخفي حتى الإغلاق';
+
+  @override
+  String get issuerBlindReserveNote =>
+      'تُكشف الأسعار والترتيب وهوية المتصدر عند الإغلاق.';
+
+  @override
+  String get invitationsPlanRequiredTitle => 'الانضمام يتطلب اشتراكاً فعّالاً';
+
+  @override
+  String get invitationsPlanRequiredInfo =>
+      'يتطلب قبول الدعوة اشتراكاً فعّالاً. ابدأ الفترة التجريبية أو اشترك من لوحة تحكم بافو على الويب، ثم انضم من هنا.';
+
+  @override
+  String homeAlertInvitationsWaitingPlan(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'لديكم $count دعوة بانتظار الاشتراك',
+      many: 'لديكم $count دعوة بانتظار الاشتراك',
+      few: 'لديكم $count دعوات بانتظار الاشتراك',
+      two: 'لديكم دعوتان بانتظار الاشتراك',
+      one: 'لديكم دعوة واحدة بانتظار الاشتراك',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeAlertInvitationsWaitingPlanGeneric =>
+      'لديكم دعوات بانتظار الاشتراك';
+
+  @override
+  String get invitationsJoinUntilClose => 'يمكنك الانضمام حتى إغلاق المنافسة';
+
+  @override
+  String get competitionsTimingChanges =>
+      'قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.';
+
+  @override
+  String get issuerInviteVendorsOnWeb =>
+      'يُدار دليل الموردين من لوحة التحكم على الويب.';
+
+  @override
+  String get issuerInviteVendorTags => 'وسوم خاصة بكم';
+
+  @override
+  String get issuerInviteVendorCategories => 'التخصصات (من فئات المنصة)';
+
+  @override
+  String issuerInviteAllGroup(int count) {
+    return 'دعوة الكل ($count)';
+  }
+
+  @override
+  String issuerInviteGroupResult(int created, int skipped) {
+    return 'أُضيف $created، وتم تجاوز $skipped';
+  }
+
+  @override
+  String issuerInviteGroupConfirmTitle(String name) {
+    return 'دعوة مجموعة «$name»؟';
+  }
+
+  @override
+  String get issuerInviteGroupConfirmBody =>
+      'ستُرسل الدعوات إلى موردي هذه المجموعة في دليل الموردين، ويُتجاوز من دُعي من قبل.';
+
+  @override
+  String get issuerInviteGroupAction => 'دعوة';
+
+  @override
+  String get errorsNoVendorsMatched =>
+      'لا يوجد موردون مطابقون لم تتم دعوتهم بعد.';
+
+  @override
+  String get errorsResultsHiddenUntilClose =>
+      'تظهر النتائج بعد إغلاق المنافسة.';
+
+  @override
+  String errorsQaClosesAtInvalid(String max) {
+    return 'اختر موعداً بعد الآن وقبل $max.';
+  }
+
+  @override
+  String get issuerExtendTitle => 'تمديد الإغلاق';
+
+  @override
+  String issuerExtendCurrentClose(String date) {
+    return 'الإغلاق الحالي: $date';
+  }
+
+  @override
+  String get issuerExtendPlus30 => '+30 دقيقة';
+
+  @override
+  String get issuerExtendPlusHour => '+ساعة';
+
+  @override
+  String get issuerExtendPlusDay => '+يوم';
+
+  @override
+  String get issuerExtendCustom => 'مخصص';
+
+  @override
+  String get issuerExtendNewClose => 'موعد الإغلاق الجديد';
+
+  @override
+  String get issuerExtendReasonLabel => 'سبب التمديد';
+
+  @override
+  String get issuerExtendReasonParticipants => 'طلب المتنافسين وقتاً إضافياً';
+
+  @override
+  String get issuerExtendReasonDocuments => 'تحديث المستندات';
+
+  @override
+  String get issuerExtendReasonOther => 'أخرى';
+
+  @override
+  String get issuerExtendReasonHelper =>
+      'من 5 إلى 1000 حرف. يُبلَّغ المتنافسون والمدعوون بالتمديد.';
+
+  @override
+  String get issuerExtendReasonTooShort => 'اكتب سبباً من 5 أحرف على الأقل.';
+
+  @override
+  String get issuerExtendPickClose => 'اختر موعد الإغلاق الجديد.';
+
+  @override
+  String issuerExtendTooEarly(String date) {
+    return 'اختر موعداً بعد $date.';
+  }
+
+  @override
+  String get issuerExtendConfirm => 'تمديد';
+
+  @override
+  String get issuerExtendDone =>
+      'مُدِّد موعد الإغلاق، وأُبلغ المتنافسون والمدعوون.';
+
+  @override
+  String get issuerEditLockedNote =>
+      'القواعد (الأسعار والتحسين وما يراه المتنافسون) مقفلة بعد النشر حفاظاً على عدالة المنافسة. سيُبلَّغ المتنافسون والمدعوون بأي تعديل.';
+
+  @override
+  String get qaVisibilityPrivate => 'خاص';
+
+  @override
+  String get qaVisibilityPublic => 'منشور للجميع';
+
+  @override
+  String get qaReplyPublic => 'إجابة للجميع (يُنشر السؤال دون اسم السائل)';
+
+  @override
+  String get qaReplyPrivate => 'إجابة خاصة للسائل';
+
+  @override
+  String get qaPublishAction => 'نشر للجميع';
+
+  @override
+  String get qaPublished => 'نُشر السؤال وإجابته للجميع دون اسم السائل.';
+
+  @override
+  String get qaComposerNote =>
+      'يرى طارح المنافسة سؤالك. لا يظهر لغيرك إلا إذا نشر الطارح الإجابة للجميع، ودون اسم منشأتك.';
+
+  @override
+  String qaClosedOn(String date) {
+    return 'أُغلقت غرفة الأسئلة في $date.';
+  }
+
+  @override
+  String qaOpenUntil(String date) {
+    return 'غرفة الأسئلة مفتوحة حتى $date.';
+  }
+
+  @override
+  String get qaAuthorAParticipant => 'أحد المتنافسين';
+
+  @override
+  String qaAuthorInvitee(String name) {
+    return 'مدعو: $name';
+  }
+
+  @override
+  String get qaFilterAll => 'الكل';
+
+  @override
+  String qaFilterUnanswered(int count) {
+    return 'بلا إجابة ($count)';
+  }
+
+  @override
+  String get qaUnanswered => 'بلا إجابة';
+
+  @override
+  String get qaSettingsTitle => 'إعدادات غرفة الأسئلة';
+
+  @override
+  String get qaSettingsOpenUntil => 'تبقى غرفة الأسئلة مفتوحة حتى:';
+
+  @override
+  String get qaSettingsFollowClose => 'إغلاق المنافسة (افتراضي)';
+
+  @override
+  String get qaSettingsCustomDate => 'تاريخ محدد';
+
+  @override
+  String get qaSettingsMaxHint =>
+      'يمكن أن يمتد حتى 14 يوماً بعد إغلاق المنافسة.';
+
+  @override
+  String get qaSettingsSaved => 'حُفظ موعد إغلاق غرفة الأسئلة.';
+
+  @override
+  String get qaSettingsPickDate => 'اختر التاريخ والوقت.';
+
+  @override
+  String get issuerVisibilityTitle => 'ما يراه المتنافسون أثناء المنافسة';
+
+  @override
+  String get issuerVisibilityRankFull => 'ترتيبهم الكامل';
+
+  @override
+  String get issuerVisibilityRankFullHint =>
+      'يرى كل متنافس ترتيبه بين المتنافسين، مثل: الثاني من خمسة.';
+
+  @override
+  String get issuerVisibilityLeadingFlag => 'هل هم المتصدرون فقط';
+
+  @override
+  String get issuerVisibilityLeadingFlagHint =>
+      'يعرف كل متنافس إن كان عرضه هو المتصدر دون ترتيب.';
+
+  @override
+  String get issuerVisibilityNone => 'لا شيء';
+
+  @override
+  String get issuerVisibilityNoneHint => 'يرى كل متنافس عرضه فقط.';
+
+  @override
+  String get issuerVisibilityShowPrices => 'إظهار أسعار المتنافسين';
+
+  @override
+  String get issuerVisibilityShowPricesHint =>
+      'يرى المتنافسون سعر العرض المتصدر، ومع الترتيب الكامل يرون قائمة الأسعار بأرقام مستعارة دون أسماء.';
+
+  @override
+  String get issuerVisibilityPricesNeedRank =>
+      'اختر إظهار الترتيب أو التصدر أولاً لعرض الأسعار.';
+
+  @override
+  String get issuerVisibilityIssuerNote =>
+      'ما تراه أنت: لا تظهر لك الأسعار ولا الترتيب قبل الإغلاق.';
+
+  @override
+  String get issuerVisibilityMustBeatChanged =>
+      'عُدّل شرط التحسين إلى «تحسين العرض الذاتي» لأن الأسعار مخفية.';
+
+  @override
+  String get issuerVisibilityCustom => 'مخصّص';
+
+  @override
+  String get issuerVisibilityPricesShown => 'الأسعار ظاهرة';
+
+  @override
+  String get issuerVisibilityPricesHidden => 'الأسعار مخفية';
+
+  @override
+  String get accountAppearanceTitle => 'المظهر';
+
+  @override
+  String get appearanceSystem => 'حسب النظام';
+
+  @override
+  String get appearanceLight => 'فاتح';
+
+  @override
+  String get appearanceDark => 'داكن';
+
+  @override
+  String get appearanceHint => 'يُحفظ اختيارك على هذا الجهاز.';
+
+  @override
+  String get billingPlanFeaturesTitle => 'مزايا باقتكم';
+
+  @override
+  String get billingPlatformFeaturesTitle => 'مزايا بافو';
+
+  @override
+  String get billingFeatureGovernance => 'حوكمة وشفافية في جميع مراحل التفاوض';
+
+  @override
+  String get billingFeatureReverseAuctions =>
+      'مزادات عكسية تقلل التكاليف وترفع الكفاءة';
+
+  @override
+  String get billingFeatureForwardAuctions =>
+      'مزايدات تنافسية (تصاعدية) لبيع الأصول والفائض';
+
+  @override
+  String get billingFeatureSuppliers => 'إدارة وتقييم الموردين بذكاء وسهولة';
+
+  @override
+  String get billingFeatureReports => 'تقارير فورية تدعم اتخاذ القرار';
+
+  @override
+  String get billingFeatureCommunication =>
+      'تواصل مباشر مع جميع الموردين في آن واحد';
+
+  @override
+  String get issuerReportViewTitle => 'التقرير';
+
+  @override
+  String get issuerReportViewSummary => 'الملخص';
+
+  @override
+  String get issuerReportViewBars => 'الأعمدة';
+
+  @override
+  String get issuerReportBarsCaption =>
+      'العروض النهائية، الأفضل أولاً (ر.س غير شامل الضريبة)';
+
+  @override
+  String issuerReportBarSemantics(String name, String amount) {
+    return '$name: $amount';
+  }
+
+  @override
+  String get issuerReportNoOffers => 'لا توجد عروض في التقرير.';
 }

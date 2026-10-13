@@ -36,6 +36,7 @@ export const WIZARD_FIELD_IDS: Readonly<Record<string, string>> = {
   'rules.reserve_price_minor': 'wizard-reserve-price',
   'rules.min_step_minor': 'wizard-min-step-amount',
   'rules.min_step_bps': 'wizard-min-step-percent',
+  'rules.show_prices': 'wizard-show-prices',
   'rules.auto_extend.window_seconds': 'wizard-auto-window',
   'rules.auto_extend.by_seconds': 'wizard-auto-by',
   'rules.auto_extend.max_extensions': 'wizard-auto-max',

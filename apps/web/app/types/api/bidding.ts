@@ -12,11 +12,36 @@ export type OfferChannel = 'web' | 'ios' | 'android' | 'api'
 export type LastChangeKind = 'offer' | 'extension' | 'status' | 'bafo' | 'award' | 'void' | 'snapshot'
 export type ExtensionReason = 'auto' | 'manual' | 'admin'
 
+/**
+ * Per-recipient live signal (FEEDBACK_R1 §6.1): what the change means for the viewer. Participants
+ * get `became_leader`, `kept_lead`, `lost_lead` and `offer_not_leading`; the issuer `best_improved` and
+ * `offer_no_improvement`. `null` for every other change and on every REST snapshot. Clients ignore
+ * values they do not know.
+ */
+export type LiveSignal
+  = | 'became_leader'
+    | 'kept_lead'
+    | 'lost_lead'
+    | 'offer_not_leading'
+    | 'best_improved'
+    | 'offer_no_improvement'
+
+export const LIVE_SIGNALS: readonly LiveSignal[] = ['became_leader', 'kept_lead', 'lost_lead', 'offer_not_leading', 'best_improved', 'offer_no_improvement']
+
 export interface LastChange {
   kind: LastChangeKind
   /** Set for extensions only. */
   reason: ExtensionReason | null
+  /** FEEDBACK_R1 §6.1. Absent from older servers; treat a missing value as `null`. */
+  signal?: LiveSignal | null
 }
+
+/**
+ * What the issuer may see of the offers (FEEDBACK_R1 §5.2): `blind_until_close` hides amounts,
+ * ranking and bidder identities until the competition reaches `closed`; `sealed_until_close` is the
+ * sealed format before the offers are opened.
+ */
+export type IssuerView = 'full' | 'sealed_until_close' | 'blind_until_close'
 
 export interface OwnOffer {
   id: Ulid
@@ -102,8 +127,17 @@ export interface IssuerLiveMetrics {
   participants_joined: number
   participants_with_offers: number
   invitations_count: number
-  /** Server-signed: positive is better for the issuer. `null` without a start price or leader. */
+  /** Server-signed: positive is better for the issuer. `null` without a start price or leader, and while blind. */
   improvement_vs_start_bps: number | null
+  /** Accepted offers that improved the best offer (FEEDBACK_R1 §5.2). Absent from older servers. */
+  best_improvements_count?: number
+}
+
+/** One accepted, non-voided offer without amount or bidder (FEEDBACK_R1 §5.2 `activity`). */
+export interface IssuerActivityEntry {
+  seq: number
+  accepted_at: IsoDateTime
+  improved_best: boolean
 }
 
 export interface IssuerLiveBafo {
@@ -122,11 +156,17 @@ export interface IssuerLiveSnapshot extends VersionedSnapshot {
   effective_close_at: IsoDateTime | null
   hard_stop_at: IsoDateTime | null
   extension_count: number
+  /** FEEDBACK_R1 §5.2; absent from older servers (read as `full`). */
+  issuer_view?: IssuerView
+  /** `null` while blind. */
   leader: LiveLeader | null
-  /** Issuer only; `null` without a reserve. */
+  /** Issuer only; `null` without a reserve, and while blind. */
   reserve_met: boolean | null
+  /** Empty while blind. */
   ranking: RankingRow[]
   metrics: IssuerLiveMetrics
+  /** The last 20 accepted offers, newest first, without amounts or bidders (both views). */
+  activity?: IssuerActivityEntry[]
   online_participants_count: number
   bafo: IssuerLiveBafo | null
   last_change: LastChange
@@ -169,13 +209,16 @@ export interface MyOffer {
 export interface OfferLogEntry {
   id: Ulid
   seq: number
-  participant: { id: Ulid, alias_no: number, organization: { id: Ulid, name: string } }
-  /** `null` while sealed and not yet unlocked. */
+  /** `null` while the issuer is blind (FEEDBACK_R1 §5.2). */
+  participant: { id: Ulid, alias_no: number, organization: { id: Ulid, name: string } } | null
+  /** `null` while sealed and not yet unlocked, and while blind. */
   amount_minor: number | null
   stage: OfferStage
   accepted_at: IsoDateTime
   channel: OfferChannel
   voided: boolean
+  /** The offer improved the best offer (FEEDBACK_R1 §5.2). Absent from older servers. */
+  improved_best?: boolean
 }
 
 export interface OfferLogPage {
@@ -286,4 +329,62 @@ export interface Report {
   locale: AppLocale
   generated_at: IsoDateTime | null
   file: ApiFile | null
+}
+
+/** One final standing of `GET …/report/data` (FEEDBACK_R1 §15.1). */
+export interface ReportRankingRow {
+  participant_id: Ulid
+  alias_no: number
+  organization: { id: Ulid, name: string }
+  rank: number | null
+  amount_minor: number | null
+  first_amount_minor: number | null
+  /** Server-signed improvement of the final amount against the first one. */
+  change_ratio_bps: number | null
+  offers_count: number
+  reached_at: IsoDateTime | null
+  is_best: boolean
+  awarded: boolean
+}
+
+export interface ReportSeriesPoint {
+  t: IsoDateTime
+  amount_minor: number
+  improved_best: boolean
+}
+
+export interface ReportSeries {
+  participant_id: Ulid
+  alias_no: number
+  points: ReportSeriesPoint[]
+}
+
+export interface ReportExtension {
+  at: IsoDateTime
+  kind: ExtensionReason
+  new_close_at: IsoDateTime
+}
+
+export interface ReportSummaryData {
+  offers_count: number
+  participants_joined: number
+  participants_with_offers: number
+  improvement_vs_start_bps: number | null
+  best_improvements_count: number
+  extension_count: number
+}
+
+/** `GET /competitions/{id}/report/data` (FEEDBACK_R1 §15.1): issuer, after the first close. */
+export interface ReportData {
+  direction: Direction
+  currency: Currency
+  start_price_minor: number | null
+  opened_at: IsoDateTime | null
+  closed_at: IsoDateTime | null
+  final_ranking: ReportRankingRow[]
+  series: ReportSeries[]
+  extensions: ReportExtension[]
+  summary: ReportSummaryData
+  /** `meta.truncated`: the series were thinned (more than 10 000 points). */
+  truncated?: boolean
 }

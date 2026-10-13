@@ -6,6 +6,7 @@ namespace App\Modules\Admin\Filament\Widgets;
 
 use App\Modules\Admin\Enums\OpsSurface;
 use App\Modules\Admin\Filament\Resources\Competitions\CompetitionResource;
+use App\Modules\Admin\Filament\Resources\EnterpriseLeads\EnterpriseLeadResource;
 use App\Modules\Admin\Filament\Resources\Invoices\InvoiceResource;
 use App\Modules\Admin\Filament\Resources\Organizations\OrganizationResource;
 use App\Modules\Admin\Filament\Resources\Payments\PaymentResource;
@@ -20,8 +21,8 @@ use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
 /**
- * §16 Dashboard counters: organizations, live competitions, competitions published this month and
- * active subscriptions; then payments today, failed e-invoices and sponsorships awaiting a voucher
+ * §16 Dashboard counters: organizations, live competitions, competitions published this month,
+ * active subscriptions and new enterprise leads (FEEDBACK_R1 §16); then payments today, failed e-invoices and sponsorships awaiting a voucher
  * (OpsSurface::DashboardBillingStats, release scope `full` only, RELEASE_SCOPE.md §11).
  */
 final class PlatformStatsOverview extends StatsOverviewWidget
@@ -55,6 +56,11 @@ final class PlatformStatsOverview extends StatsOverviewWidget
             Stat::make(Lang::get('dashboard.stats.active_subscriptions'), (string) $metrics->activeSubscriptions())
                 ->icon(Heroicon::OutlinedCheckBadge)
                 ->url(SubscriptionResource::getUrl()),
+            // FEEDBACK_R1 §16: «طلبات عروض أسعار جديدة», core.
+            Stat::make(Lang::get('dashboard.stats.new_leads'), (string) ($newLeads = $metrics->newLeads()))
+                ->icon(Heroicon::OutlinedSparkles)
+                ->color($newLeads > 0 ? 'success' : null)
+                ->url(EnterpriseLeadResource::getUrl()),
         ];
 
         if (! AdminScope::visible(OpsSurface::DashboardBillingStats)) {

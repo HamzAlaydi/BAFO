@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { makeHome, makeMe, makeMembership, makeNotification, makeOrganization, makeTokenPayload, makeUser } from '../fixtures/api'
 import HomePage from '~/pages/dashboard/index.vue'
+import AlertBanners from '~/components/home/AlertBanners.vue'
 import NotificationsPage from '~/pages/dashboard/notifications.vue'
 import OrganizationPage from '~/pages/dashboard/organization.vue'
 import TeamPage from '~/pages/dashboard/team.vue'
@@ -33,7 +34,8 @@ vi.mock('~/services/competitions', () => competitions)
 vi.mock('~/services/catalog', () => catalog)
 mockNuxtImport('navigateTo', () => navigate)
 
-const t = (key: string, params: Record<string, unknown> = {}) => useNuxtApp().$i18n.t(key, params)
+const t = (key: string, params: Record<string, unknown> = {}, plural?: number) =>
+  plural === undefined ? useNuxtApp().$i18n.t(key, params) : useNuxtApp().$i18n.t(key, params, plural)
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
@@ -213,6 +215,21 @@ describe('W10 overview', () => {
     expect(wrapper.text()).toContain('42')
     expect(wrapper.text()).toContain(t('home.activity.competition_published', { actor: 'سارة', title: 'توريد أجهزة' }))
     expect(wrapper.text()).toContain(t('home.team.seats', { used: 3, total: 5 }))
+  })
+
+  it('puts «لديكم n دعوة بانتظار الاشتراك» first with the trial and the way to the invitations (FEEDBACK_R1 §7.1)', async () => {
+    competitions.fetchHome.mockResolvedValue(makeHome({ alerts: [{ code: 'invitations_waiting_plan', params: { count: 3 } }, { code: 'trial_available', params: {} }] }))
+    useAuthStore().applyMe(makeMe({ organization: makeOrganization({ trial_available: true }) }))
+    await useHomeStore().load()
+    const wrapper = await mountSuspended(AlertBanners)
+    await flush()
+    const first = wrapper.findAll('[role="status"], [role="alert"], div').find(node => node.text().includes(t('home.alerts.invitations_waiting_plan', { count: 3 }, 3)))
+    expect(first).toBeTruthy()
+    const actions = wrapper.get('[data-testid="alert-invitations-waiting"]')
+    expect(actions.text()).toContain(t('invitations.plan_cta.start_trial'))
+    expect(actions.text()).toContain(t('home.alerts.actions.view_invitations'))
+    expect(wrapper.text().indexOf(t('home.alerts.invitations_waiting_plan', { count: 3 }, 3))).toBeLessThan(wrapper.text().indexOf(t('home.alerts.trial_available')))
+    wrapper.unmount()
   })
 
   it('shows a retry state when the first load fails', async () => {

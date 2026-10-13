@@ -392,8 +392,43 @@ describe('extend dialog', () => {
     await flush()
     Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === t('competitions.issuer.extend.confirm'))!.click()
     await flush()
-    expect(competitions.extendCompetition).toHaveBeenCalledWith(COMPETITION_ID, { new_close_at: '2026-11-09T12:05:00.000Z', reason: 'طلب عدد من الموردين مهلة إضافية' })
+    // The default quick pick is «+ساعة» from the effective close (FEEDBACK_R1 §8.2).
+    expect(competitions.extendCompetition).toHaveBeenCalledWith(COMPETITION_ID, { new_close_at: '2026-11-09T13:00:00.000Z', reason: 'طلب عدد من الموردين مهلة إضافية' })
     expect(document.body.textContent).toContain('3:10')
+    wrapper.unmount()
+  })
+
+  it('computes the quick picks from the effective close and fills the reason from a chip (FEEDBACK_R1 §8.2)', async () => {
+    const scheduled = makeIssuerCompetition({ status: 'scheduled', schedule: { ...makeIssuerCompetition().schedule, effective_close_at: '2026-11-09T12:00:00.000Z' } })
+    setContext(scheduled)
+    competitions.extendCompetition.mockResolvedValue(scheduled)
+    const wrapper = await mountSuspended(ExtendDialog, { props: { competition: scheduled, open: true }, attachTo: document.body })
+    await flush()
+    const dialog = document.querySelector('dialog[open] [data-testid="extend-dialog"]') as HTMLElement
+    const day = Array.from(dialog.querySelectorAll('input[type="radio"]')).find(input => (input as HTMLInputElement).value === 'one_day') as HTMLInputElement
+    day.click()
+    await flush()
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent?.trim() === t('competitions.issuer.extend.reason_chips.documents_updated'))!.click()
+    await flush()
+    expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe(t('competitions.issuer.extend.reason_chips.documents_updated'))
+    Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === t('competitions.issuer.extend.confirm'))!.click()
+    await flush()
+    expect(competitions.extendCompetition).toHaveBeenCalledWith(COMPETITION_ID, { new_close_at: '2026-11-10T12:00:00.000Z', reason: t('competitions.issuer.extend.reason_chips.documents_updated') })
+    wrapper.unmount()
+  })
+
+  it('requires the issuer\'s own words with the «أخرى» chip', async () => {
+    const live = makeIssuerCompetition({ status: 'live', schedule: { ...makeIssuerCompetition().schedule, effective_close_at: '2026-11-09T12:00:00.000Z' } })
+    setContext(live)
+    const wrapper = await mountSuspended(ExtendDialog, { props: { competition: live, open: true }, attachTo: document.body })
+    await flush()
+    const dialog = document.querySelector('dialog[open] [data-testid="extend-dialog"]') as HTMLElement
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent?.trim() === t('competitions.issuer.extend.reason_chips.other'))!.click()
+    await flush()
+    Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === t('competitions.issuer.extend.confirm'))!.click()
+    await flush()
+    expect(competitions.extendCompetition).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain(t('competitions.issuer.extend.reason_other_required'))
     wrapper.unmount()
   })
 })

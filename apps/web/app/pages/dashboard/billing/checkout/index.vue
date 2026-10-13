@@ -14,7 +14,8 @@ definePageMeta({ layout: 'dashboard', middleware: 'auth' })
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const features = useFeatures()
+/** Coupons with the flag; vouchers from covered passes in every scope (FEEDBACK_R1 D-R1-16). */
+const couponVisible = useCouponFieldVisible()
 const route = useRoute()
 const router = useRouter()
 const localePath = useLocalePath()
@@ -434,7 +435,7 @@ const plansLink = computed(() => ({ path: '/dashboard/billing/plans', query: { i
                   {{ quoteError }}
                 </UiAlert>
                 <BillingCouponField
-                  v-if="features.enabled('coupons')"
+                  v-if="couponVisible"
                   v-model="coupon"
                   :context="couponContext"
                   :error="couponError"

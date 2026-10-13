@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { LegalDocumentCode } from '~/types/api/platform'
 
-/** Public pages (landing, legal, invitation landing): header with sign-in, footer with legal links. */
+/**
+ * Public pages (legal, invitation landing, enterprise RFQ): header with the tagline, the language and
+ * theme switches and sign-in; footer with legal links.
+ */
 const { t } = useI18n()
 const auth = useAuthStore()
 const features = useFeatures()
@@ -16,9 +19,13 @@ const legalLinks: LegalDocumentCode[] = ['terms', 'privacy', 'refund', 'competit
       <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <NuxtLinkLocale
           to="/"
-          class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          class="flex min-w-0 flex-col items-start gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring md:flex-row md:items-center md:gap-3"
         >
           <AppLogo size="sm" />
+          <!-- FEEDBACK_R1 §13.6: the tagline sits at the top of every public page. -->
+          <span class="text-[0.6875rem] leading-tight whitespace-nowrap md:border-s md:border-line md:ps-3 md:text-sm">
+            <AppTagline />
+          </span>
         </NuxtLinkLocale>
         <div class="flex items-center gap-1 sm:gap-2">
           <AppLanguageSwitch compact />

@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 return [
     'errors' => [
+        // FEEDBACK_R1 §18.1.
+        'plan_contact_only' => 'This plan is quote-based; request a quote from the enterprise page.',
         'plan_required' => 'Joining needs an active plan or a sponsored participation pass.',
         'purchase_not_available_on_platform' => 'Purchases are available on the BAFO website only.',
         'billing_profile_incomplete' => 'Complete your organisation billing details before you buy.',
@@ -35,6 +37,7 @@ return [
     ],
 
     'validation' => [
+        'phone' => 'Enter a valid Saudi mobile number, for example 0501234567.',
         'seats_required' => 'Enter the number of users.',
         'seats_positive' => 'The number of users must be at least 1.',
         'period_invalid' => 'The end must be after the start.',
@@ -129,6 +132,32 @@ return [
     ],
 
     'enums' => [
+        'lead_status' => [
+            'new' => 'New',
+            'contacted' => 'Contacted',
+            'qualified' => 'Qualified',
+            'won' => 'Won',
+            'lost' => 'Lost',
+        ],
+        'erp_system' => [
+            'sap' => 'SAP',
+            'oracle' => 'Oracle',
+            'microsoft_dynamics' => 'Microsoft Dynamics',
+            'odoo' => 'Odoo',
+            'other' => 'Other',
+            'none' => 'None',
+        ],
+        'lead_timeline' => [
+            'asap' => 'Immediately',
+            'within_3_months' => 'Within 3 months',
+            'within_6_months' => 'Within 6 months',
+            'within_12_months' => 'Within 12 months',
+            'exploring' => 'Exploring options',
+        ],
+        'procurement_value_period' => [
+            'annual' => 'Annual',
+            'monthly' => 'Monthly',
+        ],
         'entitlement_source' => [
             'plan' => 'Plan',
             'sponsored_pass' => 'Sponsored participation pass',
@@ -248,6 +277,47 @@ return [
             'new' => 'New subscription',
             'renewal' => 'Renewal',
             'upgrade' => 'Upgrade',
+        ],
+    ],
+
+    // FEEDBACK_R1 §11.2: enterprise request-a-quote leads.
+    'enterprise_lead' => [
+        'fields' => [
+            'company_name' => 'Company name',
+            'contact_name' => 'Contact name',
+            'email' => 'E-mail',
+            'phone' => 'Mobile number',
+            'procurement_staff_count' => 'Procurement staff',
+            'users_count' => 'Users',
+            'procurement_value_minor' => 'Procurement value',
+            'procurement_value_period' => 'Procurement value period',
+            'erp_system' => 'ERP system',
+            'erp_other' => 'System name',
+            'active_suppliers_count' => 'Active suppliers',
+            'approved_suppliers_count' => 'Approved suppliers',
+            'budget_minor' => 'Budget for the new system',
+            'timeline' => 'Timeline',
+            'message' => 'Your message',
+            'website_url' => 'Website',
+        ],
+    ],
+
+    'mail' => [
+        'enterprise_lead_received' => [
+            'subject' => 'We received your quote request — BAFO',
+            'greeting' => 'Thank you for contacting BAFO,',
+            'greeting_named' => 'Thank you, :name,',
+            'intro' => 'We received your quote request for the enterprise and semi-government plan. Our sales team will contact you soon.',
+            'summary_heading' => 'What you sent us',
+            'outro' => 'To add anything, simply reply to this e-mail.',
+            'outro_contacts' => 'Contact us: :contacts',
+        ],
+        'enterprise_lead_internal' => [
+            'subject' => 'New quote request: :company',
+            'heading' => 'New quote request',
+            'intro' => 'A quote request for the enterprise and semi-government plan arrived. Follow it up in the ops panel.',
+            'summary_heading' => 'Request details',
+            'action' => 'Open the leads',
         ],
     ],
 ];

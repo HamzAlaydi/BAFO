@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Ban, CircleSlash, Code2, Trophy, Wand2 } from '@lucide/vue'
 import type { IssuerCompetition } from '~/types/api/competitions'
+import { isIssuerSnapshot, issuerViewOf } from '~/stores/competition-editor-console'
 import { draftChecklist, draftProgressOf } from '~/stores/competition-editor-steps'
 
 /**
@@ -39,6 +40,9 @@ const counts = computed(() => {
     { key: 'comments', value: c.comments },
   ]
 })
+
+/** FEEDBACK_R1 §5.2: while blind the leading amount reads «مخفي حتى الإغلاق». */
+const blind = computed(() => issuerViewOf(isIssuerSnapshot(ctx.live.value) ? ctx.live.value : null, competition.value) === 'blind_until_close')
 
 const leading = computed(() => {
   const snapshot = ctx.live.value
@@ -230,7 +234,7 @@ function onAttachmentsChanged(): void {
             {{ t('glossary.leading_offer') }}
             <UiAmount
               :minor="leading"
-              :empty="competition.format === 'sealed' && !competition.schedule.offers_opened_at ? t('offers.sealed_amount') : '—'"
+              :empty="blind ? t('offers.hidden_until_close') : competition.format === 'sealed' && !competition.schedule.offers_opened_at ? t('offers.sealed_amount') : '—'"
               class="block font-bold text-fg"
             />
           </p>

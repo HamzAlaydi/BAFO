@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Modules\Competitions\Broadcasting\CommentCreatedBroadcast;
 use App\Modules\Competitions\Broadcasting\CompetitionUpdatedBroadcast;
 use App\Modules\Competitions\Broadcasting\InvitationUpdatedBroadcast;
+use App\Modules\Competitions\Data\InvitationMailData;
+use App\Modules\Competitions\Enums\InvitationMailVariant;
 use App\Modules\Competitions\Enums\InvitationStatus;
 use App\Modules\Competitions\Events\CommentPosted;
 use App\Modules\Competitions\Events\CompetitionUpdated;
@@ -126,26 +128,55 @@ describe('rules summary (§7.16)', function (): void {
     ]);
 });
 
-it('renders the invitation mail in both languages with the sponsored line and no amounts', function (): void {
-    $mail = static fn (string $locale): CompetitionInvitationMail => new CompetitionInvitationMail(
-        plainToken: 'tok_123', competitionTitle: 'توريد أجهزة', referenceNo: 'BAFO-T-2026-000001', direction: 'tender',
-        issuerName: 'شركة المصدر', contactName: 'أحمد', closesAt: '9 نوفمبر 2026، 3:00 م', sponsored: true, mailLocale: $locale,
-    );
+/**
+ * Invitation mail data with sample values (FEEDBACK_R1 §12.4).
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function sampleInvitationMailData(string $locale, array $overrides = []): InvitationMailData
+{
+    return new InvitationMailData(...[
+        'plainToken' => 'tok_123',
+        'locale' => $locale,
+        'variant' => InvitationMailVariant::Sponsored,
+        'cta' => InvitationMailData::CTA_OPEN_INVITATION,
+        'issuerName' => 'شركة المصدر',
+        'issuerVerified' => true,
+        'direction' => 'tender',
+        'title' => 'توريد أجهزة',
+        'referenceNo' => 'BAFO-T-2026-000001',
+        'categoryName' => 'أجهزة حاسب',
+        'regionName' => 'الرياض',
+        'opensAt' => null,
+        'closesAt' => '9 نوفمبر 2026، 3:00 م (بتوقيت الرياض)',
+        'startPrice' => null,
+        'minStep' => null,
+        'ruleLines' => ['قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.'],
+        'contactName' => 'أحمد',
+        'support' => ['email' => '', 'phone' => ''],
+        ...$overrides,
+    ]);
+}
+
+it('renders the invitation mail in both languages with the sponsored block and no amounts', function (): void {
+    $mail = static fn (string $locale): CompetitionInvitationMail => new CompetitionInvitationMail(sampleInvitationMailData($locale));
 
     $ar = $mail('ar')->render();
     $en = $mail('en')->render();
 
-    expect($ar)->toContain('تدعوك شركة المصدر للمشاركة في مناقصة', 'رسوم المشاركة مغطّاة', '/ar/invitations#t=tok_123')
-        ->and($en)->toContain('invites you to take part in the tender', 'Participation fees are covered', '/en/invitations#t=tok_123&amp;action=decline')
-        ->and($mail('en')->envelope()->subject)->toBe('Invitation to a tender: توريد أجهزة');
+    expect($ar)->toContain('تدعوكم شركة المصدر للمشاركة في مناقصة', 'تغطي شركة المصدر رسوم مشاركتكم', '/ar/invitations#t=tok_123')
+        ->and($en)->toContain('invites you to take part in the tender', 'covers your participation fees', '/en/invitations#t=tok_123&amp;action=decline')
+        ->and($mail('en')->envelope()->subject)->toBe('شركة المصدر invites you to a tender: توريد أجهزة');
 });
 
 it('never turns user-entered names or titles in the invitation mail into links or formatting', function (): void {
-    $html = (new CompetitionInvitationMail(
-        plainToken: 'tok_123', competitionTitle: '[Pay here](https://evil.example/x) **urgent**', referenceNo: 'BAFO-T-2026-000001',
-        direction: 'tender', issuerName: '<b>Acme</b>', contactName: '[Ali](https://evil.example/y)', closesAt: null,
-        sponsored: false, mailLocale: 'en',
-    ))->render();
+    $html = (new CompetitionInvitationMail(sampleInvitationMailData('en', [
+        'title' => '[Pay here](https://evil.example/x) **urgent**',
+        'issuerName' => '<b>Acme</b>',
+        'contactName' => '[Ali](https://evil.example/y)',
+        'variant' => InvitationMailVariant::Subscriber,
+        'cta' => InvitationMailData::CTA_OPEN_COMPETITION,
+    ])))->render();
 
     expect($html)->not->toContain('href="https://evil.example')
         ->and($html)->not->toContain('<strong>urgent</strong>')

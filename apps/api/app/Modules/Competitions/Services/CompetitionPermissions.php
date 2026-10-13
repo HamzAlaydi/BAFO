@@ -28,7 +28,7 @@ final class CompetitionPermissions
     public const array FLAGS = [
         'can_edit', 'can_delete', 'can_publish', 'can_invite', 'can_extend', 'can_cancel', 'can_start_bafo',
         'can_award', 'can_revoke_award', 'can_close_without_award', 'can_manage_sponsorship', 'can_comment',
-        'can_join', 'can_decline', 'can_submit_offer',
+        'can_join', 'can_decline', 'can_submit_offer', 'can_manage_qa',
     ];
 
     /**
@@ -70,7 +70,8 @@ final class CompetitionPermissions
     {
         $flags = array_fill_keys(self::FLAGS, false);
         $status = $competition->status;
-        $commentsOpen = in_array($status, [S::Scheduled, S::Live], true);
+        // FEEDBACK_R1 §9.1: the Q&A room is open from publish until its own close.
+        $commentsOpen = app(QaRoom::class)->canPost($competition, $viewer);
 
         if ($viewer->isIssuer()) {
             $manage = $user !== null && self::canManage($user, $competition);
@@ -83,7 +84,8 @@ final class CompetitionPermissions
                 'can_delete' => $manage && $status === S::Draft,
                 'can_publish' => $manage && $status === S::Draft,
                 'can_invite' => $manage && self::invitationsOpen($competition),
-                'can_extend' => $manage && $status === S::Live && $features->enabled(Feature::ExtendCompetition),
+                // FEEDBACK_R1 §8.2: extend while scheduled or live.
+                'can_extend' => $manage && in_array($status, [S::Scheduled, S::Live], true) && $features->enabled(Feature::ExtendCompetition),
                 'can_cancel' => $manage && in_array($status, [S::Scheduled, S::Live, S::BafoRound], true),
                 'can_start_bafo' => $award && $status === S::Closed && $competition->bafo_round_enabled
                     && $features->enabled(Feature::BafoRound)
@@ -93,6 +95,9 @@ final class CompetitionPermissions
                 'can_close_without_award' => $award && $status === S::Closed,
                 'can_manage_sponsorship' => $manage && self::invitationsOpen($competition) && $features->enabled(Feature::Sponsorship),
                 'can_comment' => $commentsOpen,
+                // FEEDBACK_R1 §9.2: the Q&A closing date belongs to the owner or an admin.
+                'can_manage_qa' => $user !== null && $user->hasPermission(Permission::CompetitionsManageAll)
+                    && in_array($status, QaRoom::SETTINGS_STATUSES, true),
             ];
         }
 
@@ -111,6 +116,7 @@ final class CompetitionPermissions
             ...$flags,
             'can_join' => $pending && ($access['state'] ?? null) === 'join_required',
             'can_decline' => $pending,
+            'can_comment' => $commentsOpen,
         ];
     }
 }

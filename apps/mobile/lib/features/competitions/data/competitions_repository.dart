@@ -1,4 +1,5 @@
 import 'package:bafo/core/api/api_client.dart';
+import 'package:bafo/core/api/json.dart';
 import 'package:bafo/core/api/pagination.dart';
 import 'package:bafo/core/models/competition_enums.dart';
 import 'package:bafo/features/competitions/domain/award.dart';
@@ -84,6 +85,19 @@ abstract interface class CompetitionsRepository {
     String? note,
   });
 
+  /// `POST /competitions/{id}/extend` (FEEDBACK_R1.md §8.2): scheduled or
+  /// live. Errors: 422 `extend_invalid` (`details.min_new_close_at`), 409
+  /// `invalid_state_transition`, 422 `validation_failed` (reason 5–1000).
+  Future<Competition> extend(
+    String id, {
+    required DateTime newCloseAt,
+    required String reason,
+  });
+
+  /// `GET /competitions/{id}/report/data` (issuer, after the first close;
+  /// 409 `report_not_available` before).
+  Future<ReportData> reportData(String id);
+
   /// `GET /competitions/{id}/suggestions`.
   Future<List<Suggestion>> suggestions(String id, {String? query, int limit = 20});
 
@@ -162,6 +176,23 @@ final class ApiCompetitionsRepository implements CompetitionsRepository {
       'competitions/$id/cancel',
       body: {'close_reason_id': closeReasonId, 'note': note},
     )).dataMap,
+  );
+
+  @override
+  Future<Competition> extend(
+    String id, {
+    required DateTime newCloseAt,
+    required String reason,
+  }) async => Competition.fromJson(
+    (await _api.post(
+      'competitions/$id/extend',
+      body: {'new_close_at': toApiTime(newCloseAt), 'reason': reason},
+    )).dataMap,
+  );
+
+  @override
+  Future<ReportData> reportData(String id) async => ReportData.fromJson(
+    (await _api.get('competitions/$id/report/data')).dataMap,
   );
 
   @override

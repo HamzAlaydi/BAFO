@@ -7,11 +7,13 @@ import 'package:bafo/core/realtime/competition_channel_hub.dart';
 import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/competitions/domain/award.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
+import 'package:bafo/features/competitions/domain/issuer_models.dart';
 import 'package:bafo/features/issuer/data/issuer_report_repository.dart';
 import 'package:bafo/features/issuer/domain/issuer_checks.dart';
 import 'package:bafo/features/live/data/live_repository.dart';
 import 'package:bafo/features/live/domain/live_models.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 // ── Award (M48, read-only) ──────────────────────────────────────────────
@@ -340,5 +342,60 @@ class ResultReportCubit extends Cubit<ResultReportState> {
   Future<void> close() {
     _request++;
     return super.close();
+  }
+}
+
+// ── Report views (M48, FEEDBACK_R1.md §15.3) ────────────────────────────
+
+sealed class ReportDataState extends Equatable {
+  const ReportDataState();
+
+  @override
+  List<Object?> get props => [];
+}
+
+final class ReportDataLoading extends ReportDataState {
+  const ReportDataLoading();
+}
+
+final class ReportDataLoaded extends ReportDataState {
+  const ReportDataLoaded(this.data);
+
+  final ReportData data;
+
+  @override
+  List<Object?> get props => [data];
+}
+
+/// Before the first close (409 `report_not_available`), or the read
+/// failed: the section is not shown (the PDF and the standings remain).
+final class ReportDataUnavailable extends ReportDataState {
+  const ReportDataUnavailable([this.error]);
+
+  final ApiException? error;
+
+  @override
+  List<Object?> get props => [error];
+}
+
+/// `GET …/report/data` for the summary list and the bar chart of M48.
+/// Best effort: the rest of M48 does not depend on it.
+class ReportDataCubit extends Cubit<ReportDataState> {
+  ReportDataCubit({required this._competitions, required this.competitionId})
+    : super(const ReportDataLoading());
+
+  final CompetitionsRepository _competitions;
+  final String competitionId;
+
+  Future<void> load() async {
+    try {
+      final data = await _competitions.reportData(competitionId);
+      if (!isClosed) emit(ReportDataLoaded(data));
+    } on ApiException catch (error) {
+      if (!isClosed) emit(ReportDataUnavailable(error));
+    } on Object catch (error) {
+      debugPrint('Report data unavailable: $error');
+      if (!isClosed) emit(const ReportDataUnavailable());
+    }
   }
 }

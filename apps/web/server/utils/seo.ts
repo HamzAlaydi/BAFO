@@ -61,6 +61,17 @@ export function rootSitemapEntries(): SitemapEntry[] {
   return SITE_LOCALES.map(locale => ({ path: paths[locale], alternates }))
 }
 
+/** Public marketing pages listed in both locales (FEEDBACK_R1 §11.2: W44 `/enterprise`). */
+export const PUBLIC_PAGES = ['enterprise'] as const
+
+export function publicPageSitemapEntries(): SitemapEntry[] {
+  return PUBLIC_PAGES.flatMap((page) => {
+    const paths = Object.fromEntries(SITE_LOCALES.map(locale => [locale, `/${locale}/${page}`])) as Record<SiteLocale, string>
+    const alternates = alternatesFor(paths)
+    return SITE_LOCALES.map(locale => ({ path: paths[locale], alternates }))
+  })
+}
+
 /**
  * One entry per published legal page and locale; a document missing in every locale is skipped.
  * `lastmod` is that locale's `published_at`.

@@ -4,6 +4,7 @@ import type {
   Award,
   IssueAwardRequest,
   IssuerCompetition,
+  IssuerView,
   LiveSnapshot,
   MyOffer,
   OfferLogEntry,
@@ -11,6 +12,7 @@ import type {
   ParticipantAwardView,
   ParticipantStandingRow,
   Report,
+  ReportData,
   StartBafoRoundRequest,
   SubmitOfferRequest,
   SubmitOfferResponse,
@@ -49,9 +51,19 @@ export function fetchMyOffers(id: string): Promise<MyOffer[]> {
   return getData<MyOffer[]>(`${base(id)}/my-offers`)
 }
 
-/** Issuer standings, ordered by rank; participants without offers last. */
+/** Issuer standings, ordered by rank; participants without offers last. Empty while the issuer is blind. */
 export function fetchStandings(id: string): Promise<ParticipantStandingRow[]> {
   return getData<ParticipantStandingRow[]>(`${base(id)}/offers`)
+}
+
+/** The standings with `meta.issuer_view` (FEEDBACK_R1 §5.2): `blind_until_close` → `rows` is empty. */
+export async function fetchStandingsWithView(id: string): Promise<{ rows: ParticipantStandingRow[], issuerView: IssuerView }> {
+  const response: ApiResponse<ParticipantStandingRow[]> = await getEnvelope<ParticipantStandingRow[]>(`${base(id)}/offers`)
+  const view = response.meta?.issuer_view
+  return {
+    rows: response.data ?? [],
+    issuerView: view === 'blind_until_close' || view === 'sealed_until_close' ? view : 'full',
+  }
 }
 
 /** Issuer offer log, ascending `seq`. Page with `after_seq` while `has_more`. */
@@ -82,4 +94,10 @@ export function revokeAward(id: string, reason: string): Promise<Award> {
 /** 200 `ready` or 202 `pending` (poll every 3 s); 409 `report_not_available` before the first close. */
 export function fetchReport(id: string, locale?: AppLocale): Promise<Report> {
   return getData<Report>(`${base(id)}/report`, { locale })
+}
+
+/** Chart data of the result report (FEEDBACK_R1 §15.1); 409 `report_not_available` before the first close. */
+export async function fetchReportData(id: string): Promise<ReportData> {
+  const response: ApiResponse<ReportData> = await getEnvelope<ReportData>(`${base(id)}/report/data`)
+  return { ...response.data, truncated: response.meta?.truncated === true }
 }

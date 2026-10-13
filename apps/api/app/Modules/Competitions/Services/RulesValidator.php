@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The competition rules of ARCHITECTURE §7.2 (R1–R19). "Save" checks run on create and update;
+ * The competition rules of ARCHITECTURE §7.2 (R1–R19) and FEEDBACK_R1 §5.1 (R22). "Save" checks run on create and update;
  * "publish" checks run all together at publish. Field problems are 422 `validation_failed` with
  * messages `competitions.validation.<rule>` keyed by the API path (`rules.must_beat`,
  * `scheduled_close_at`, …). R14's organization flag is 403 `auction_not_enabled`, R17 is
@@ -33,7 +33,7 @@ final readonly class RulesValidator
     public function __construct(private CompetitionSettings $settings) {}
 
     /**
-     * Save checks: R1–R4, R6–R14, R16 (order only).
+     * Save checks: R1–R4, R6–R14, R16 (order only), R22.
      *
      * @throws ApiException auction_not_enabled (403)
      * @throws ValidationException
@@ -265,8 +265,14 @@ final readonly class RulesValidator
             $this->range($errors, $competition->bafo_duration_minutes, 'bafo_duration_minutes', $bounds['min'], $bounds['max']);
         }
 
-        // R13: min participants 1–50.
-        $this->range($errors, $competition->min_participants, 'min_participants', 1, 50);
+        // R13 (FEEDBACK_R1 §13.5): min participants 2–50.
+        $this->range($errors, $competition->min_participants, 'min_participants', 2, 50);
+
+        // R22 (FEEDBACK_R1 §5.3, D-R1-04): prices need the rank or the leading status, or a
+        // participant could infer whether it leads by comparing the leading price with its own.
+        if ($competition->show_prices && $competition->rank_visibility === RankVisibility::None && ! $sealed) {
+            $this->add($errors, 'show_prices', 'prices_need_rank');
+        }
 
         // R14: the category must allow auctions.
         if ($competition->direction === Direction::Auction && $competition->category?->auction_allowed === false) {

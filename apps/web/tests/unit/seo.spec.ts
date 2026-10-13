@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { buildLandingJsonLd, landingOgImageUrl, landingPageUrl, LANDING_OG_IMAGE } from '~/utils/landing-seo'
-import { buildRobotsTxt, buildSitemapXml, legalSitemapEntries, rootSitemapEntries } from '../../server/utils/seo'
+import { buildRobotsTxt, buildSitemapXml, legalSitemapEntries, publicPageSitemapEntries, rootSitemapEntries } from '../../server/utils/seo'
 
 /** PNG header: 8-byte signature, then the IHDR chunk with width and height as big-endian uint32. */
 function pngSize(path: string): { width: number, height: number } {
@@ -82,5 +82,12 @@ describe('robots.txt builder', () => {
       expect(text).toContain(`Disallow: /en/${area}`)
     }
     expect(text.trimEnd().endsWith('Sitemap: https://bafo.example/sitemap.xml')).toBe(true)
+  })
+
+  it('lists the enterprise page in both locales with alternates (FEEDBACK_R1 §11.2)', () => {
+    const xml = buildSitemapXml('https://bafo.example', publicPageSitemapEntries())
+    expect(xml).toContain('<loc>https://bafo.example/ar/enterprise</loc>')
+    expect(xml).toContain('<loc>https://bafo.example/en/enterprise</loc>')
+    expect(xml).toContain('hreflang="x-default" href="https://bafo.example/ar/enterprise"')
   })
 })

@@ -6,7 +6,6 @@ namespace App\Modules\Bidding\Http\Controllers\AppV1;
 
 use App\Modules\Bidding\Actions\SubmitOffer;
 use App\Modules\Bidding\Data\LastChange;
-use App\Modules\Bidding\Enums\LiveChangeKind;
 use App\Modules\Bidding\Http\Controllers\BiddingController;
 use App\Modules\Bidding\Http\Requests\OfferLogRequest;
 use App\Modules\Bidding\Http\Requests\SubmitOfferRequest;
@@ -61,7 +60,8 @@ final class OfferController extends BiddingController
 
         // Built after commit: the snapshot may already include later offers; its `v` says so.
         $fresh = Competition::query()->findOrFail($model->id);
-        $change = $result->replayed ? LastChange::snapshot() : LastChange::of(LiveChangeKind::Offer);
+        // FEEDBACK_R1 §6.1: the caller's own offer with its bidder signal; a replay is a snapshot.
+        $change = $result->replayed ? LastChange::snapshot() : LastChange::offer($result->context, $result->offer->stage);
         $data = [
             'offer' => [
                 ...$projector->offerSummary($result->offer),
@@ -79,7 +79,8 @@ final class OfferController extends BiddingController
     {
         $this->issuerViewer($competition);
 
-        return $this->ok($projector->standingRows($competition));
+        // FEEDBACK_R1 §5.2: an empty list while blind; `meta.issuer_view` says why.
+        return $this->ok($projector->standingRows($competition), ['issuer_view' => $projector->issuerView($competition)->value]);
     }
 
     public function log(OfferLogRequest $request, Competition $competition, VisibilityProjector $projector): JsonResponse
@@ -103,7 +104,7 @@ final class OfferController extends BiddingController
 
         return $this->ok(
             $page->map(static fn (Offer $offer): array => $projector->offerLogEntry($offer, $competition))->all(),
-            ['last_seq' => $page->last()->seq ?? $afterSeq, 'has_more' => $hasMore],
+            ['last_seq' => $page->last()->seq ?? $afterSeq, 'has_more' => $hasMore, 'issuer_view' => $projector->issuerView($competition)->value],
         );
     }
 

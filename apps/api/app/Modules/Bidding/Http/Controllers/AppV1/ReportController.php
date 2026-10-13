@@ -9,7 +9,9 @@ use App\Modules\Bidding\Http\Controllers\BiddingController;
 use App\Modules\Bidding\Http\Requests\ShowReportRequest;
 use App\Modules\Bidding\Http\Resources\ReportResource;
 use App\Modules\Bidding\Services\LiveStateManager;
+use App\Modules\Bidding\Services\ReportData;
 use App\Modules\Competitions\Models\Competition;
+use App\Support\Exceptions\ApiException;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -19,6 +21,24 @@ use Illuminate\Http\JsonResponse;
  */
 final class ReportController extends BiddingController
 {
+    /**
+     * `GET …/report/data` (FEEDBACK_R1 §15.1): the chart data of the result report, issuer only,
+     * after the first close (409 `report_not_available` before). `meta.truncated` when the
+     * offers exceed 10 000 points.
+     */
+    public function data(Competition $competition, ReportData $data): JsonResponse
+    {
+        $this->issuerViewer($competition);
+
+        if ($competition->closed_at === null) {
+            throw new ApiException('report_not_available', 'bidding.errors.report_not_available', 409);
+        }
+
+        $result = $data->build($competition);
+
+        return $this->ok($result['data'], ['truncated' => $result['truncated']]);
+    }
+
     public function show(ShowReportRequest $request, Competition $competition, RequestCompetitionReport $reports, LiveStateManager $liveStates): JsonResponse
     {
         $this->issuerViewer($competition);

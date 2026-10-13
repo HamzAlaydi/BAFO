@@ -1,7 +1,7 @@
 /**
  * Integrations fixtures shaped exactly like API.md §2.12 (for mocked services in tests).
  */
-import type { ApiClient, ApiKey, ExportJob, ImportJob, Vendor, WebhookDelivery, WebhookEndpoint } from '../../app/types/api/integrations'
+import type { ApiClient, ApiKey, ExportJob, ImportJob, Vendor, VendorTag, WebhookDelivery, WebhookEndpoint } from '../../app/types/api/integrations'
 
 export function makeApiKey(overrides: Partial<ApiKey> = {}): ApiKey {
   return {
@@ -116,6 +116,7 @@ export function makeVendor(overrides: Partial<Vendor> = {}): Vendor {
     region: { id: '01j9reg0000000000000000000', code: 'RIY', name: 'الرياض' },
     city: 'الرياض',
     categories: [],
+    tags: [],
     status: 'active',
     linked_organization: null,
     source: 'web',
@@ -123,6 +124,17 @@ export function makeVendor(overrides: Partial<Vendor> = {}): Vendor {
     external_refs: [{ system: 'sap_s4', type: 'supplier', id: '100045', number: null, url: null }],
     created_at: '2026-10-01T09:00:00.000Z',
     updated_at: '2026-10-01T09:00:00.000Z',
+    ...overrides,
+  }
+}
+
+/** FEEDBACK_R1 §10.2 `VendorTag`. */
+export function makeVendorTag(overrides: Partial<VendorTag> = {}): VendorTag {
+  return {
+    id: '01j9tag0000000000000000001',
+    name: 'كهرباء',
+    vendors_count: 3,
+    created_at: '2026-10-01T09:00:00.000Z',
     ...overrides,
   }
 }

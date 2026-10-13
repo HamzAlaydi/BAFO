@@ -2,8 +2,8 @@
 import { LogOut } from '@lucide/vue'
 
 /**
- * W28 Account · `/dashboard/account` (SCREENS §2.4): profile and avatar, password, account deletion
- * and sign out.
+ * W28 Account · `/dashboard/account` (SCREENS §2.4): profile and avatar, password, appearance (light /
+ * dark / system, FEEDBACK_R1 §13.4), account deletion and sign out.
  */
 definePageMeta({ layout: 'dashboard', middleware: 'auth' })
 
@@ -49,6 +49,7 @@ async function signOut(): Promise<void> {
       <ProfileForm />
       <ProfilePasswordForm />
     </div>
+    <ProfileAppearance />
     <ProfileAccountDeletion />
   </div>
 </template>

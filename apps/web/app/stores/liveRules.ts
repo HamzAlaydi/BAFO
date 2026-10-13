@@ -293,3 +293,16 @@ export function participatingCountdownOf(item: Pick<ParticipantCompetitionListIt
   if (item.status === 'scheduled' && item.schedule.bidding_opens_at) return { kind: 'opens', target: item.schedule.bidding_opens_at }
   return null
 }
+
+/**
+ * The join deadline is the competition's close (FEEDBACK_R1 §7.2, D-R1-05: the cutoff equals the
+ * effective close and follows every extension): the label then reads «يمكنك الانضمام حتى إغلاق
+ * المنافسة» instead of a separate deadline. Instants are compared to the second.
+ */
+export function joinsUntilClose(joinDeadline: string | null | undefined, closeAt: string | null | undefined): boolean {
+  if (!joinDeadline || !closeAt) return false
+  const deadline = Date.parse(joinDeadline)
+  const close = Date.parse(closeAt)
+  if (Number.isNaN(deadline) || Number.isNaN(close)) return false
+  return Math.abs(deadline - close) < 1000
+}

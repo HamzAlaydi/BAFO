@@ -25,12 +25,14 @@ use App\Modules\Integrations\Models\ApiClient;
 use App\Modules\Integrations\Models\ExportJob;
 use App\Modules\Integrations\Models\ImportJob;
 use App\Modules\Integrations\Models\Vendor;
+use App\Modules\Integrations\Models\VendorTag;
 use App\Modules\Integrations\Models\WebhookDelivery;
 use App\Modules\Integrations\Models\WebhookEndpoint;
 use App\Modules\Integrations\Policies\ApiClientPolicy;
 use App\Modules\Integrations\Policies\ExportJobPolicy;
 use App\Modules\Integrations\Policies\ImportJobPolicy;
 use App\Modules\Integrations\Policies\VendorPolicy;
+use App\Modules\Integrations\Policies\VendorTagPolicy;
 use App\Modules\Integrations\Policies\WebhookDeliveryPolicy;
 use App\Modules\Integrations\Policies\WebhookEndpointPolicy;
 use App\Modules\Integrations\Services\Webhooks\HostResolver;
@@ -112,6 +114,7 @@ final class IntegrationsServiceProvider extends ModuleServiceProvider
      */
     protected array $policies = [
         Vendor::class => VendorPolicy::class,
+        VendorTag::class => VendorTagPolicy::class,
         ApiClient::class => ApiClientPolicy::class,
         WebhookEndpoint::class => WebhookEndpointPolicy::class,
         WebhookDelivery::class => WebhookDeliveryPolicy::class,
@@ -130,6 +133,7 @@ final class IntegrationsServiceProvider extends ModuleServiceProvider
 
         Relation::morphMap([
             'vendor' => Vendor::class,
+            'vendor_tag' => VendorTag::class,
             'api_client' => ApiClient::class,
             'webhook_endpoint' => WebhookEndpoint::class,
         ]);

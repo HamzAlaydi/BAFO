@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BadgeCheck, ChevronRight, CreditCard, LogIn, XCircle } from '@lucide/vue'
+import { BadgeCheck, ChevronRight, LogIn, XCircle } from '@lucide/vue'
 import type { ParticipantCompetitionListItem } from '~/types/api/competitions'
 
 /**
@@ -7,25 +7,27 @@ import type { ParticipantCompetitionListItem } from '~/types/api/competitions'
  * status chip (+ overlay pills), access chip, fees covered (sponsored invitations only), my offer,
  * a standing chip when the server projected `is_leading`, a server-time countdown (the join
  * deadline while the invitation waits; the close while live) and the result. Cards needing action
- * show Join / Decline (or View plans), the same dialogs as W14.
+ * show Join / Decline, the same dialogs as W14. Without a plan (FEEDBACK_R1 §7.1) the invitation shows
+ * «الانضمام يتطلب اشتراكاً فعّالاً» with the trial or subscribe action inline (`PlanCta`); a deadline
+ * equal to the close reads «يمكنك الانضمام حتى إغلاق المنافسة» (§7.2).
  */
 const props = defineProps<{
   item: ParticipantCompetitionListItem
 }>()
 
-const emit = defineEmits<{ join: [], decline: [] }>()
+const emit = defineEmits<{ join: [], decline: [], trialStarted: [] }>()
 const { t } = useI18n()
 
 const detailTo = computed(() => `/dashboard/competitions/${props.item.id}`)
 const actionable = computed(() => needsAction(props.item))
 const countdown = computed(() => participatingCountdownOf(props.item))
 const joined = computed(() => props.item.access.state === 'full' || props.item.access.state === 'read_only')
-const plansTo = computed(() => ({ path: '/dashboard/billing/plans', query: { return: `/dashboard/competitions/${props.item.id}` } }))
+const untilClose = computed(() => countdown.value?.kind === 'join' && joinsUntilClose(countdown.value.target, props.item.schedule.effective_close_at))
 const canDecline = computed(() => actionable.value && (props.item.invitation.status === 'sent' || props.item.invitation.status === 'viewed'))
 
 const countdownLabel = computed(() => {
   switch (countdown.value?.kind) {
-    case 'join': return t('invitations.landing.join_before')
+    case 'join': return untilClose.value ? t('invitations.join_deadline_until_close') : t('invitations.landing.join_before')
     case 'opens': return t('live.countdown.opens')
     default: return t('live.countdown.closes')
   }
@@ -140,6 +142,7 @@ const countdownLabel = computed(() => {
             size="sm"
           />
           <UiDateTime
+            v-if="!untilClose"
             :value="countdown.target"
             format="deadline"
             class="text-xs text-fg-muted"
@@ -159,9 +162,22 @@ const countdownLabel = computed(() => {
       </div>
     </dl>
 
+    <div
+      v-if="item.access.state === 'plan_required'"
+      class="flex flex-col gap-1 rounded-md border border-info/30 bg-info-soft p-3 text-sm"
+      data-testid="card-plan-required"
+    >
+      <p class="font-bold text-info-soft-fg">
+        {{ t('invitations.access_card.plan_required_title') }}
+      </p>
+      <p class="text-fg">
+        {{ t('invitations.access_card.plan_required_invited', { issuer: item.issuer.name }) }}
+      </p>
+    </div>
+
     <footer
       v-if="actionable || detailTo"
-      class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+      class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
     >
       <template v-if="actionable">
         <UiButton
@@ -174,20 +190,13 @@ const countdownLabel = computed(() => {
         >
           {{ t('invitations.join.open') }}
         </UiButton>
-        <UiButton
-          v-else-if="plansTo"
-          size="sm"
-          :to="plansTo"
-          :icon="CreditCard"
-        >
-          {{ t('invitations.access_card.view_plans') }}
-        </UiButton>
-        <p
+        <CompetitionsParticipantPlanCta
           v-else
-          class="text-sm text-fg-muted"
-        >
-          {{ t('invitations.access_card.plan_required') }}
-        </p>
+          :cta="item.access.cta ?? null"
+          :return-to="detailTo"
+          size="sm"
+          @started="emit('trialStarted')"
+        />
         <UiButton
           v-if="canDecline"
           size="sm"

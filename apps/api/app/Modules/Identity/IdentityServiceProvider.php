@@ -8,17 +8,25 @@ use App\Modules\Competitions\Models\Participant;
 use App\Modules\Identity\Console\Commands\ExecuteAccountDeletionsCommand;
 use App\Modules\Identity\Console\Commands\PruneIdentityCommand;
 use App\Modules\Identity\Contracts\OtpCodes;
+use App\Modules\Identity\Enums\DeletionScope;
 use App\Modules\Identity\Enums\MembershipStatus;
+use App\Modules\Identity\Enums\OrgRole;
+use App\Modules\Identity\Enums\OtpPurpose;
 use App\Modules\Identity\Enums\Permission;
 use App\Modules\Identity\Http\Middleware\EnsureAccountActive;
+use App\Modules\Identity\Mail\AccountDeletionScheduledMail;
+use App\Modules\Identity\Mail\OtpCodeMail;
+use App\Modules\Identity\Mail\TeamInvitationMail;
 use App\Modules\Identity\Models\Membership;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Policies\MembershipPolicy;
 use App\Modules\Identity\Services\OtpService;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
 use App\Support\Files\File;
 use App\Support\Files\FileAccessRegistry;
 use App\Support\Files\FilePurpose;
 use App\Support\Modules\ModuleServiceProvider;
+use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -72,6 +80,28 @@ final class IdentityServiceProvider extends ModuleServiceProvider
         // account deletion) are not a password-guessing oracle for a stolen token.
         RateLimiter::for('password-confirm', static fn (Request $request): Limit => Limit::perMinute(5)
             ->by('password-confirm:'.($request->user()?->getAuthIdentifier() ?? 'ip:'.$request->ip())));
+
+        // FEEDBACK_R1 §12.3: the account e-mails of /dev/mail-previews, built in memory.
+        $this->callAfterResolving(MailPreviewRegistry::class, static function (MailPreviewRegistry $registry): void {
+            foreach (OtpPurpose::cases() as $purpose) {
+                $registry->register('otp.'.$purpose->value, 'account', static fn (string $locale): OtpCodeMail => new OtpCodeMail('123456', $purpose, 10));
+            }
+
+            $registry->register('team.invitation', 'account', static fn (string $locale): TeamInvitationMail => new TeamInvitationMail(
+                inviteeName: 'سارة العتيبي',
+                organizationName: 'شركة المثال للتجارة',
+                inviterName: 'أحمد الحربي',
+                role: OrgRole::Member,
+                acceptUrl: rtrim((string) config('bafo.platform.web_url', 'http://localhost:3000'), '/').'/'.$locale.'/team/accept#t=preview-token',
+                expiresAt: CarbonImmutable::now()->addDays(7),
+            ));
+
+            $registry->register('account.deletion_scheduled', 'account', static fn (string $locale): AccountDeletionScheduledMail => new AccountDeletionScheduledMail(
+                'سارة العتيبي',
+                DeletionScope::User,
+                CarbonImmutable::now()->addDays(14),
+            ));
+        });
 
         if ($this->app->runningInConsole()) {
             $this->commands([PruneIdentityCommand::class, ExecuteAccountDeletionsCommand::class]);

@@ -39,7 +39,17 @@ final class SettingsForm
     private const array GROUPS = ['platform', 'app', 'competitions', 'bidding', 'billing', 'sponsorship'];
 
     /** Groups shown in release scope `core`; the rest are OpsSurface::AdvancedSettings. */
-    public const array CORE_GROUPS = ['platform', 'app'];
+    public const array CORE_GROUPS = ['platform', 'app', 'sponsorship'];
+
+    /**
+     * Keys shown in another group than their prefix (FEEDBACK_R1 §16: the sales inbox sits in
+     * «التطبيق»).
+     *
+     * @var array<string, string>
+     */
+    private const array GROUP_OF = [
+        'sales.leads_notify_email' => 'app',
+    ];
 
     /**
      * Settings stored as the value of a backed enum (their default is the plain string value).
@@ -147,10 +157,10 @@ final class SettingsForm
         return in_array(self::group($key), self::CORE_GROUPS, true) || AdminScope::visible(OpsSurface::AdvancedSettings);
     }
 
-    /** The section of a key: its first segment (`app.support` → `app`). */
+    /** The section of a key: its first segment (`app.support` → `app`), or its GROUP_OF entry. */
     public static function group(string $key): string
     {
-        return strstr($key, '.', true) ?: $key;
+        return self::GROUP_OF[$key] ?? (strstr($key, '.', true) ?: $key);
     }
 
     public static function field(string $key): string

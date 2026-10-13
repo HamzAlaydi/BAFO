@@ -1,5 +1,6 @@
 /**
- * `/sitemap.xml` (RELEASE_SCOPE §6.3): the two locale roots plus every legal page that
+ * `/sitemap.xml` (RELEASE_SCOPE §6.3): the two locale roots, the enterprise page (FEEDBACK_R1 §11.2)
+ * plus every legal page that
  * `GET /legal/{code}` answers 200 for, per locale (`Accept-Language`), with `lastmod` from
  * `published_at` and `xhtml:link` alternates. The API is asked at most once an hour; when it fails
  * the locale roots alone are listed.
@@ -30,5 +31,5 @@ export default defineCachedEventHandler(async (event) => {
   })))
 
   setHeader(event, 'Content-Type', 'application/xml; charset=utf-8')
-  return buildSitemapXml(siteUrl, [...rootSitemapEntries(), ...legalSitemapEntries(publications)])
+  return buildSitemapXml(siteUrl, [...rootSitemapEntries(), ...publicPageSitemapEntries(), ...legalSitemapEntries(publications)])
 }, { name: 'sitemap', maxAge: 60 * 60, swr: true, getKey: () => 'sitemap' })

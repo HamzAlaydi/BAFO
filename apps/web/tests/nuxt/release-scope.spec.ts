@@ -78,7 +78,8 @@ describe('app config flags (RELEASE_SCOPE §1.4)', () => {
     expect(store.flags.team_management).toBe(false)
     expect(store.flags.qa_comments).toBe(true)
     expect(store.releaseScope).toBe('core')
-    expect(store.sponsorshipEnabled).toBe(false)
+    // FEEDBACK_R1 §3: covered fees are core (the `sponsorship.enabled` setting defaults to true).
+    expect(store.sponsorshipEnabled).toBe(true)
 
     setScope('full')
     expect(store.flags.team_management).toBe(true)
@@ -93,7 +94,8 @@ describe('app config flags (RELEASE_SCOPE §1.4)', () => {
   it('exposes one lookup path through useFeatures()', () => {
     const features = useFeatures()
     expect(features.ready.value).toBe(false)
-    expect(features.enabled('vendor_directory')).toBe(false)
+    expect(features.enabled('vendor_directory')).toBe(true)
+    expect(features.enabled('team_management')).toBe(false)
     expect(features.anyEnabled(['integrations_api', 'csv_import_export'])).toBe(false)
     setScope('full')
     expect(features.ready.value).toBe(true)
@@ -104,13 +106,13 @@ describe('app config flags (RELEASE_SCOPE §1.4)', () => {
 })
 
 describe('navigation and theme gating (RELEASE_SCOPE §5)', () => {
-  it('hides Vendors, Team and Integrations in core and shows them in full', async () => {
+  it('shows the supplier book in core (FEEDBACK_R1 §10), hides Team and Integrations, and shows them in full', async () => {
     setScope('core')
     const core = await mountSuspended(AppSidebarNav, { route: '/ar/dashboard' })
     const coreText = core.text()
     expect(coreText).toContain(t('nav.my_competitions'))
     expect(coreText).toContain(t('nav.billing'))
-    expect(coreText).not.toContain(t('nav.vendors'))
+    expect(coreText).toContain(t('nav.vendors'))
     expect(coreText).not.toContain(t('nav.team'))
     expect(coreText).not.toContain(t('nav.integrations'))
 
@@ -123,13 +125,24 @@ describe('navigation and theme gating (RELEASE_SCOPE §5)', () => {
   })
 
   it('forces the light theme while dark_mode is off and keeps the preference for later', () => {
-    setScope('core')
+    useAppConfigStore().config = makeAppConfig({ features: { release_scope: 'core', sponsorship: true, flags: makeFlags('core', { dark_mode: false }) } }, 'core')
     const theme = useTheme()
     theme.setPreference('dark')
     expect(theme.dataTheme.value).toBe('light')
     expect(theme.preference.value).toBe('dark')
     setScope('full')
     expect(theme.dataTheme.value).toBe('dark')
+    theme.setPreference('system')
+    expect(theme.dataTheme.value).toBeUndefined()
+  })
+
+  it('follows light / dark / system in core (FEEDBACK_R1 §13.4, dark_mode is core)', () => {
+    setScope('core')
+    const theme = useTheme()
+    theme.setPreference('dark')
+    expect(theme.dataTheme.value).toBe('dark')
+    theme.setPreference('light')
+    expect(theme.dataTheme.value).toBe('light')
     theme.setPreference('system')
     expect(theme.dataTheme.value).toBeUndefined()
   })
@@ -266,8 +279,10 @@ describe('schedule step (RELEASE_SCOPE §2.3)', () => {
     await flush()
     const text = wrapper.text()
     for (const pick of ['hour', 'hours_3', 'day', 'days_3', 'week', 'custom']) expect(text).toContain(t(`competitions.setup.schedule.quick.${pick}`))
-    expect(text).toContain(t('competitions.setup.schedule.join_deadline_title'))
-    expect(text).toContain(t('competitions.setup.schedule.timeline.invitation_cutoff_note'))
+    // FEEDBACK_R1 §7.2: invitees can join until the close, so there is no separate cutoff milestone.
+    expect(text).toContain(t('competitions.setup.schedule.join_anytime_title'))
+    expect(text).toContain(t('competitions.setup.schedule.timeline.join_until_close_note'))
+    expect(text).not.toContain(t('competitions.setup.schedule.timeline.invitation_cutoff_note'))
 
     // A quick pick sets the close from "now" rounded up to 5 minutes (opens at publish).
     const dayChip = wrapper.findAll('input[type="radio"]').find(input => (input.element as HTMLInputElement).value === 'day')!
@@ -416,5 +431,66 @@ describe('W15 step page (RELEASE_SCOPE §2.1)', () => {
     expect(editor.blockingIssues('rules', Date.now()).map(issue => issue.field)).toContain('rules.start_price_minor')
     wrapper.unmount()
     expect(editor.unreadable).toEqual([])
+  })
+})
+
+describe('«ما يراه المتنافسون» card (FEEDBACK_R1 §5.3, items 11 and Q0)', () => {
+  async function mountRules(scope: 'core' | 'full', rules: Partial<IssuerCompetition['rules']> = {}) {
+    setScope(scope)
+    await useLookupsStore().load()
+    const editor = useCompetitionEditorStore()
+    const competition = makeIssuerCompetition()
+    editor.load({ ...competition, preset_code: 'tender_live_standard', rules: { ...competition.rules, reserve_price_minor: null, final_window_minutes: null, ...rules } })
+    const wrapper = await mountSuspended(StepRules)
+    await flush()
+    return { wrapper, editor }
+  }
+
+  it('is always visible with the three choices, the prices switch and the issuer-blind row in core', async () => {
+    const { wrapper } = await mountRules('core')
+    const card = wrapper.get('[data-testid="participants-see-card"]')
+    for (const value of ['full', 'leading_flag', 'none']) expect(card.text()).toContain(t(`rules.participants_see.options.${value}.title`))
+    expect(card.text()).toContain(t('rules.participants_see.prices_label'))
+    expect(card.get('[data-testid="issuer-sees-row"]').text()).toBe(t('rules.participants_see.issuer_blind'))
+    expect(card.find('select').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('disables the prices switch with «لا شيء» and gives the reason (R22)', async () => {
+    const { wrapper, editor } = await mountRules('core', { rank_visibility: 'full', show_prices: true })
+    const card = wrapper.get('[data-testid="participants-see-card"]')
+    await card.findAll('input[type="radio"]').find(input => input.attributes('value') === 'none')!.setValue(true)
+    await flush()
+    expect(editor.form.rules.rank_visibility).toBe('none')
+    expect(editor.form.rules.show_prices).toBe(false)
+    expect(card.get('button[role="switch"]').attributes('disabled')).toBeDefined()
+    expect(card.text()).toContain(t('rules.participants_see.prices_need_rank'))
+    wrapper.unmount()
+  })
+
+  it('switches «تحسين أفضل عرض» to «تحسين العرض الذاتي» when prices go off, with the inline note (R3)', async () => {
+    const { wrapper, editor } = await mountRules('core', { rank_visibility: 'leading_flag', must_beat: 'best', show_prices: true })
+    const card = wrapper.get('[data-testid="participants-see-card"]')
+    await card.get('button[role="switch"]').trigger('click')
+    await flush()
+    expect(editor.form.rules).toMatchObject({ show_prices: false, must_beat: 'own' })
+    expect(card.get('[data-testid="must-beat-note"]').text()).toContain(t('rules.participants_see.must_beat_changed'))
+    // A choice that differs from the tier («قياسية» shows whether they lead) marks the card «مخصّص».
+    await card.findAll('input[type="radio"]').find(input => input.attributes('value') === 'full')!.setValue(true)
+    await flush()
+    expect(card.text()).toContain(t('competitions.setup.type.presets.customised'))
+    wrapper.unmount()
+  })
+
+  it('offers the live issuer view only with advanced_rules', async () => {
+    const { wrapper, editor } = await mountRules('full')
+    const card = wrapper.get('[data-testid="participants-see-card"]')
+    const select = card.get('select')
+    // UiSelect options are indexed: 0 blind until close, 1 live.
+    await select.setValue('1')
+    await flush()
+    expect(editor.form.rules.issuer_live_visibility).toBe('live')
+    expect(card.text()).toContain(t('rules.participants_see.issuer_live_hint'))
+    wrapper.unmount()
   })
 })

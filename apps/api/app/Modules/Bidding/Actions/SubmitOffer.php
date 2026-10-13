@@ -178,8 +178,13 @@ final readonly class SubmitOffer
             throw $exception;
         }
 
-        // 16. The ledger row.
+        // 16. The ledger row. `improved_best` (FEEDBACK_R1 §4, §5.2) is decided before the insert
+        // (the ledger is append-only): in stages live and initial, an offer strictly better than
+        // the leading amount (or the first offer) moves it; sealed and BAFO offers are not
+        // comparable and never count.
         $isFirst = ! Offer::query()->where('participant_id', $participant->id)->exists();
+        $improvedBest = in_array($stage, [OfferStage::Live, OfferStage::Initial], true)
+            && ($state->leader_amount_minor === null || OfferRules::compare($locked, $amount, $state->leader_amount_minor) > 0);
         $seq = $state->last_seq + 1;
         $rankKey = OfferRules::rankKey($locked, $amount);
         $hash = Offer::hashFor($state->ledger_head_hash, $locked->public_id, $seq, $participant->public_id, $amount, $stage, $now);
@@ -199,6 +204,7 @@ final readonly class SubmitOffer
             'ip' => $actor->ip,
             'user_agent' => $actor->userAgent,
             'outlier_confirmed' => $confirmOutlier,
+            'improved_best' => $improvedBest,
             'prev_hash' => $state->ledger_head_hash,
             'hash' => $hash,
             'created_at' => $now,
@@ -238,7 +244,7 @@ final readonly class SubmitOffer
         $state->save();
 
         // 21. The domain event (the sync webhook-outbox listener runs here).
-        event(new OfferAccepted($offer, $locked, new OfferAcceptedContext(
+        $context = new OfferAcceptedContext(
             isFirstOfferOfParticipant: $isFirst,
             leaderChanged: $ranking->leaderChanged,
             previousLeaderParticipantId: $ranking->previousLeaderParticipantId,
@@ -246,9 +252,14 @@ final readonly class SubmitOffer
             extended: $extended,
             version: $state->version,
             leadingAmountChanged: $previousLeaderAmount !== $state->leader_amount_minor,
-        )));
+            bidderParticipantId: $participant->id,
+            leaderParticipantIdAfter: $ranking->leaderParticipantId,
+            leaderParticipantIdBefore: $ranking->leaderChanged ? $ranking->previousLeaderParticipantId : $ranking->leaderParticipantId,
+        );
 
-        return new SubmittedOffer($offer, replayed: false);
+        event(new OfferAccepted($offer, $locked, $context));
+
+        return new SubmittedOffer($offer, replayed: false, context: $context);
     }
 
     /**

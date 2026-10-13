@@ -6,10 +6,19 @@ namespace App\Modules\Integrations\Http\Requests;
 
 use App\Modules\Catalog\Models\Category;
 use App\Modules\Catalog\Models\Region;
+use App\Modules\Integrations\Enums\VendorStatus;
 use App\Modules\Integrations\Models\ExternalRef;
+use App\Modules\Integrations\Models\Vendor;
+use App\Modules\Integrations\Models\VendorTag;
+use App\Modules\Integrations\Services\VendorTags;
+use App\Support\Features\Feature;
+use App\Support\Features\FeatureFlags;
+use App\Support\Features\FeatureRefusals;
+use App\Support\Phone\SaudiPhone;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
  * Vendor input shared by the app (`region_id`, `category_ids[]` as public ids) and the public API
@@ -78,6 +87,27 @@ abstract class VendorRequest extends FormRequest
                 ->all();
         }
 
+        // FEEDBACK_R1 §10.2: the supplier book's tags (app only).
+        if (array_key_exists('tag_ids', $validated)) {
+            /** @var list<string> $tagIds */
+            $tagIds = $validated['tag_ids'] ?? [];
+            $data['tag_ids'] = VendorTag::query()
+                ->where('organization_id', $this->user()?->membership?->organization_id)
+                ->whereIn('public_id', array_map('strtolower', $tagIds))
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+        }
+
+        if (array_key_exists('new_tags', $validated)) {
+            /** @var list<string> $newTags */
+            $newTags = $validated['new_tags'] ?? [];
+            $data['new_tags'] = array_values(array_filter(array_map(
+                static fn (string $name): string => VendorTags::normalize($name),
+                $newTags,
+            ), static fn (string $name): bool => $name !== ''));
+        }
+
         if (array_key_exists('external_refs', $validated) && is_array($validated['external_refs'])) {
             $data['external_refs'] = array_values(array_map(static fn (array $ref): array => [
                 'system' => (string) $ref['system'],
@@ -113,7 +143,7 @@ abstract class VendorRequest extends FormRequest
         $attributes = [];
 
         foreach (['name', 'name_en', 'email', 'contact_name', 'phone', 'cr_number', 'vat_number', 'region_id', 'region_code',
-            'city', 'category_ids', 'category_codes', 'status', 'notes', 'external_refs', 'system', 'external_id'] as $field) {
+            'city', 'category_ids', 'category_codes', 'status', 'notes', 'external_refs', 'system', 'external_id', 'tag_ids', 'new_tags'] as $field) {
             $attributes[$field] = self::trans('integrations.attributes.'.$field);
         }
 
@@ -152,6 +182,14 @@ abstract class VendorRequest extends FormRequest
             $rules['category_ids.*'] = ['string', 'distinct', Rule::exists('categories', 'public_id')->where('is_active', true)];
         }
 
+        if (! $this->isPublicApi()) {
+            $organizationId = $this->user()?->membership?->organization_id;
+            $rules['tag_ids'] = ['sometimes', 'array', 'max:'.VendorTag::MAX_PER_VENDOR];
+            $rules['tag_ids.*'] = ['string', 'distinct', Rule::exists('vendor_tags', 'public_id')->where('organization_id', $organizationId)];
+            $rules['new_tags'] = ['sometimes', 'array', 'max:10'];
+            $rules['new_tags.*'] = ['string', 'min:1', 'max:60'];
+        }
+
         if ($withExternalRefs) {
             $rules['external_refs'] = ['sometimes', 'array', 'max:20'];
             $rules['external_refs.*'] = ['array'];
@@ -170,13 +208,61 @@ abstract class VendorRequest extends FormRequest
         // Input ids are accepted in any case (API.md §0.6).
         $region = $this->input('region_id');
         $categories = $this->input('category_ids');
+        $tags = $this->input('tag_ids');
+        $phone = $this->input('phone');
 
         $this->merge(array_filter([
             'region_id' => is_string($region) && Str::isUlid($region) ? strtolower($region) : null,
             'category_ids' => is_array($categories)
                 ? array_map(static fn (mixed $id): mixed => is_string($id) ? strtolower($id) : $id, $categories)
                 : null,
+            'tag_ids' => is_array($tags)
+                ? array_map(static fn (mixed $id): mixed => is_string($id) ? strtolower($id) : $id, $tags)
+                : null,
+            // FEEDBACK_R1 §10.4: local Saudi forms (05…, 5…, 9665…) become E.164.
+            'phone' => is_string($phone) ? (SaudiPhone::normalize($phone) ?? '') : null,
         ], static fn (mixed $value): bool => $value !== null));
+
+        if (is_string($phone) && trim($phone) === '') {
+            $this->merge(['phone' => null]);
+        }
+    }
+
+    /**
+     * FEEDBACK_R1 §10.1: the simplified supplier book of `core`. Without `integrations_api`, the
+     * English name, the VAT number, blocking and the ERP references are hidden: a value that
+     * changes them is 422 `errors.feature_disabled_field`; a stored value keeps saving.
+     *
+     * @return list<callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if ($this->isPublicApi() || app(FeatureFlags::class)->enabled(Feature::IntegrationsApi)) {
+                    return;
+                }
+
+                $vendor = $this->route('vendor');
+                $current = $vendor instanceof Vendor ? $vendor : null;
+
+                foreach (['name_en', 'vat_number'] as $field) {
+                    $value = $this->input($field);
+
+                    if ($value !== null && $value !== '' && $value !== $current?->getAttribute($field)) {
+                        FeatureRefusals::refuseField($validator, $field);
+                    }
+                }
+
+                if ($this->input('status') === VendorStatus::Blocked->value && $current?->status !== VendorStatus::Blocked) {
+                    FeatureRefusals::refuseField($validator, 'status');
+                }
+
+                if (is_array($this->input('external_refs')) && $this->input('external_refs') !== []) {
+                    FeatureRefusals::refuseField($validator, 'external_refs');
+                }
+            },
+        ];
     }
 
     protected static function trans(string $key): string

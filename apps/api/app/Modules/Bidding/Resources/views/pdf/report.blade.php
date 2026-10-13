@@ -84,7 +84,7 @@
         <tr>
             <td>{{ $row['rank'] ?? '—' }}</td>
             <td>{{ __('bidding.report.participant_alias', ['alias' => $row['alias_no']]) }} · {{ $row['name'] }}</td>
-            <td>{{ $row['amount'] }}</td>
+            <td>@if ($row['chevron'])<img src="{{ $row['chevron'] }}" width="9" height="9" alt="{{ $row['is_best'] ? __('bidding.report.charts.best_price') : __('bidding.report.charts.not_best_price') }}" /> @endif{{ $row['amount'] }}</td>
             <td>{{ $row['reached_at'] }}</td>
             <td>{{ $row['change_ratio'] }}</td>
             <td>{{ $row['bafo'] }}</td>
@@ -93,6 +93,40 @@
         <tr><td colspan="6" class="muted">{{ __('bidding.report.empty') }}</td></tr>
     @endforelse
 </table>
+
+{{-- 5b. Charts (FEEDBACK_R1 §15.3) --}}
+<h2>{{ __('bidding.report.sections.charts') }}</h2>
+@if ($charts['bars'] === [])
+    <p class="muted">{{ __('bidding.report.empty') }}</p>
+@else
+    <p><strong>{{ __('bidding.report.charts.bars') }}</strong></p>
+    <table class="bars">
+        @foreach ($charts['bars'] as $bar)
+            <tr>
+                <td style="width: 32%;">{{ $bar['label'] }}</td>
+                <td style="width: 46%;"><img src="{{ $bar['bar'] }}" width="{{ $bar['width_mm'] }}mm" height="3mm" alt="" /></td>
+                <td style="width: 22%;"><img src="{{ $bar['chevron'] }}" width="9" height="9" alt="{{ $bar['best'] ? __('bidding.report.charts.best_price') : __('bidding.report.charts.not_best_price') }}" /> {{ $bar['amount'] }}</td>
+            </tr>
+        @endforeach
+    </table>
+
+    @if ($charts['timeline']['uri'] !== null)
+        <p><strong>{{ __('bidding.report.charts.timeline') }}</strong></p>
+        <img src="{{ $charts['timeline']['uri'] }}" style="width: 100%;" alt="{{ __('bidding.report.charts.timeline') }}" />
+        <p class="muted">{{ __('bidding.report.charts.axes', ['from' => $charts['timeline']['from'], 'to' => $charts['timeline']['to'], 'min' => $charts['timeline']['min'], 'max' => $charts['timeline']['max']]) }}</p>
+        <table class="meta">
+            @foreach ($charts['timeline']['legend'] as $entry)
+                <tr><td style="width: 6%;"><img src="{{ $entry['swatch'] }}" width="5mm" height="{{ $entry['best'] ? '1.4' : '0.8' }}mm" alt="" /></td><td>{{ $entry['label'] }}@if ($entry['best']) · {{ __('bidding.report.charts.best') }}@endif</td></tr>
+            @endforeach
+        </table>
+        @if ($charts['timeline']['has_start'])
+            <p class="muted">{{ __('bidding.report.charts.start_line') }}</p>
+        @endif
+        @if ($charts['timeline']['has_extensions'])
+            <p class="muted">{{ __('bidding.report.charts.extension_lines') }}</p>
+        @endif
+    @endif
+@endif
 
 {{-- 6. Full offer log --}}
 <h2>{{ __('bidding.report.sections.offer_log') }}</h2>

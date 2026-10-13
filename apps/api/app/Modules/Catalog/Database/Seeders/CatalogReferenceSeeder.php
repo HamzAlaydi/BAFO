@@ -113,7 +113,7 @@ final class CatalogReferenceSeeder extends Seeder
                 'auto_extend' => ['enabled' => false, 'window_seconds' => null, 'by_seconds' => null, 'max_extensions' => null],
                 'final_window_minutes' => null,
                 'bafo_round' => ['enabled' => false, 'duration_minutes' => null],
-                'min_participants' => 1,
+                'min_participants' => 2, // FEEDBACK_R1 §13.5: the minimum is 2 everywhere
                 'result_publication' => 'outcome_only',
             ],
         ],

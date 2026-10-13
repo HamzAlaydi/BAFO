@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { Check, Lock, Minus, Trophy } from '@lucide/vue'
 import type { RankingRow } from '~/types/api/bidding'
+import type { Direction } from '~/types/api/competitions'
 import type { TableColumn } from '~/types/ui'
 
 /**
  * Issuer ranking (SCREENS W19 `RankingTable`) exactly as the `IssuerLiveSnapshot` carries it: rank,
  * alias and organisation, current and first amounts, offers, last offer time and BAFO flags. While a
  * sealed competition is not unlocked the server sends amounts, ranks and the leader as `null`: the
- * table shows «مغلق» and a Submitted / Not yet column instead. Nothing is ranked on the client.
+ * table shows «مغلق» and a Submitted / Not yet column instead. Nothing is ranked on the client. The
+ * logo chevron marks rank 1 (green) and the other prices (red), FEEDBACK_R1 §13.2.
  */
 const props = defineProps<{
   rows: RankingRow[]
+  direction: Direction
   /** Sealed and not yet unlocked: show the submitted column, hide amounts. */
   locked: boolean
   bafo: boolean
@@ -83,10 +86,17 @@ const asRow = (row: unknown) => row as RankingRow
       </UiBadge>
     </template>
     <template #cell-current="{ row }">
-      <UiAmount
+      <span
         v-if="asRow(row).current_amount_minor !== null"
-        :minor="asRow(row).current_amount_minor"
-      />
+        class="inline-flex items-center gap-1.5"
+      >
+        <CompetitionsPriceChevron
+          :direction="direction"
+          :is-best="rankedRowIsBest(asRow(row).rank, asRow(row).current_amount_minor)"
+          size="sm"
+        />
+        <UiAmount :minor="asRow(row).current_amount_minor" />
+      </span>
       <span
         v-else-if="locked"
         class="inline-flex items-center gap-1 text-fg-muted"

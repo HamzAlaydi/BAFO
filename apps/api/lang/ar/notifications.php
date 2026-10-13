@@ -19,11 +19,17 @@ return [
         'title' => 'دعوة للمشاركة في :competition_type',
         'body' => 'تدعوك :issuer_name للمشاركة في «:competition_title».',
         'body_sponsored_suffix' => ' رسوم المشاركة مغطّاة.',
+        // FEEDBACK_R1 §7.1.
+        'body_plan_suffix' => ' يتطلب الانضمام اشتراكاً فعّالاً.',
     ],
 
     'competition_updated' => [
         'title' => 'تحديث على المنافسة',
         'body' => 'حدّث طارح المنافسة تفاصيل «:competition_title».',
+        // FEEDBACK_R1 §8.1: e-mailed for a schedule change while scheduled.
+        'mail_subject' => 'تحديث على موعد المنافسة: :competition_title',
+        'mail_intro' => 'حدّث طارح المنافسة تفاصيل «:competition_title»، ومنها موعدها. راجع التفاصيل المحدّثة على بافو. قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.',
+        'mail_action' => 'عرض المنافسة',
     ],
 
     'competition_opened' => [
@@ -44,6 +50,10 @@ return [
     'competition_extended' => [
         'title' => 'مُدّد وقت الإغلاق',
         'body' => 'مُدّد وقت إغلاق «:competition_title» إلى :close_time.',
+        // FEEDBACK_R1 §8.1: e-mailed for manual and admin extensions.
+        'mail_subject' => 'مُدّد وقت إغلاق المنافسة: :competition_title',
+        'mail_intro' => 'مُدّد وقت إغلاق «:competition_title» إلى :close_time. قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.',
+        'mail_action' => 'عرض المنافسة',
     ],
 
     'competition_closed' => [
@@ -129,6 +139,11 @@ return [
     'comment_created' => [
         'title' => 'رسالة جديدة في الاستفسارات',
         'body' => 'توجد رسالة جديدة في استفسارات «:competition_title».',
+        // FEEDBACK_R1 §9.2: by params.kind.
+        'body_question' => 'وصل سؤال جديد في «:competition_title».',
+        'body_answer_public' => 'نُشرت إجابة جديدة في أسئلة «:competition_title».',
+        'body_answer_private' => 'أجاب طارح المنافسة عن سؤالك في «:competition_title».',
+        'body_announcement' => 'إعلان جديد من طارح المنافسة في «:competition_title».',
     ],
 
     'invitation_joined' => [
@@ -232,10 +247,14 @@ return [
 
     'mail' => [
         'brand' => 'بافو',
+        'tagline' => 'أفضل عرض نهائي',
         'greeting' => 'مرحباً :name،',
         'salutation' => 'مع التحية،',
         'signature' => 'فريق بافو',
         'footer_reason' => 'تصلك هذه الرسالة لأن لديك حساباً في منصة بافو.',
+        'footer_reason_invited' => 'تصلك هذه الرسالة لأن هذا البريد الإلكتروني دُعي إلى منصة بافو.',
+        'footer_reason_request' => 'تصلك هذه الرسالة لأنك أرسلت طلب عرض سعر إلى بافو.',
+        'footer_reason_leads' => 'تصلك هذه الرسالة لأن هذا البريد الإلكتروني مضبوط لتلقي طلبات عروض الأسعار في بافو.',
         'rights' => 'جميع الحقوق محفوظة.',
     ],
 
@@ -276,6 +295,24 @@ return [
 
     'preview' => [
         'recipient_name' => 'سارة العتيبي',
+        // FEEDBACK_R1 §12.3: /dev/mail-previews.
+        'title' => 'معاينة رسائل البريد في بافو',
+        'intro' => 'بيئة غير إنتاجية. بيانات تجريبية تُعرض عبر الرسائل والقالب الفعليين، ولا يُرسل شيء ولا يُحفظ.',
+        'groups' => [
+            'invitations' => 'الدعوات',
+            'account' => 'الحساب',
+            'competitions' => 'إشعارات المنافسات',
+            'billing' => 'الفوترة',
+            'integrations' => 'التكامل',
+        ],
+    ],
+
+    // FEEDBACK_R1 §12.1: php artisan mail:test.
+    'mail_test' => [
+        'subject' => 'رسالة اختبار من بافو',
+        'heading' => 'وصلت رسالة الاختبار',
+        'body' => 'إذا كنت تقرأ هذه الرسالة فإن بافو يرسل البريد بنجاح عبر :mailer.',
+        'note' => 'أُرسلت هذه الرسالة بأمر من فريق التشغيل للتحقق من إعدادات البريد.',
     ],
 
     'enums' => [

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Modules\Billing\Http\Controllers\AppV1\CouponController;
+use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseLeadController;
 use App\Modules\Billing\Http\Controllers\AppV1\GatewayWebhookController;
 use App\Modules\Billing\Http\Controllers\AppV1\InvoiceController;
 use App\Modules\Billing\Http\Controllers\AppV1\PaymentController;
@@ -32,6 +33,11 @@ use Illuminate\Support\Facades\Route;
 Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
     Route::get('plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('plans/custom-quote', [PlanController::class, 'customQuote'])->middleware('feature:custom_plan_quote')->name('plans.custom-quote');
+
+    // FEEDBACK_R1 §11.2: the enterprise plan's request-a-quote form.
+    Route::post('enterprise-leads', [EnterpriseLeadController::class, 'store'])
+        ->middleware('throttle:guest-forms')
+        ->name('enterprise-leads.store');
 
     Route::post('billing/gateway-webhooks/{gateway}', GatewayWebhookController::class)
         ->where('gateway', '[a-z0-9_]+')

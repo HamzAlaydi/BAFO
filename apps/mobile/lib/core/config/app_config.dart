@@ -91,7 +91,11 @@ enum Feature implements WireEnum {
   qaComments('qa_comments'),
   attachments('attachments'),
   extendCompetition('extend_competition'),
-  cancelCompetition('cancel_competition');
+  cancelCompetition('cancel_competition'),
+
+  /// The 23rd flag (FEEDBACK_R1.md §3): CSV/XLSX import into the supplier
+  /// book. Web only; the app knows the key so the catalogue stays complete.
+  supplierImport('supplier_import');
 
   const Feature(this.wire);
 

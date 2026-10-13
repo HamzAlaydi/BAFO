@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import {
   CompetitionsDirectionChip,
+  CompetitionsPriceChevron,
   CompetitionsFormatChip,
   CompetitionsStatusChip,
   UiAmount,
@@ -118,16 +119,42 @@ describe('competition chips (SCREENS S2)', () => {
     expect(bafo.find('svg polyline.stroke-green-500').exists()).toBe(true)
   })
 
-  it('shows the direction with its glyph and rule, never coloured by direction', async () => {
+  it('shows the direction with the logo chevron and its rule: green down for a tender, red up for an auction (FEEDBACK_R1 §13.1)', async () => {
     const tender = await mountSuspended(CompetitionsDirectionChip, { props: { direction: 'tender' } })
     const auction = await mountSuspended(CompetitionsDirectionChip, { props: { direction: 'auction' } })
     expect(tender.text()).toContain(t('competitions.direction.tender'))
     expect(tender.text()).toContain(t('competitions.direction.rule.tender'))
     expect(auction.text()).toContain(t('competitions.direction.rule.auction'))
-    expect(tender.get('polyline').attributes('points')).toBe('5,8 12,17 19,8')
-    expect(auction.get('polyline').attributes('points')).toBe('5,16 12,7 19,16')
+    // The logo geometry (icon_master.svg): the heavy down chevron, the light up chevron, each centred.
+    expect(tender.get('polyline').attributes('points')).toBe('45,55 100,145 155,55')
+    expect(tender.get('polyline').attributes('stroke-width')).toBe('32')
+    expect(tender.get('svg').attributes('data-tone')).toBe('green')
+    expect(tender.get('svg').classes()).toContain('stroke-chevron-green')
+    expect(auction.get('polyline').attributes('points')).toBe('55,130 100,70 145,130')
+    expect(auction.get('polyline').attributes('stroke-width')).toBe('22')
+    expect(auction.get('svg').attributes('data-tone')).toBe('red')
+    // The same neutral container for both; the chevron is never mirrored in RTL.
     expect(tender.classes()).toEqual(auction.classes())
     expect(tender.html()).not.toContain('rtl:')
+  })
+
+  it('puts the price chevron the winning way: green for the best price, red for the others (FEEDBACK_R1 §13.2)', async () => {
+    const cases = [
+      { direction: 'tender', isBest: true, shape: 'down', tone: 'green', label: 'offers.price_chevron.best' },
+      { direction: 'tender', isBest: false, shape: 'up', tone: 'red', label: 'offers.price_chevron.other' },
+      { direction: 'auction', isBest: true, shape: 'up', tone: 'green', label: 'offers.price_chevron.best' },
+      { direction: 'auction', isBest: false, shape: 'down', tone: 'red', label: 'offers.price_chevron.other' },
+    ] as const
+    for (const item of cases) {
+      const wrapper = await mountSuspended(CompetitionsPriceChevron, { props: { direction: item.direction, isBest: item.isBest } })
+      const svg = wrapper.get('svg')
+      expect(svg.attributes('data-shape'), `${item.direction} ${item.isBest}`).toBe(item.shape)
+      expect(svg.attributes('data-tone')).toBe(item.tone)
+      expect(svg.attributes('aria-label')).toBe(t(item.label))
+      wrapper.unmount()
+    }
+    const unknown = await mountSuspended(CompetitionsPriceChevron, { props: { direction: 'tender', isBest: null } })
+    expect(unknown.find('svg').exists()).toBe(false)
   })
 
   it('shows the format', async () => {

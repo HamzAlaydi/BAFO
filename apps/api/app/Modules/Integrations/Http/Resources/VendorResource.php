@@ -6,6 +6,7 @@ namespace App\Modules\Integrations\Http\Resources;
 
 use App\Modules\Catalog\Models\Category;
 use App\Modules\Integrations\Models\Vendor;
+use App\Modules\Integrations\Models\VendorTag;
 use App\Modules\Integrations\Services\ExternalRefs;
 use App\Support\Files\File;
 use App\Support\Files\FileStorage;
@@ -25,7 +26,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 final class VendorResource extends JsonResource
 {
-    public const array RELATIONS = ['region', 'categories', 'linkedOrganization.logoFile', 'externalRefs'];
+    public const array RELATIONS = ['region', 'categories', 'linkedOrganization.logoFile', 'externalRefs', 'tags'];
 
     /**
      * @return array<string, mixed>
@@ -59,6 +60,8 @@ final class VendorResource extends JsonResource
                     'is_other' => $category->is_other,
                     'auction_allowed' => $category->auction_allowed,
                 ])->all(),
+            // FEEDBACK_R1 §10.2: the issuer's own tags.
+            'tags' => $this->tags->map(static fn (VendorTag $tag): array => ['id' => $tag->public_id, 'name' => $tag->name])->values()->all(),
             'status' => $this->status->value,
             'linked_organization' => $linked === null ? null : [
                 'id' => $linked->public_id,

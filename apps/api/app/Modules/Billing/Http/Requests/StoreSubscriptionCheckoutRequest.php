@@ -28,9 +28,7 @@ final class StoreSubscriptionCheckoutRequest extends BillingFormRequest
     {
         $features = app(FeatureFlags::class);
 
-        if (! $features->enabled(Feature::Coupons) && self::filledString($this->input('coupon_code'))) {
-            throw FeatureRefusals::disabled(Feature::Coupons);
-        }
+        $this->refuseHiddenCouponCode();
 
         $planId = $this->input('plan_id');
 

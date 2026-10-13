@@ -1,0 +1,78 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "direction": "tender",
+      "currency": "SAR",
+      "start_price_minor": 25000000,
+      "opened_at": "2026-09-29T14:47:12.829Z",
+      "closed_at": "2026-09-29T18:17:12.667Z",
+      "final_ranking": [
+        {
+          "participant_id": "01m3q4e72y98d9dfyrtkgcgs90",
+          "alias_no": 9,
+          "organization": {
+            "id": "01m3q4e5x5xjb27j4p8pyx5pve",
+            "name": "Supplier C"
+          },
+          "rank": 1,
+          "amount_minor": 23800000,
+          "first_amount_minor": 24500000,
+          "change_ratio_bps": 286,
+          "offers_count": 3,
+          "reached_at": "2026-09-29T17:47:12.914Z",
+          "is_best": true,
+          "awarded": false
+        },
+        {
+          "participant_id": "01m3q4e739p2mh8gcn98rkc8w7",
+          "alias_no": 45,
+          "organization": {
+            "id": "01m3q4e62g1ybjnjpk9mp7tmmv",
+            "name": "Buyer D"
+          },
+          "rank": 2,
+          "amount_minor": 23900000,
+          "first_amount_minor": 23900000,
+          "change_ratio_bps": 0,
+          "offers_count": 1,
+          "reached_at": "2026-09-29T17:47:12.929Z",
+          "is_best": false,
+          "awarded": false
+        },
+        {
+          "participant_id": "01m3q4e72j3fwgmbmebj6zkvp2",
+          "alias_no": 63,
+          "organization": {
+            "id": "01m3q4e5hv0x1wy00000000000",
+            "name": "Supplier A"
+          },
+          "rank": 3,
+          "amount_minor": 24600000,
+          "first_amount_minor": 24900000,
+          "change_ratio_bps": 120,
+          "offers_count": 2,
+          "reached_at": "2026-09-29T17:30:00.000Z",
+          "is_best": false,
+          "awarded": false
+        }
+      ],
+      "series": [],
+      "extensions": [
+        {
+          "at": "2026-09-29T18:10:00.000Z",
+          "kind": "auto",
+          "new_close_at": "2026-09-29T18:17:12.667Z"
+        }
+      ],
+      "summary": {
+        "offers_count": 6,
+        "participants_joined": 4,
+        "participants_with_offers": 3,
+        "improvement_vs_start_bps": 480,
+        "best_improvements_count": 3,
+        "extension_count": 1
+      }
+    }
+  }
+}

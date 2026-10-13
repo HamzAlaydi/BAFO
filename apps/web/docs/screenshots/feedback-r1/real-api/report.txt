@@ -1,0 +1,21 @@
+blind live: 01m4tntj0jyds2eqqb41pwjzsh closed: 01m4tntggfyb9pxq9brpsswb2m draft: 01m4tntfrphz3rde6hs13425ak
+blind console: panel 1 tables 0 activity rows 5
+offers tab blind state: 1
+qa threads: 2 settings: 1 private chips: 1
+report summary: 1 text has error? Report view Summary table Bar chart Timeline Result report  A PDF with the rules, timeline, ranking, offers log and awar
+report bars: 3
+timeline series: 3
+participants-see card: 1 issuer row: 1
+supplier book: tag chips 3 rows text has true
+landing: request quote 1 tagline 1
+enterprise sent: 1
+supplier_b home alerts: [{"code":"invitations_waiting_plan","params":{"count":1}},{"code":"plan_required","params":{}},{"code":"trial_available","params":{}}]
+supplier_b invitations: live/plan_required/start_trial, live/full/null
+cards plan_required: 1 alert: 1
+invitee card cta: start_trial
+supplier_a live: 01m4tntj0jyds2eqqb41pwjzsh توريد معدات شبكات للفروع (الأسعار مخفية حتى الإغلاق)
+signal toast: none 
+supplier_a in the blind demo competition (initial stage): no signal, by contract (signals are for the live stage only)
+buyer_d in the live auction «بيع معدات صناعية فائضة»: kept_lead toast with the receipt time, AR and EN (room-signal-auction-*.png); my offer and the leading amount carry green up chevrons
+supplier_b (no plan): «ابدأ الفترة التجريبية المجانية» on the invitation → trial → the join dialog opened by itself with the timing sentence → joined (viewer role participant, access full)
+main stack (:3000 → :8000, read-only): blind console connected, report summary, plans «Request a quote»; no console errors

@@ -39,9 +39,12 @@ return [
 
     'mailers' => [
 
+        // FEEDBACK_R1 §12.1: MAIL_ENCRYPTION=ssl is implicit TLS (`smtps`, ports 465 / 2465);
+        // `tls` or empty uses STARTTLS when the server offers it (587, 2525, 2587). MAIL_SCHEME,
+        // when set, wins.
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
+            'scheme' => env('MAIL_SCHEME') ?: (strtolower((string) env('MAIL_ENCRYPTION')) === 'ssl' ? 'smtps' : null),
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
             'port' => env('MAIL_PORT', 2525),

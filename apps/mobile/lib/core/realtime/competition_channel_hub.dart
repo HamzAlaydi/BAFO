@@ -63,6 +63,10 @@ abstract interface class CompetitionChannel {
   /// `comment.created`: `Comment` payloads projected for this audience.
   Stream<Map<String, dynamic>> get commentsCreated;
 
+  /// `qa.changed`: `{competition_id, comment_id, server_time}` after a
+  /// visibility change; refetch `GET …/comments`.
+  Stream<Map<String, dynamic>> get qaChanges;
+
   /// `invitation.updated` (issuer): `Invitation` payloads.
   Stream<Map<String, dynamic>> get invitationUpdates;
 
@@ -185,6 +189,8 @@ final class _Handle implements CompetitionChannel {
       StreamController.broadcast();
   final StreamController<Map<String, dynamic>> _comments =
       StreamController.broadcast();
+  final StreamController<Map<String, dynamic>> _qa =
+      StreamController.broadcast();
   final StreamController<Map<String, dynamic>> _invitations =
       StreamController.broadcast();
   final StreamController<void> _resync = StreamController.broadcast();
@@ -209,6 +215,8 @@ final class _Handle implements CompetitionChannel {
         _updates.add(event.data);
       case RealtimeEvents.commentCreated:
         _comments.add(event.data);
+      case RealtimeEvents.qaChanged:
+        _qa.add(event.data);
       case RealtimeEvents.invitationUpdated:
         _invitations.add(event.data);
     }
@@ -232,6 +240,9 @@ final class _Handle implements CompetitionChannel {
 
   @override
   Stream<Map<String, dynamic>> get commentsCreated => _comments.stream;
+
+  @override
+  Stream<Map<String, dynamic>> get qaChanges => _qa.stream;
 
   @override
   Stream<Map<String, dynamic>> get invitationUpdates => _invitations.stream;
@@ -266,6 +277,7 @@ final class _Handle implements CompetitionChannel {
       _offers,
       _updates,
       _comments,
+      _qa,
       _invitations,
     ]) {
       await controller.close();

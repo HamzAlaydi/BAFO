@@ -3,14 +3,20 @@ import type { BillingInterval, Plan } from '~/types/api/billing'
 import type { ChoiceOption } from '~/types/ui'
 
 /**
- * Pricing teaser (RELEASE_SCOPE §6.1 row 6): up to three fixed plans from `GET /plans` with the
- * monthly / annual toggle, prices excl. VAT and the register CTA. The parent hides the whole
- * section when the list is empty or failed to load.
+ * Pricing teaser (RELEASE_SCOPE §6.1 row 6 as amended by FEEDBACK_R1 §11): up to three fixed plans from
+ * `GET /plans` with every feature line, the monthly / annual toggle, prices excl. VAT and the register
+ * CTA; then the enterprise card (contact-only, «اطلب عرض سعر» to `/enterprise`) last. The parent hides
+ * the whole section when the list is empty or failed to load.
  */
-defineProps<{
+const props = withDefaults(defineProps<{
   plans: Plan[]
+  enterprisePlan?: Plan | null
   hasCustomPlan: boolean
-}>()
+}>(), {
+  enterprisePlan: null,
+})
+
+const cardCount = computed(() => props.plans.length + (props.enterprisePlan ? 1 : 0))
 
 const { t } = useI18n()
 const interval = ref<BillingInterval>('monthly')
@@ -42,7 +48,8 @@ const intervals = computed<ChoiceOption<BillingInterval>[]>(() => [
       />
     </div>
     <ul
-      class="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3"
+      class="mt-10 grid gap-5 md:grid-cols-2"
+      :class="cardCount >= 4 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'"
       :aria-label="t('billing.plans.list_label')"
     >
       <li
@@ -60,6 +67,23 @@ const intervals = computed<ChoiceOption<BillingInterval>[]>(() => [
               to="/auth/register"
             >
               {{ t('landing.plans.cta') }}
+            </UiButton>
+          </template>
+        </BillingPlanCard>
+      </li>
+      <li v-if="enterprisePlan">
+        <BillingPlanCard
+          :plan="enterprisePlan"
+          :interval="interval"
+        >
+          <template #action>
+            <UiButton
+              block
+              variant="outline"
+              to="/enterprise"
+              data-testid="landing-request-quote"
+            >
+              {{ t('billing.plans.request_quote') }}
             </UiButton>
           </template>
         </BillingPlanCard>

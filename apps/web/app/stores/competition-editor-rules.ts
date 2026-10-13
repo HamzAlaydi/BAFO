@@ -10,7 +10,7 @@
  *   server's `rules_summary` is the authoritative text (ARCHITECTURE §7.16).
  */
 import { PRESET_TIERS, type Preset, type PresetTier } from '~/types/api/catalog'
-import type { AmountGranularity, Direction, Format, Rules, RulesInput } from '~/types/api/competitions'
+import type { AmountGranularity, Direction, Format, RankVisibility, Rules, RulesInput } from '~/types/api/competitions'
 import type { FeatureFlags } from '~/types/api/platform'
 import { normalizeDigits } from '~/utils/digits'
 import { formatBps } from '~/utils/money'
@@ -27,7 +27,8 @@ export const EDITOR_RULE_BOUNDS = {
   finalWindowMinutes: { min: 30, max: 600 },
   /** `bidding.bafo_duration_bounds`; 60 is the default when enabled. */
   bafoDurationMinutes: { min: 15, max: 4320, default: 60 },
-  minParticipants: { min: 1, max: 50 },
+  /** R13 as amended by FEEDBACK_R1 §5.1 / §13.5: 2–50. */
+  minParticipants: { min: 2, max: 50 },
 } as const
 
 export type MinStepMode = 'none' | 'amount' | 'percent'
@@ -69,6 +70,8 @@ export function defaultEditorRules(format: Format): Rules {
     bafo_round: { enabled: false, duration_minutes: null },
     min_participants: 2,
     result_publication: 'outcome_only',
+    // FEEDBACK_R1 §5.1: new drafts keep the issuer blind until the close (the only option in core).
+    issuer_live_visibility: 'blind_until_close',
   }, format)
 }
 
@@ -153,19 +156,56 @@ export function editorRulesWithinScope(rules: Rules, flags: Pick<FeatureFlags, '
 
 /**
  * Rules for a preset (or the defaults without one), keeping the issuer's prices. Presets never carry
- * prices (API.md §2.4), so the start and reserve prices survive a preset switch.
+ * prices (API.md §2.4) nor what the issuer sees during live (FEEDBACK_R1 §5.1), so the start and
+ * reserve prices and `issuer_live_visibility` survive a preset switch.
  */
 export function editorRulesFromPreset(
   preset: Pick<Preset, 'rules'> | null,
   format: Format,
-  keep: Pick<Rules, 'start_price_minor' | 'reserve_price_minor'> | null = null,
+  keep: (Pick<Rules, 'start_price_minor' | 'reserve_price_minor'> & Partial<Pick<Rules, 'issuer_live_visibility'>>) | null = null,
 ): Rules {
-  const merged = preset ? mergeInput(defaultEditorRules(format), preset.rules) : defaultEditorRules(format)
+  const merged = preset ? mergeInput(defaultEditorRules(format), { ...preset.rules, issuer_live_visibility: undefined }) : defaultEditorRules(format)
   if (keep) {
     merged.start_price_minor = keep.start_price_minor
     merged.reserve_price_minor = keep.reserve_price_minor
+    if (keep.issuer_live_visibility) merged.issuer_live_visibility = keep.issuer_live_visibility
   }
   return normalizeEditorRules(merged, format)
+}
+
+/** What changed besides the choice itself when the visibility card was used (FEEDBACK_R1 §5.3). */
+export interface VisibilityChoiceResult {
+  rules: Rules
+  /** Prices went off while `must_beat = best` (R3): the rule became `own`, with the inline note. */
+  mustBeatReset: boolean
+  /** Prices went off while the result published the amount (R4): it became `outcome_only`. */
+  resultReset: boolean
+}
+
+/**
+ * The «ما يراه المتنافسون» card (FEEDBACK_R1 §5.3, R22): choosing «لا شيء» turns the prices off (R22:
+ * prices need the rank or the leading status); turning the prices off releases what forced them on
+ * (R3 `must_beat = best` → `own`; R4 a published amount → outcome only), so the saved rules never
+ * trip R3, R4 or R22.
+ */
+export function applyVisibilityChoice(rules: Rules, change: { rank_visibility?: RankVisibility, show_prices?: boolean }): VisibilityChoiceResult {
+  const next = cloneEditorRules(rules)
+  if (change.rank_visibility) next.rank_visibility = change.rank_visibility
+  if (change.show_prices !== undefined) next.show_prices = change.show_prices
+  if (next.rank_visibility === 'none') next.show_prices = false
+  let mustBeatReset = false
+  let resultReset = false
+  if (!next.show_prices) {
+    if (next.must_beat === 'best') {
+      next.must_beat = 'own'
+      mustBeatReset = true
+    }
+    if (next.result_publication === 'outcome_and_amount') {
+      next.result_publication = 'outcome_only'
+      resultReset = true
+    }
+  }
+  return { rules: next, mustBeatReset, resultReset }
 }
 
 const COMPARED_KEYS = [
@@ -312,9 +352,14 @@ export function editorRulesIssues(rules: Rules, direction: Direction, format: Fo
     issues.push({ field: 'rules.bafo_round.duration_minutes', key: 'rules.validation.bafo_duration_range', when: 'save', params: { min: B.bafoDurationMinutes.min, max: B.bafoDurationMinutes.max } })
   }
 
-  // R13: minimum participants.
+  // R13: minimum participants (2–50, FEEDBACK_R1 §13.5).
   if (!inRange(rules.min_participants, B.minParticipants)) {
     issues.push({ field: 'rules.min_participants', key: 'rules.validation.min_participants_range', when: 'save', params: B.minParticipants })
+  }
+
+  // R22 (FEEDBACK_R1 §5.1): prices need the rank or the leading status.
+  if (format === 'live' && rules.show_prices && rules.rank_visibility === 'none') {
+    issues.push({ field: 'rules.show_prices', key: 'rules.validation.prices_need_rank', when: 'save' })
   }
 
   return issues
@@ -368,7 +413,10 @@ export function editorRulesPreview(rules: Rules, direction: Direction, format: F
   lines.push({ key: 'rules.preview.min_participants', params: { count: rules.min_participants } })
   lines.push({ key: `rules.preview.result_${rules.result_publication}` })
   lines.push({ key: rules.amount_granularity_minor === 100 ? 'rules.preview.granularity_riyals' : 'rules.preview.granularity_halalas' })
+  // FEEDBACK_R1 §5.2: the issuer-blind line, then the timing sentence as the last line (item 2).
+  if (rules.issuer_live_visibility === 'blind_until_close') lines.push({ key: 'rules.preview.issuer_blind' })
   lines.push({ key: 'rules.preview.server_time' })
+  lines.push({ key: 'rules.preview.timing_changes' })
   return lines
 }
 

@@ -10,6 +10,7 @@ use App\Modules\Integrations\Enums\VendorStatus;
 use App\Modules\Integrations\Models\Vendor;
 use App\Modules\Integrations\Services\ExternalRefs;
 use App\Modules\Integrations\Services\VendorDirectory;
+use App\Modules\Integrations\Services\VendorTags;
 use App\Support\Audit\AuditLogger;
 use App\Support\Auth\Actor;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -25,6 +26,7 @@ final readonly class CreateVendor
     public function __construct(
         private ExternalRefs $externalRefs,
         private VendorDirectory $directory,
+        private VendorTags $tags,
     ) {}
 
     /**
@@ -61,6 +63,11 @@ final readonly class CreateVendor
                     $this->externalRefs->sync($vendor, $organization->id, $refs, $actor->apiClientId);
                 }
 
+                // FEEDBACK_R1 §10.2: tags, existing and new.
+                if (isset($data['tag_ids']) || isset($data['new_tags'])) {
+                    $this->tags->sync($vendor, self::ints($data['tag_ids'] ?? []), self::strings($data['new_tags'] ?? []));
+                }
+
                 AuditLogger::log('vendor.created', $vendor, meta: ['source' => $source->value], actor: $actor);
 
                 return $vendor;
@@ -71,5 +78,21 @@ final readonly class CreateVendor
                 Vendor::query()->where('organization_id', $organization->id)->where('email', $email)->value('public_id'),
             );
         }
+    }
+
+    /**
+     * @return list<int>
+     */
+    private static function ints(mixed $values): array
+    {
+        return is_array($values) ? array_values(array_map(static fn (mixed $id): int => (int) $id, $values)) : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function strings(mixed $values): array
+    {
+        return is_array($values) ? array_values(array_filter($values, 'is_string')) : [];
     }
 }

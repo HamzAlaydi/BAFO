@@ -26,9 +26,45 @@ export interface Plan {
   annual_list_price_minor: number | null
   is_custom: boolean
   is_featured: boolean
+  /**
+   * Quote-based plan (FEEDBACK_R1 §11.2, the enterprise plan): no prices or seats, never checked out;
+   * its CTA is «اطلب عرض سعر» → `/enterprise`. Absent from older servers.
+   */
+  is_contact_only?: boolean
   currency: Currency
   vat_rate_bp: number
   custom?: CustomPlanInfo
+}
+
+export type ErpSystem = 'sap' | 'oracle' | 'microsoft_dynamics' | 'odoo' | 'other' | 'none'
+export const ERP_SYSTEMS: readonly ErpSystem[] = ['sap', 'oracle', 'microsoft_dynamics', 'odoo', 'other', 'none']
+
+export type EnterpriseTimeline = 'asap' | 'within_3_months' | 'within_6_months' | 'within_12_months' | 'exploring'
+export const ENTERPRISE_TIMELINES: readonly EnterpriseTimeline[] = ['asap', 'within_3_months', 'within_6_months', 'within_12_months', 'exploring']
+
+/**
+ * `POST /enterprise-leads` (guest, FEEDBACK_R1 §11.2): only `email` is required. Money in halalas.
+ * `website_url` is the honeypot and is always sent empty.
+ */
+export interface EnterpriseLeadRequest {
+  company_name?: string | null
+  contact_name?: string | null
+  email: string
+  phone?: string | null
+  procurement_staff_count?: number | null
+  users_count?: number | null
+  procurement_value_minor?: number | null
+  /** Required with `procurement_value_minor`. */
+  procurement_value_period?: 'annual' | 'monthly' | null
+  erp_system?: ErpSystem | null
+  /** Required when `erp_system = other`. */
+  erp_other?: string | null
+  active_suppliers_count?: number | null
+  approved_suppliers_count?: number | null
+  budget_minor?: number | null
+  timeline?: EnterpriseTimeline | null
+  message?: string | null
+  website_url: string
 }
 
 export interface CustomQuote {
@@ -192,7 +228,8 @@ export interface Sponsorship {
   unit_price_minor: number
   vat_rate_bp: number
   currency: Currency
-  status: 'draft' | 'active' | 'settled'
+  /** `null` while no sponsorship was ever configured (mode `none`). */
+  status: 'draft' | 'active' | 'settled' | null
   funded_passes: number
   /** The organization flag and the global setting are both on. */
   enabled: boolean

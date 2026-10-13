@@ -89,7 +89,7 @@ it('seeds the six tier presets of RELEASE_SCOPE.md §2.2 with their exact rules 
         'min_step_bps' => null,
         'rank_visibility' => 'leading_flag',
         'auto_extend' => ['enabled' => false, 'window_seconds' => null, 'by_seconds' => null, 'max_extensions' => null],
-        'min_participants' => 1,
+        'min_participants' => 2,
     ], ['ar' => 'بسيطة', 'en' => 'Simple'], [
         'ar' => 'يحسّن كل متنافس عرضه بحرّية ويعرف فقط إن كان متصدراً. تُغلق المنافسة في موعدها دون تمديد.',
         'en' => 'Each participant improves their own offer freely and only knows whether they are leading. The competition closes on time without extensions.',

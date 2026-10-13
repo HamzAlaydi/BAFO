@@ -86,6 +86,12 @@ function onRemoved(id: string): void {
   invitations.value = invitations.value.filter(item => item.id !== id)
   emit('changed')
 }
+
+/** «دعوة الكل» of a supplier group (FEEDBACK_R1 §10.3): the server created the invitations already. */
+function onGroupInvited(created: Invitation[]): void {
+  invitations.value = created.reduce((list, invitation) => upsertInvitation(list, invitation), invitations.value)
+  emit('changed')
+}
 </script>
 
 <template>
@@ -118,6 +124,7 @@ function onRemoved(id: string): void {
           :sponsored-selectable="mode === 'selected'"
           :category-id="competition.category?.id ?? null"
           :region-id="competition.region?.id ?? null"
+          @invited="onGroupInvited"
         />
         <UiAlert
           v-if="formError"

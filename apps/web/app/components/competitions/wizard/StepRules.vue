@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ChevronDown, Lock } from '@lucide/vue'
-import type { MustBeat, RankVisibility, ResultPublication } from '~/types/api/competitions'
-import { EDITOR_RULE_BOUNDS, issueMessage, minStepMode, percentTextToBps, showPricesForced, type MinStepMode } from '~/stores/competition-editor-rules'
+import { ChevronDown, Eye, EyeOff, Info, Lock } from '@lucide/vue'
+import type { IssuerLiveVisibility, MustBeat, RankVisibility, ResultPublication } from '~/types/api/competitions'
+import { applyVisibilityChoice, EDITOR_RULE_BOUNDS, issueMessage, minStepMode, percentTextToBps, type MinStepMode } from '~/stores/competition-editor-rules'
 import { WIZARD_FIELD_IDS } from '~/stores/competition-editor-steps'
 
 /**
  * Wizard step 2 «القواعد» (SCREENS W15 `rules`; RELEASE_SCOPE.md §2.1, §2.4): the preset tier cards
- * on top, the prices card (start price always; the hidden target or reserve price and the granularity
- * only with `advanced_rules`), then the disclosure «إعدادات متقدمة», collapsed by default and
- * remembered per draft in `sessionStorage`: must beat, minimum step, standing visibility and prices,
+ * on top, then the always-visible card «ما يراه المتنافسون أثناء المنافسة» (FEEDBACK_R1 §5.3: their
+ * full rank / only whether they lead / nothing, the competitors' prices switch with R22, and what the
+ * issuer sees, blind until the close), the prices card (start price always; the hidden target or
+ * reserve price and the granularity only with `advanced_rules`), then the disclosure «إعدادات
+ * متقدمة», collapsed by default and remembered per draft in `sessionStorage`: must beat, minimum step,
  * auto-extend with the latest possible close, and the flag-gated blocks (result publication and
  * minimum participants with `advanced_rules`, the final pricing window with `final_pricing_window`,
  * the BAFO round with `bafo_round`).
@@ -83,9 +85,15 @@ const mustBeat = computed<MustBeat | null>({
   get: () => rules.value.must_beat,
   set: value => value && editor.patchRules({ must_beat: value }),
 })
+// «تحسين أفضل عرض» shows the leading price (R3), which needs the rank or the leading status (R22).
 const mustBeatOptions = computed(() => [
   { value: 'own' as const, label: td('rules.must_beat.own'), description: t('rules.must_beat.own_description') },
-  { value: 'best' as const, label: t('rules.must_beat.best'), description: t('rules.must_beat.best_description') },
+  {
+    value: 'best' as const,
+    label: t('rules.must_beat.best'),
+    description: rules.value.rank_visibility === 'none' ? t('rules.participants_see.best_needs_rank') : t('rules.must_beat.best_description'),
+    disabled: rules.value.rank_visibility === 'none',
+  },
 ])
 
 const stepMode = ref<MinStepMode>(minStepMode(rules.value))
@@ -131,27 +139,50 @@ function onPercent(value: string): void {
   if (!percentInvalid.value) editor.patchRules({ min_step_bps: bps, min_step_minor: null })
 }
 
+// ---------- What participants see (FEEDBACK_R1 §5.3) ----------
+
+/** Shown under the switch after prices went off while «تحسين أفضل عرض» was chosen (R3). */
+const mustBeatNote = ref(false)
+
+function chooseVisibility(change: { rank_visibility?: RankVisibility, show_prices?: boolean }): void {
+  const result = applyVisibilityChoice(rules.value, change)
+  editor.setRules(result.rules)
+  if (result.mustBeatReset) mustBeatNote.value = true
+  if (result.rules.show_prices) mustBeatNote.value = false
+}
+
 const visibility = computed<RankVisibility | null>({
   get: () => rules.value.rank_visibility,
-  set: value => value && editor.patchRules({ rank_visibility: value }),
+  set: value => value && chooseVisibility({ rank_visibility: value }),
 })
 const visibilityOptions = computed(() => (['full', 'leading_flag', 'none'] as const).map(value => ({
   value,
-  label: t(`rules.visibility.${value}`),
-  description: t(`rules.visibility.${value}_description`),
+  title: t(`rules.participants_see.options.${value}.title`),
+  description: t(`rules.participants_see.options.${value}.hint`),
 })))
 
-const pricesForced = computed(() => showPricesForced(rules.value))
+/** R4 (a published amount, `advanced_rules` only) keeps prices on; R22 keeps them off with «لا شيء». */
+const pricesLockedOn = computed(() => rules.value.result_publication === 'outcome_and_amount')
+const pricesNeedRank = computed(() => rules.value.rank_visibility === 'none')
 const showPrices = computed<boolean>({
   get: () => rules.value.show_prices,
-  set: value => editor.patchRules({ show_prices: value }),
+  set: value => chooseVisibility({ show_prices: value }),
 })
 const showPricesDescription = computed(() => {
   if (sealed.value) return t('rules.sealed_unavailable')
-  if (rules.value.must_beat === 'best') return t('rules.show_prices.forced_best')
-  if (rules.value.result_publication === 'outcome_and_amount') return t('rules.show_prices.forced_result')
-  return t('rules.show_prices.description')
+  if (pricesNeedRank.value) return t('rules.participants_see.prices_need_rank')
+  if (pricesLockedOn.value) return t('rules.show_prices.forced_result')
+  return t('rules.participants_see.prices_hint')
 })
+
+const issuerVisibility = computed<IssuerLiveVisibility | null>({
+  get: () => rules.value.issuer_live_visibility ?? 'blind_until_close',
+  set: value => value && editor.patchRules({ issuer_live_visibility: value }),
+})
+const issuerVisibilityOptions = computed(() => [
+  { value: 'blind_until_close' as const, label: t('rules.participants_see.issuer_options.blind_until_close') },
+  { value: 'live' as const, label: t('rules.participants_see.issuer_options.live') },
+])
 
 const resultPublication = computed<ResultPublication | null>({
   get: () => rules.value.result_publication,
@@ -226,6 +257,106 @@ const advancedErrorCount = computed(() => editor.blockingIssues('rules', Date.no
 <template>
   <div class="flex flex-col gap-6">
     <CompetitionsWizardPresetTierCards />
+
+    <UiCard
+      :title="t('rules.participants_see.title')"
+      data-testid="participants-see-card"
+    >
+      <template #actions>
+        <UiBadge
+          v-if="editor.customised"
+          tone="info"
+          size="sm"
+        >
+          {{ t('competitions.setup.type.presets.customised') }}
+        </UiBadge>
+      </template>
+      <div class="flex flex-col gap-6">
+        <UiAlert
+          v-if="sealed"
+          tone="info"
+          :icon="Lock"
+        >
+          {{ t('rules.sealed_note') }}
+        </UiAlert>
+
+        <CompetitionsWizardChoiceCards
+          v-model="visibility"
+          :options="visibilityOptions"
+          :legend="t('rules.participants_see.rank_legend')"
+          :error="issueFor('rules.rank_visibility')"
+          :columns="1"
+          :disabled="sealed"
+        />
+
+        <div class="flex flex-col gap-2">
+          <UiSwitch
+            :id="IDS['rules.show_prices']"
+            v-model="showPrices"
+            :label="t('rules.participants_see.prices_label')"
+            :description="showPricesDescription"
+            :disabled="sealed || pricesNeedRank || pricesLockedOn"
+          />
+          <p
+            v-if="issueFor('rules.show_prices')"
+            class="text-sm text-danger"
+            role="alert"
+          >
+            {{ issueFor('rules.show_prices') }}
+          </p>
+          <UiAlert
+            v-if="mustBeatNote"
+            tone="info"
+            dismissible
+            data-testid="must-beat-note"
+            @dismiss="mustBeatNote = false"
+          >
+            {{ t('rules.participants_see.must_beat_changed') }}
+          </UiAlert>
+        </div>
+
+        <div class="flex flex-col gap-2 rounded-md border border-line bg-surface-muted p-4">
+          <UiSelect
+            v-if="advanced"
+            v-model="issuerVisibility"
+            :options="issuerVisibilityOptions"
+            :label="t('rules.participants_see.issuer_label')"
+            :error="issueFor('rules.issuer_live_visibility')"
+          />
+          <p
+            v-else
+            class="flex items-start gap-2 text-sm text-fg"
+            data-testid="issuer-sees-row"
+          >
+            <EyeOff
+              :size="18"
+              class="mt-0.5 shrink-0 text-fg-muted"
+              aria-hidden="true"
+            />
+            <span>{{ t('rules.participants_see.issuer_blind') }}</span>
+          </p>
+          <p
+            v-if="advanced && issuerVisibility === 'live'"
+            class="flex items-start gap-2 text-sm text-fg-muted"
+          >
+            <Eye
+              :size="16"
+              class="mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span>{{ t('rules.participants_see.issuer_live_hint') }}</span>
+          </p>
+        </div>
+        <p class="flex items-start gap-2 text-xs text-fg-muted">
+          <Info
+            :size="14"
+            class="mt-0.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span>{{ t('rules.participants_see.locked_after_publish') }}</span>
+        </p>
+      </div>
+    </UiCard>
 
     <UiCard :title="t('rules.prices_title')">
       <div class="flex flex-col gap-5">
@@ -358,22 +489,6 @@ const advancedErrorCount = computed(() => editor.blockingIssues('rules', Date.no
             </template>
           </UiInput>
         </div>
-
-        <UiRadioGroup
-          v-model="visibility"
-          :options="visibilityOptions"
-          :label="t('rules.visibility.label')"
-          :hint="sealed ? t('rules.sealed_unavailable') : undefined"
-          :error="issueFor('rules.rank_visibility')"
-          :disabled="sealed"
-        />
-
-        <UiSwitch
-          v-model="showPrices"
-          :label="t('rules.show_prices.label')"
-          :description="showPricesDescription"
-          :disabled="sealed || pricesForced"
-        />
 
         <div class="flex flex-col gap-3">
           <UiSwitch

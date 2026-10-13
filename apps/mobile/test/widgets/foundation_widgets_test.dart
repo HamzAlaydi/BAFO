@@ -43,7 +43,7 @@ void main() {
   final now = DateTime.utc(2026, 11, 9, 12);
 
   group('chips', () {
-    testWidgets('direction chip: glyph and rule, same neutral tone', (
+    testWidgets('direction chip: the logo chevron and the rule (§13.1)', (
       tester,
     ) async {
       await pumpLocalized(
@@ -58,8 +58,17 @@ void main() {
       );
       expect(find.text('مناقصة · الأقل سعراً يفوز'), findsOneWidget);
       expect(find.text('مزايدة · الأعلى سعراً يفوز'), findsOneWidget);
-      expect(find.byIcon(Icons.south_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.north_rounded), findsOneWidget);
+      // FEEDBACK_R1.md §13.1: green down (tender), red up (auction).
+      final chevrons = tester
+          .widgetList<BrandChevron>(find.byType(BrandChevron))
+          .toList();
+      expect(chevrons, hasLength(2));
+      expect(chevrons[0].shape, ChevronShape.down);
+      expect(chevrons[0].tone, ChevronTone.green);
+      expect(chevrons[1].shape, ChevronShape.up);
+      expect(chevrons[1].tone, ChevronTone.red);
+      expect(find.byIcon(Icons.south_rounded), findsNothing);
+      expect(find.byIcon(Icons.north_rounded), findsNothing);
       expect(find.text('بظرف مغلق'), findsOneWidget);
     });
 

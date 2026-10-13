@@ -21,14 +21,16 @@ use Illuminate\Http\JsonResponse;
 final class PlanController extends BillingController
 {
     /**
-     * Active plans by `sort_order`, the custom plan last. The custom plan is left out while the
-     * release scope hides `custom_plan_quote` (RELEASE_SCOPE.md §1.5).
+     * Active plans by `sort_order`, then the custom plan, then the contact-only enterprise plan
+     * (FEEDBACK_R1 §11.2: always listed, last). The custom plan is left out while the release
+     * scope hides `custom_plan_quote` (RELEASE_SCOPE.md §1.5).
      */
     public function index(FeatureFlags $features): JsonResponse
     {
         $plans = Plan::query()
             ->where('is_active', true)
             ->when(! $features->enabled(Feature::CustomPlanQuote), static fn ($query) => $query->where('is_custom', false))
+            ->orderBy('is_contact_only')
             ->orderBy('is_custom')
             ->orderBy('sort_order')
             ->orderBy('id')

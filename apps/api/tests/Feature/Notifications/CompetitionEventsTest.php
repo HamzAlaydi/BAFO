@@ -253,12 +253,13 @@ describe('comment.created', function () {
             ->and(array_values($sent)[0]['notification']->route)->toBe('/competitions/'.$this->competition->public_id.'/qa');
     });
 
-    it('sends an issuer reply to the organization that asked, and an issuer post to every participant, never to the author', function () {
-        $question = Comment::factory()->byParticipant($this->bidderA)->create();
-        $reply = Comment::factory()->replyTo($question)->create(['author_organization_id' => $this->issuer->organization->id, 'author_user_id' => $this->issuer->owner->id]);
+    it('sends a private issuer reply to the organization that asked, and an issuer post to every participant, never to the author', function () {
+        $question = Comment::factory()->byParticipant($this->bidderA)->create(['visibility' => 'private']);
+        $reply = Comment::factory()->replyTo($question)->create(['author_organization_id' => $this->issuer->organization->id, 'author_user_id' => $this->issuer->owner->id, 'visibility' => 'private']);
 
         S::fire(S::COMPETITIONS.'CommentPosted', ['comment' => $reply, 'actor' => S::actor()]);
-        expect(array_keys(S::sent(CommentCreatedNotification::class)))->toBe(S::ids(S::usersOf($this->bidderA)));
+        expect(array_keys(S::sent(CommentCreatedNotification::class)))->toBe(S::ids(S::usersOf($this->bidderA)))
+            ->and(S::sent(CommentCreatedNotification::class)[S::usersOf($this->bidderA)[0]->id]['notification']->params['kind'])->toBe('answer_private');
 
         $post = Comment::factory()->create(['competition_id' => $this->competition->id, 'author_user_id' => $this->issuer->owner->id]);
         S::fire(S::COMPETITIONS.'CommentPosted', ['comment' => $post, 'actor' => S::actor()]);

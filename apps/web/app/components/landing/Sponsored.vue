@@ -3,10 +3,13 @@ import { Ticket } from '@lucide/vue'
 
 /**
  * Sponsored participation (R4), shown only with the `sponsorship` flag (RELEASE_SCOPE §1.3):
- * issuer-paid fees, the «رسوم مغطّاة» badge and unused passes.
+ * issuer-paid fees, the «رسوم مغطّاة» badge and unused passes. Choosing invitees and capping the
+ * passes need `advanced_rules` (FEEDBACK_R1 §14), so release scope `core` describes its single
+ * «تغطية رسوم المشاركة للمدعوين» switch instead.
  */
 const { t } = useI18n()
-const points = ['choose', 'badge', 'unused'] as const
+const features = useFeatures()
+const points = computed(() => [features.enabled('advanced_rules') ? 'choose' : 'choose_core', 'badge', 'unused'] as const)
 </script>
 
 <template>

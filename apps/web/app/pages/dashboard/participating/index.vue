@@ -137,6 +137,13 @@ const declineOpen = ref(false)
 const declining = ref(false)
 const declineError = ref<string | null>(null)
 
+/** FEEDBACK_R1 §7.1: the trial started from a card; reload and open the join dialog when it is now possible. */
+async function onTrialStarted(item: ParticipantCompetitionListItem): Promise<void> {
+  await load()
+  const updated = items.value.find(candidate => candidate.id === item.id)
+  if (updated?.access.state === 'join_required') openJoin(updated)
+}
+
 function openJoin(item: ParticipantCompetitionListItem): void {
   joinTarget.value = item
   joinOpen.value = true
@@ -281,6 +288,7 @@ async function decline(reason: string | null): Promise<void> {
                   :item="item"
                   @join="openJoin(item)"
                   @decline="openDecline(item)"
+                  @trial-started="onTrialStarted(item)"
                 />
               </li>
             </ul>
@@ -305,6 +313,7 @@ async function decline(reason: string | null): Promise<void> {
                   :item="item"
                   @join="openJoin(item)"
                   @decline="openDecline(item)"
+                  @trial-started="onTrialStarted(item)"
                 />
               </li>
             </ul>

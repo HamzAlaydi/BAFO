@@ -466,7 +466,9 @@ Every error body is `{message, code, errors, details?}` (API.md §0.4). **Each c
 | `already_participating` | 409 | The organization already joined through another invitation |
 | `terms_not_accepted` | 422 | `accept_terms` missing |
 | `not_a_participant` | 403 | Participant-only endpoint called by a non-participant |
-| `comments_closed` | 409 | Q&A outside `scheduled` or `live` |
+| `comments_closed` | 409 | Q&A room closed: status not scheduled, live, closed or bafo_round, or after `qa.effective_closes_at` (`details.closes_at`; FEEDBACK_R1 §9) |
+| `qa_closes_at_invalid` | 422 | Q&A closing date not after now or beyond the allowed days after the close (`details.max`) |
+| `no_vendors_matched` | 422 | Invite-from-vendors left nothing to invite (`details.skipped`) |
 | `report_not_available` | 409 | Report requested before the first close |
 | `results_not_available` | 409 | Public results before close |
 
@@ -492,6 +494,7 @@ Every error body is `{message, code, errors, details?}` (API.md §0.4). **Each c
 | `award_justification_required` | 422 | Non-leading or reserve-not-met award without a justification (`reason`) |
 | `award_reserve_confirmation_required` | 422 | Reserve not met and `confirm_reserve_not_met` is false |
 | `award_not_active` | 409 | ERP sync on a revoked award |
+| `results_hidden_until_close` | 409 | Results or offer-log export while the issuer is blind (FEEDBACK_R1 §5.2) |
 
 ### 8.6 Billing (`lang/*/billing.php`)
 
@@ -503,6 +506,7 @@ Every error body is `{message, code, errors, details?}` (API.md §0.4). **Each c
 | `return_url_not_allowed` | 422 | `return_url` not allow-listed |
 | `plan_not_available` | 422 | Inactive or unknown plan |
 | `seats_out_of_range` | 422 | Custom seats outside the bounds |
+| `plan_contact_only` | 422 | Checkout of a quote-based plan (enterprise; FEEDBACK_R1 §11) |
 | `subscription_downgrade_not_allowed` | 409 | Buying a lower plan while one is current |
 | `subscription_renewal_too_early` | 409 | Renewal outside the window (`details.renewable_from`) |
 | `trial_not_available` | 409 | Trial already used or a paid history exists |
@@ -531,6 +535,7 @@ Every error body is `{message, code, errors, details?}` (API.md §0.4). **Each c
 | `api_access_disabled` | 403 | The organization's `api_enabled` is false |
 | `external_ref_conflict` | 409 | The same ERP key is already used (`details.existing_id`) |
 | `vendor_email_taken` | 409 | A vendor with this e-mail exists (`details.existing_id`) |
+| `vendor_tag_limit_reached` | 422 | More than 200 tags per organisation or 20 per vendor (FEEDBACK_R1 §10.2) |
 | `webhook_url_invalid` | 422 | Not https, private target, bad port, or credentials in the URL |
 
 ---

@@ -26,6 +26,7 @@ use App\Modules\Competitions\Actions\PublishCompetition;
 use App\Modules\Competitions\Actions\StartFinalWindow;
 use App\Modules\Competitions\Data\CompetitionInput;
 use App\Modules\Competitions\Enums\AttachmentKind;
+use App\Modules\Competitions\Enums\CommentVisibility;
 use App\Modules\Competitions\Models\Comment;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Models\Invitation;
@@ -51,7 +52,9 @@ use Throwable;
  *
  *   draft · scheduled · live tender (initial) · live tender (final window, offers) · live auction
  *   (show_prices, Buyer D bids) · live sealed · closed (offers) · bafo_round · awarded ·
- *   not_awarded (auction) · cancelled · sponsored live tender (Supplier B on a pass)
+ *   not_awarded (auction) · cancelled · sponsored live tender (Supplier B on a pass) · live tender
+ *   with the issuer blind until the close, Q&A threads and Supplier B invited without a plan
+ *   (FEEDBACK_R1 §19.4)
  *
  * The Actions run in real time; the published timeline is then aged (`age()`), so each
  * competition is in the wanted phase now. Offers, the BAFO round and the award use the Bidding
@@ -79,6 +82,8 @@ final class CompetitionsDemoSeeder extends Seeder
         'not_awarded' => 'بيع خردة حديد ومعادن',
         'cancelled' => 'خدمات تسويق وطباعة المواد الترويجية',
         'sponsored_live' => 'خدمات النظافة للفروع (رسوم مغطّاة)',
+        // FEEDBACK_R1 §19.4.
+        'live_blind' => 'توريد معدات شبكات للفروع (الأسعار مخفية حتى الإغلاق)',
     ];
 
     private const int TENDER_CEILING = 25_000_000;
@@ -126,11 +131,36 @@ final class CompetitionsDemoSeeder extends Seeder
             'not_awarded' => fn () => $this->notAwardedScenario(),
             'cancelled' => fn () => $this->cancelledScenario(),
             'sponsored_live' => fn () => $this->sponsoredScenario(),
+            'live_blind' => fn () => $this->liveBlindScenario(),
         ] as $key => $scenario) {
             try {
                 $scenario();
             } catch (Throwable $e) {
                 $this->warn("CompetitionsDemoSeeder: scenario [{$key}] skipped: ".$e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * FEEDBACK_R1 §19.4, idempotent (demo:ensure runs it on every hosted boot): the blind live
+     * tender with offers, its private and public Q&A threads and Supplier B's invitation waiting
+     * for a plan; the final-window tender keeps the issuer's live view for comparison.
+     */
+    public function ensureRoundOne(): void
+    {
+        if (! $this->loadDemoParties()) {
+            return;
+        }
+
+        $this->now = CarbonImmutable::now();
+
+        self::find('live_final_window')?->forceFill(['issuer_live_visibility' => 'live'])->save();
+
+        if (self::find('live_blind') === null) {
+            try {
+                $this->liveBlindScenario();
+            } catch (Throwable $e) {
+                $this->warn('CompetitionsDemoSeeder: scenario [live_blind] skipped: '.$e->getMessage());
             }
         }
     }
@@ -189,6 +219,31 @@ final class CompetitionsDemoSeeder extends Seeder
         app(StartFinalWindow::class)->handle($competition->id);
 
         $this->offers($competition, ['supplier_a' => 24_000_000, 'supplier_c' => 23_800_000, 'buyer_d' => 23_900_000]);
+
+        // FEEDBACK_R1 §19.4: this one keeps the issuer's live view, for comparison with live_blind.
+        $competition->refresh()->forceFill(['issuer_live_visibility' => 'live'])->save();
+    }
+
+    /**
+     * FEEDBACK_R1 §19.4: a live tender where the issuer sees counts and signals only until the
+     * close (`blind_until_close`, the default of new competitions), three offers, a private and a
+     * public Q&A thread, and Supplier B (no plan) invited but not joined (item 1).
+     */
+    private function liveBlindScenario(): void
+    {
+        $competition = $this->publish($this->create('live_blind', opensAt: null, closesAt: $this->now->addDays(2)->startOfHour()), [
+            'supplier_a', 'supplier_c', 'buyer_d', 'supplier_b',
+        ]);
+        $this->join($competition, ['supplier_a', 'supplier_c', 'buyer_d']);
+        $this->age($competition, minutes: 90);
+
+        $this->offers($competition, ['supplier_a' => 24_200_000, 'supplier_c' => 23_900_000, 'buyer_d' => 24_400_000]);
+
+        $private = $this->comment($competition, 'supplier_c', 'هل يمكن توريد الأجهزة على دفعتين؟');
+        $this->comment($competition, 'issuer', 'نعم، على دفعتين خلال 30 يوماً. سنرسل جدول التسليم لاحقاً.', $private, CommentVisibility::Private);
+
+        $public = $this->comment($competition, 'supplier_a', 'هل تشمل الأسعار التركيب والتشغيل؟');
+        $this->comment($competition, 'issuer', 'نعم، تشمل الأسعار التركيب والتشغيل والتدريب.', $public, CommentVisibility::Public);
     }
 
     private function liveAuctionScenario(): void
@@ -444,13 +499,13 @@ final class CompetitionsDemoSeeder extends Seeder
         app(AddAttachment::class)->handle($competition, AttachmentKind::ExternalLink, null, $url, $title, Actor::forUser($this->owners['issuer']));
     }
 
-    private function comment(Competition $competition, string $organizationKey, string $body, ?Comment $parent = null): Comment
+    private function comment(Competition $competition, string $organizationKey, string $body, ?Comment $parent = null, ?CommentVisibility $visibility = null): Comment
     {
         $user = $this->owners[$organizationKey];
         $actor = Actor::forUser($user);
         $viewer = app(ViewerResolver::class)->for($competition, $actor);
 
-        return app(PostComment::class)->handle($competition, $viewer, $body, $parent, $actor);
+        return app(PostComment::class)->handle($competition, $viewer, $body, $parent, $actor, $visibility);
     }
 
     /**

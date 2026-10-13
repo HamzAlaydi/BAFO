@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { Lock } from '@lucide/vue'
+import { CalendarPlus, Lock, Paperclip } from '@lucide/vue'
 import { updateCompetition } from '~/services/competitions'
 import type { IssuerCompetition, UpdateCompetitionRequest } from '~/types/api/competitions'
 import { DESCRIPTION_MAX, OTHER_TEXT_MAX, TITLE_MAX } from '~/stores/competition-editor'
 
 /**
- * W16 Edit after publish (SCREENS §2.4, API.md §1.4 PATCH): `scheduled` → title, description,
- * category (+ other text), region, opens and closes; `live` → title and description. Only changed,
- * allowed fields are sent. The rules are shown as fixed; participants are notified of the update.
- * `competition_not_editable` lists the refused fields (`details.fields`).
+ * W16 Edit after publish (SCREENS §2.4, API.md §1.4 PATCH, FEEDBACK_R1 §8.1): `scheduled` → title,
+ * description, category (+ other text), region, opens and closes; `live` → title and description.
+ * Only changed, allowed fields are sent. The documents section adds files while scheduled or live
+ * (an addendum once live) and removes them while scheduled; «تمديد الإغلاق» opens the extend dialog.
+ * The rules are locked after publishing (fairness) and say so; participants and invitees are notified
+ * of every change. `competition_not_editable` lists the refused fields (`details.fields`).
  */
 const props = defineProps<{ competition: IssuerCompetition }>()
-const emit = defineEmits<{ saved: [competition: IssuerCompetition] }>()
+const emit = defineEmits<{ saved: [competition: IssuerCompetition], extended: [competition: IssuerCompetition] }>()
+const features = useFeatures()
+const extendOpen = ref(false)
+const canExtend = computed(() => props.competition.permissions.can_extend && features.enabled('extend_competition') && ['scheduled', 'live'].includes(props.competition.status))
 
 const { t } = useI18n()
 const toast = useToast()
@@ -106,8 +111,12 @@ async function save(): Promise<void> {
       {{ t('competitions.issuer.edit.not_editable') }}
     </UiAlert>
     <template v-else>
-      <UiAlert tone="info">
-        {{ t('competitions.issuer.edit.notice') }}
+      <UiAlert
+        tone="info"
+        :icon="Lock"
+        data-testid="edit-rules-locked"
+      >
+        {{ t('competitions.issuer.edit.rules_locked_notice') }}
       </UiAlert>
       <UiCard>
         <form
@@ -200,6 +209,61 @@ async function save(): Promise<void> {
           </div>
         </form>
       </UiCard>
+
+      <UiCard
+        v-if="canExtend"
+        :title="t('competitions.issuer.edit.extend_title')"
+        :description="t('competitions.issuer.edit.extend_body')"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-fg-muted">
+            {{ t('competitions.issuer.extend.current') }}
+            <UiDateTime
+              v-if="competition.schedule.effective_close_at ?? competition.schedule.scheduled_close_at"
+              :value="competition.schedule.effective_close_at ?? competition.schedule.scheduled_close_at"
+              format="deadline"
+              class="font-semibold text-fg"
+            />
+          </p>
+          <UiButton
+            variant="outline"
+            :icon="CalendarPlus"
+            data-testid="edit-extend"
+            @click="extendOpen = true"
+          >
+            {{ t('competitions.issuer.edit.extend_action') }}
+          </UiButton>
+        </div>
+      </UiCard>
+
+      <section
+        v-if="features.enabled('attachments')"
+        class="flex flex-col gap-3"
+        :aria-label="t('competitions.issuer.edit.documents_title')"
+      >
+        <h2 class="flex items-center gap-2 text-base font-bold text-fg">
+          <Paperclip
+            :size="18"
+            aria-hidden="true"
+          />
+          {{ t('competitions.issuer.edit.documents_title') }}
+        </h2>
+        <p class="text-sm text-fg-muted">
+          {{ scheduled ? t('competitions.issuer.edit.documents_hint_scheduled') : t('competitions.issuer.edit.documents_hint_live') }}
+        </p>
+        <CompetitionsIssuerAttachmentManager
+          :competition-id="competition.id"
+          :status="competition.status"
+          :can-manage="competition.permissions.can_edit"
+          compact
+        />
+      </section>
+
+      <CompetitionsIssuerExtendDialog
+        v-model:open="extendOpen"
+        :competition="competition"
+        @extended="updated => emit('extended', updated)"
+      />
     </template>
 
     <UiCard :title="t('competitions.issuer.edit.rules_fixed')">

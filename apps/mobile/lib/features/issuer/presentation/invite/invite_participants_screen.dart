@@ -59,6 +59,15 @@ class _InviteView extends StatelessWidget {
               draft ? l10n.issuerInviteAddedToDraft : l10n.issuerInviteDone,
             );
             context.pop(true);
+          case InviteGroupSent(:final result):
+            BafoToast.success(
+              context,
+              l10n.issuerInviteGroupResult(
+                result.created,
+                result.skipped.length,
+              ),
+            );
+            context.pop(true);
           case InviteUnavailable(:final competition):
             leaveToDetail(context, competition.id);
           default:
@@ -86,6 +95,7 @@ class _InviteView extends StatelessWidget {
             body: switch (state) {
               InviteLoading() ||
               InviteUnavailable() ||
+              InviteGroupSent() ||
               InviteSent() => const LoadingSkeletonList(),
               InviteFailure(:final error) => ErrorState(
                 error: error,
@@ -404,9 +414,94 @@ class _VendorsTab extends StatelessWidget {
     final cubit = context.read<InviteParticipantsCubit>();
     final search = state.vendors;
     final forbidden = search.error?.statusCode == 403;
+    final group = state.vendorGroup;
+    final total = state.vendorTotal;
+    final groupError = state.groupError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // FEEDBACK_R1.md §10.3: the book is managed on the web; mobile
+        // filters it by tag or specialty and invites a whole group.
+        WebOnlyNotice(message: l10n.issuerInviteVendorsOnWeb),
+        const SizedBox(height: BafoSpacing.md),
+        if (state.vendorTags.isNotEmpty) ...[
+          Text(
+            l10n.issuerInviteVendorTags,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: BafoSpacing.xs),
+          Wrap(
+            spacing: BafoSpacing.xs,
+            runSpacing: BafoSpacing.xs,
+            children: [
+              for (final tag in state.vendorTags)
+                FilterChip(
+                  key: ValueKey('vendor-tag-${tag.id}'),
+                  label: Text('${tag.name} (${tag.vendorsCount})'),
+                  selected: group?.isTag == true && group?.id == tag.id,
+                  onSelected: (selected) => cubit.selectVendorGroup(
+                    selected
+                        ? VendorGroup.tag(id: tag.id, name: tag.name)
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: BafoSpacing.md),
+        ],
+        if (state.vendorCategories.isNotEmpty) ...[
+          Text(
+            l10n.issuerInviteVendorCategories,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: BafoSpacing.xs),
+          Wrap(
+            spacing: BafoSpacing.xs,
+            runSpacing: BafoSpacing.xs,
+            children: [
+              for (final category in state.vendorCategories)
+                FilterChip(
+                  key: ValueKey('vendor-category-${category.id}'),
+                  label: Text(category.name),
+                  selected: group?.isTag == false && group?.id == category.id,
+                  onSelected: (selected) => cubit.selectVendorGroup(
+                    selected
+                        ? VendorGroup.category(
+                            id: category.id,
+                            name: category.name,
+                          )
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: BafoSpacing.md),
+        ],
+        if (group != null && total != null && total > 0) ...[
+          BafoButton.tonal(
+            key: const Key('vendor-invite-all'),
+            label: l10n.issuerInviteAllGroup(total),
+            icon: Icons.group_add_outlined,
+            loading: state.groupInviting,
+            expand: true,
+            onPressed: issuerOffline(context) || state.groupInviting
+                ? null
+                : () async {
+                    final confirmed = await showConfirmDialog(
+                      context,
+                      title: l10n.issuerInviteGroupConfirmTitle(group.name),
+                      message: l10n.issuerInviteGroupConfirmBody,
+                      confirmLabel: l10n.issuerInviteGroupAction,
+                    );
+                    if (confirmed) await cubit.inviteGroup();
+                  },
+          ),
+          if (groupError != null) ...[
+            const SizedBox(height: BafoSpacing.sm),
+            IssuerErrorNotice(error: groupError),
+          ],
+          const SizedBox(height: BafoSpacing.md),
+        ],
         SearchField(
           hint: l10n.issuerInviteSearchVendors,
           initialValue: search.query,

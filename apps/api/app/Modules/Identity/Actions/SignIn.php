@@ -6,6 +6,7 @@ namespace App\Modules\Identity\Actions;
 
 use App\Modules\Identity\Enums\OtpPurpose;
 use App\Modules\Identity\Enums\UserStatus;
+use App\Modules\Identity\Events\UserLoggedIn;
 use App\Modules\Identity\Exceptions\IdentityError;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccountGate;
@@ -65,6 +66,9 @@ final readonly class SignIn
 
             return $token;
         });
+
+        // FEEDBACK_R1 §7.1: binds pending invitations addressed to this e-mail (Competitions).
+        event(new UserLoggedIn($user));
 
         return ['user' => $user, 'token' => $token];
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Competitions\Services;
 
 use App\Modules\Competitions\Enums\Format;
+use App\Modules\Competitions\Enums\IssuerLiveVisibility;
 use App\Modules\Competitions\Enums\MustBeat;
 use App\Modules\Competitions\Enums\RankVisibility;
 use App\Modules\Competitions\Models\Competition;
@@ -18,6 +19,15 @@ use App\Support\Money\Money;
  */
 final class RulesSummary
 {
+    /**
+     * The «قد تطرأ تعديلات…» sentence alone (FEEDBACK_R1 §8.1: the join dialog and the invitation
+     * e-mail highlight it).
+     */
+    public static function timingChanges(string $locale): string
+    {
+        return self::text('timing_changes', $locale);
+    }
+
     /**
      * @return list<string>
      */
@@ -46,30 +56,25 @@ final class RulesSummary
             }
         }
 
-        $prices = $competition->show_prices ? 'with_prices' : 'without_prices';
-        $lines[] = match ($competition->rank_visibility) {
-            RankVisibility::None => self::text('visibility_none', $locale),
-            RankVisibility::LeadingFlag => self::text("visibility_leading_flag.{$prices}", $locale),
-            RankVisibility::Full => self::text("visibility_full.{$prices}", $locale),
-        };
+        $lines[] = self::visibilityLine($competition, $locale);
 
         if ($competition->final_window_minutes !== null) {
             $lines[] = self::text('final_window', $locale, ['minutes' => self::counted('minutes', $competition->final_window_minutes, $locale)]);
         }
 
-        if ($competition->auto_extend_enabled && $competition->auto_extend_window_seconds !== null
-            && $competition->auto_extend_by_seconds !== null && $competition->auto_extend_max !== null) {
-            $key = $competition->hard_stop_at !== null ? 'auto_extend_with_latest' : 'auto_extend';
-            $lines[] = self::text($key, $locale, [
-                'window' => self::duration($competition->auto_extend_window_seconds, $locale),
-                'by' => self::duration($competition->auto_extend_by_seconds, $locale),
-                'max' => self::counted('times', $competition->auto_extend_max, $locale),
-                'latest' => $competition->hard_stop_at !== null ? DisplayTime::format($competition->hard_stop_at, $locale) : '',
-            ]);
+        $autoExtend = self::autoExtendLine($competition, $locale);
+
+        if ($autoExtend !== null) {
+            $lines[] = $autoExtend;
         }
 
         if ($competition->bafo_round_enabled) {
             $lines[] = self::text('bafo', $locale);
+        }
+
+        // FEEDBACK_R1 §5.2: the issuer is blind until the close; both sides are told.
+        if ($competition->issuer_live_visibility === IssuerLiveVisibility::BlindUntilClose) {
+            $lines[] = self::text($issuer ? 'issuer_blind' : 'issuer_blind_participant', $locale);
         }
 
         $lines[] = self::text('server_time', $locale);
@@ -80,7 +85,74 @@ final class RulesSummary
             $lines[] = self::text("reserve_hidden.{$direction}", $locale, ['amount' => Money::format($competition->reserve_price_minor, $locale)]);
         }
 
+        // FEEDBACK_R1 §5.2 (item 2): every viewer, always the last line.
+        $lines[] = self::text('timing_changes', $locale);
+
         return $lines;
+    }
+
+    /**
+     * The key rules of the invitation e-mail (FEEDBACK_R1 §12.4): what participants see, the
+     * auto-extension, the blind issuer and the timing sentence (always last).
+     *
+     * @return list<string>
+     */
+    public static function invitationLines(Competition $competition, string $locale): array
+    {
+        $lines = [self::visibilityLine($competition, $locale)];
+        $autoExtend = self::autoExtendLine($competition, $locale);
+
+        if ($autoExtend !== null) {
+            $lines[] = $autoExtend;
+        }
+
+        if ($competition->issuer_live_visibility === IssuerLiveVisibility::BlindUntilClose) {
+            $lines[] = self::text('issuer_blind_participant', $locale);
+        }
+
+        $lines[] = self::timingChanges($locale);
+
+        return $lines;
+    }
+
+    private static function visibilityLine(Competition $competition, string $locale): string
+    {
+        $prices = $competition->show_prices ? 'with_prices' : 'without_prices';
+
+        return match ($competition->rank_visibility) {
+            RankVisibility::None => self::text('visibility_none', $locale),
+            RankVisibility::LeadingFlag => self::text("visibility_leading_flag.{$prices}", $locale),
+            RankVisibility::Full => self::text("visibility_full.{$prices}", $locale),
+        };
+    }
+
+    private static function autoExtendLine(Competition $competition, string $locale): ?string
+    {
+        if (! $competition->auto_extend_enabled || $competition->auto_extend_window_seconds === null
+            || $competition->auto_extend_by_seconds === null || $competition->auto_extend_max === null) {
+            return null;
+        }
+
+        $key = $competition->hard_stop_at !== null ? 'auto_extend_with_latest' : 'auto_extend';
+
+        return self::text($key, $locale, [
+            'window' => self::duration($competition->auto_extend_window_seconds, $locale),
+            'by' => self::duration($competition->auto_extend_by_seconds, $locale),
+            'max' => self::counted('times', $competition->auto_extend_max, $locale),
+            'latest' => $competition->hard_stop_at !== null ? DisplayTime::format($competition->hard_stop_at, $locale) : '',
+        ]);
+    }
+
+    /**
+     * The minimum improvement as text: an amount, or a percentage ("0.5%"); null without one.
+     */
+    public static function minStep(Competition $competition, string $locale): ?string
+    {
+        if ($competition->min_step_minor !== null) {
+            return Money::format($competition->min_step_minor, $locale);
+        }
+
+        return $competition->min_step_bps !== null ? self::percent($competition->min_step_bps).'%' : null;
     }
 
     /**

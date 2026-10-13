@@ -19,11 +19,17 @@ return [
         'title' => 'New :competition_type invitation',
         'body' => ':issuer_name invites you to take part in “:competition_title”.',
         'body_sponsored_suffix' => ' Participation fees are covered.',
+        // FEEDBACK_R1 §7.1.
+        'body_plan_suffix' => ' Joining requires an active subscription.',
     ],
 
     'competition_updated' => [
         'title' => 'Competition updated',
         'body' => 'The issuer updated “:competition_title”.',
+        // FEEDBACK_R1 §8.1: e-mailed for a schedule change while scheduled.
+        'mail_subject' => 'Competition schedule updated: :competition_title',
+        'mail_intro' => 'The issuer updated “:competition_title”, including its schedule. Review the updated details on BAFO. Changes to the competition timing may occur, so please follow your notifications on BAFO.',
+        'mail_action' => 'View the competition',
     ],
 
     'competition_opened' => [
@@ -44,6 +50,10 @@ return [
     'competition_extended' => [
         'title' => 'Closing time extended',
         'body' => 'The closing time of “:competition_title” was extended to :close_time.',
+        // FEEDBACK_R1 §8.1: e-mailed for manual and admin extensions.
+        'mail_subject' => 'Closing time extended: :competition_title',
+        'mail_intro' => 'The closing time of “:competition_title” was extended to :close_time. Changes to the competition timing may occur, so please follow your notifications on BAFO.',
+        'mail_action' => 'View the competition',
     ],
 
     'competition_closed' => [
@@ -129,6 +139,11 @@ return [
     'comment_created' => [
         'title' => 'New Q&A message',
         'body' => 'There is a new message in the Q&A of “:competition_title”.',
+        // FEEDBACK_R1 §9.2: by params.kind.
+        'body_question' => 'A new question arrived in “:competition_title”.',
+        'body_answer_public' => 'A new answer was published in the Q&A of “:competition_title”.',
+        'body_answer_private' => 'The issuer answered your question in “:competition_title”.',
+        'body_announcement' => 'New announcement from the issuer in “:competition_title”.',
     ],
 
     'invitation_joined' => [
@@ -232,10 +247,14 @@ return [
 
     'mail' => [
         'brand' => 'BAFO',
+        'tagline' => 'Best and Final Offer',
         'greeting' => 'Hello :name,',
         'salutation' => 'Regards,',
         'signature' => 'The BAFO team',
         'footer_reason' => 'You are receiving this e-mail because you have a BAFO account.',
+        'footer_reason_invited' => 'You are receiving this e-mail because this address was invited to BAFO.',
+        'footer_reason_request' => 'You are receiving this e-mail because you sent a quote request to BAFO.',
+        'footer_reason_leads' => 'You are receiving this e-mail because this address is set to receive BAFO quote requests.',
         'rights' => 'All rights reserved.',
     ],
 
@@ -276,6 +295,24 @@ return [
 
     'preview' => [
         'recipient_name' => 'Sara Alotaibi',
+        // FEEDBACK_R1 §12.3: /dev/mail-previews.
+        'title' => 'BAFO e-mail previews',
+        'intro' => 'Non-production environment. Sample data rendered through the real e-mails and theme; nothing is sent or stored.',
+        'groups' => [
+            'invitations' => 'Invitations',
+            'account' => 'Account',
+            'competitions' => 'Competition notifications',
+            'billing' => 'Billing',
+            'integrations' => 'Integrations',
+        ],
+    ],
+
+    // FEEDBACK_R1 §12.1: php artisan mail:test.
+    'mail_test' => [
+        'subject' => 'BAFO test e-mail',
+        'heading' => 'The test e-mail arrived',
+        'body' => 'If you can read this, BAFO sends e-mail successfully through :mailer.',
+        'note' => 'The operations team sent this e-mail to check the mail settings.',
     ],
 
     'enums' => [

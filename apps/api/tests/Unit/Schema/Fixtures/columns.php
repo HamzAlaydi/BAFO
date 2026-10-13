@@ -65,6 +65,12 @@ return [
     'vendor_category' => [
         'vendor_id', 'category_id',
     ],
+    'vendor_tags' => [
+        'id', 'public_id', 'organization_id', 'name', 'created_at', 'updated_at',
+    ],
+    'vendor_tag' => [
+        'vendor_id', 'vendor_tag_id', 'created_at',
+    ],
     'external_refs' => [
         'id', 'organization_id', 'refable_type', 'refable_id', 'system', 'type', 'value', 'number', 'url',
         'created_by_api_client_id', 'created_at', 'updated_at',
@@ -113,6 +119,7 @@ return [
         'final_window_started_at', 'closed_at', 'offers_opened_at', 'awarded_at', 'not_awarded_at',
         'cancelled_at', 'cancel_reason_id', 'cancel_note', 'cancelled_by_user_id', 'cancelled_by_admin_id',
         'not_awarded_reason_id', 'not_awarded_note', 'created_at', 'updated_at', 'deleted_at',
+        'issuer_live_visibility', 'qa_closes_at',
     ],
     'competition_extensions' => [
         'id', 'public_id', 'competition_id', 'kind', 'previous_close_at', 'new_close_at',
@@ -135,7 +142,7 @@ return [
     ],
     'comments' => [
         'id', 'public_id', 'competition_id', 'parent_id', 'author_user_id', 'author_organization_id',
-        'author_participant_id', 'is_issuer', 'body', 'created_at', 'updated_at',
+        'author_participant_id', 'is_issuer', 'body', 'created_at', 'updated_at', 'visibility', 'answered_at',
     ],
     'competition_live_states' => [
         'competition_id', 'version', 'last_seq', 'leader_participant_id', 'leader_offer_id',
@@ -145,7 +152,7 @@ return [
     'offers' => [
         'id', 'public_id', 'competition_id', 'participant_id', 'organization_id', 'submitted_by_user_id',
         'seq', 'stage', 'amount_minor', 'rank_key', 'accepted_at', 'idempotency_key', 'channel', 'ip',
-        'user_agent', 'outlier_confirmed', 'prev_hash', 'hash', 'created_at',
+        'user_agent', 'outlier_confirmed', 'prev_hash', 'hash', 'created_at', 'improved_best',
     ],
     'offer_voids' => [
         'id', 'public_id', 'offer_id', 'reason_id', 'note', 'voided_by_admin_id', 'created_at',
@@ -178,7 +185,13 @@ return [
     'plans' => [
         'id', 'public_id', 'code', 'name', 'description', 'features', 'seats', 'monthly_price_minor',
         'annual_price_minor', 'monthly_list_price_minor', 'annual_list_price_minor', 'is_custom',
-        'is_featured', 'is_active', 'sort_order', 'created_at', 'updated_at',
+        'is_featured', 'is_active', 'sort_order', 'created_at', 'updated_at', 'is_contact_only',
+    ],
+    'enterprise_leads' => [
+        'id', 'public_id', 'company_name', 'contact_name', 'email', 'phone', 'procurement_staff_count',
+        'users_count', 'procurement_value_minor', 'procurement_value_period', 'erp_system', 'erp_other',
+        'active_suppliers_count', 'approved_suppliers_count', 'budget_minor', 'timeline', 'message', 'locale',
+        'status', 'admin_notes', 'handled_by_admin_id', 'ip', 'user_agent', 'created_at', 'updated_at',
     ],
     'coupons' => [
         'id', 'public_id', 'code', 'kind', 'discount_type', 'percent_bps', 'amount_minor', 'balance_minor',

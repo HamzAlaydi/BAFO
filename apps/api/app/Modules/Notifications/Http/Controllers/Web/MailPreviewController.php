@@ -4,58 +4,92 @@ declare(strict_types=1);
 
 namespace App\Modules\Notifications\Http\Controllers\Web;
 
-use App\Modules\Identity\Models\User;
-use App\Modules\Notifications\Enums\DeliveryChannel;
-use App\Modules\Notifications\Enums\NotificationType;
 use App\Modules\Notifications\Support\Locales;
-use App\Modules\Notifications\Support\SampleNotifications;
-use Illuminate\Contracts\View\View;
+use App\Modules\Notifications\Support\MailPreviewGate;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Mail\Mailable;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Traits\Localizable;
 
 /**
- * Local mail preview (registered in the `local` environment only): `GET /dev/mail` lists the
- * catalogue types that send mail, `GET /dev/mail/{type}?locale=ar|en` renders one with sample
- * data through the real notification, layout and theme.
+ * The e-mail previews (FEEDBACK_R1 §12.3), never in production and elsewhere only when
+ * MailPreviewGate allows it (`local`, or `DEMO_MAIL_PREVIEW=true`):
+ *
+ *   GET /dev/mail-previews                         every registered e-mail, by group, with its subject
+ *   GET /dev/mail-previews/{key}?locale=ar|en       one e-mail rendered with sample data through the
+ *                                                  real mailable, layout and theme
+ *
+ * Sample data is built in memory: nothing is stored or sent. Responses are `noindex` and
+ * `no-store`.
  */
 final class MailPreviewController
 {
     use Localizable;
 
-    public function index(Request $request): View
-    {
-        $base = rtrim($request->url(), '/');
-        $links = [];
+    private const array HEADERS = [
+        'X-Robots-Tag' => 'noindex, nofollow',
+        'Cache-Control' => 'no-store, private',
+    ];
 
-        foreach (NotificationType::cases() as $type) {
-            if ($type->sends(DeliveryChannel::Mail)) {
-                $links[$type->value] = [
-                    'ar' => $base.'/'.$type->value.'?locale=ar',
-                    'en' => $base.'/'.$type->value.'?locale=en',
+    public function __construct(private readonly MailPreviewRegistry $registry) {}
+
+    public function index(Request $request): Response
+    {
+        abort_unless(MailPreviewGate::enabled(), 404);
+
+        $base = rtrim($request->url(), '/');
+        $groups = [];
+
+        foreach ($this->registry->grouped() as $group => $keys) {
+            foreach ($keys as $key) {
+                $groups[$group][$key] = [
+                    'ar' => $base.'/'.$key.'?locale=ar',
+                    'en' => $base.'/'.$key.'?locale=en',
+                    'subject_ar' => $this->subject($key, 'ar'),
+                    'subject_en' => $this->subject($key, 'en'),
                 ];
             }
         }
 
-        return view('notifications::preview.index', ['links' => $links]);
+        $html = $this->withLocale('ar', static fn (): string => view('notifications::preview.index', ['groups' => $groups])->render());
+
+        return new Response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8', ...self::HEADERS]);
     }
 
-    public function show(Request $request, string $type): Response
+    public function show(Request $request, string $key): Response
     {
-        $notificationType = NotificationType::tryFrom($type);
-
-        abort_if($notificationType === null || ! $notificationType->sends(DeliveryChannel::Mail), 404);
+        abort_unless(MailPreviewGate::enabled() && $this->registry->has($key), 404);
 
         $locale = Locales::normalize($request->query('locale') === null ? 'ar' : $request->string('locale')->toString());
 
-        $html = $this->withLocale($locale, static function () use ($notificationType, $locale): string {
-            $class = $notificationType->notificationClass();
-            $name = __('notifications.preview.recipient_name');
-            $recipient = new User(['name' => is_string($name) ? $name : '', 'locale' => $locale]);
+        $html = $this->withLocale($locale, fn (): string => self::render($this->registry->make($key, $locale), $locale));
 
-            return (string) $class::fromPayload(SampleNotifications::payload($notificationType))->toMail($recipient)->render();
+        return new Response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8', ...self::HEADERS]);
+    }
+
+    private function subject(string $key, string $locale): string
+    {
+        return $this->withLocale($locale, function () use ($key, $locale): string {
+            $mail = $this->registry->make($key, $locale);
+
+            if ($mail instanceof MailMessage) {
+                return (string) $mail->subject;
+            }
+
+            $mail->locale($locale);
+
+            return method_exists($mail, 'envelope') ? (string) $mail->envelope()->subject : (string) $mail->subject;
         });
+    }
 
-        return new Response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+    public static function render(Mailable|MailMessage $mail, string $locale): string
+    {
+        if ($mail instanceof MailMessage) {
+            return (string) $mail->render();
+        }
+
+        return $mail->locale($locale)->render();
     }
 }

@@ -11,6 +11,10 @@ import type { Competition, InviteeCompetition, ParticipationAccess } from '~/typ
  *
  * Join → the response is the participant projection: the context switches to it (so the parent
  * re-renders as participant and subscribes to the participant channel) and a toast confirms it.
+ *
+ * Without a plan (FEEDBACK_R1 §7.1) the invitation still shows, with the trial or subscribe action;
+ * once the trial starts the competition is refetched and the join dialog opens by itself when the
+ * server now says `join_required`. The «الأسئلة» tab (Q&A, §9.3) is reachable from the detail tabs.
  */
 const ctx = useCompetitionContext()
 const { t } = useI18n()
@@ -39,6 +43,12 @@ function onJoined(next: Competition): void {
 
 function onPlanRequired(next: ParticipationAccess | null): void {
   if (next) accessOverride.value = next
+}
+
+async function onTrialStarted(): Promise<void> {
+  accessOverride.value = null
+  await ctx.refetch()
+  if (access.value?.state === 'join_required' && competition.value?.permissions.can_join) joinOpen.value = true
 }
 
 async function decline(reason: string | null): Promise<void> {
@@ -103,8 +113,12 @@ async function decline(reason: string | null): Promise<void> {
         :competition-status="competition.status"
         :can-join="competition.permissions.can_join && access.state === 'join_required'"
         :can-decline="competition.permissions.can_decline"
+        :cta="access.cta ?? null"
+        :issuer-name="competition.issuer.name"
+        :close-at="competition.schedule.effective_close_at"
         @join="joinOpen = true"
         @decline="declineOpen = true"
+        @trial-started="onTrialStarted"
       />
     </div>
 

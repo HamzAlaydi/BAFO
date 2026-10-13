@@ -45,6 +45,8 @@ Route::prefix('competitions')->name('competitions.')->group(static function (): 
     Route::scopeBindings()->group(static function (): void {
         Route::get('{competition}/invitations', [CompetitionInvitationController::class, 'index'])->name('invitations.index');
         Route::post('{competition}/invitations', [CompetitionInvitationController::class, 'store'])->name('invitations.store');
+        // FEEDBACK_R1 §10.2: invite a supplier-book group in one click.
+        Route::post('{competition}/invitations/from-vendors', [CompetitionInvitationController::class, 'fromVendors'])->middleware('feature:vendor_directory')->name('invitations.from-vendors');
         Route::patch('{competition}/invitations/{invitation}', [CompetitionInvitationController::class, 'update'])->name('invitations.update');
         Route::delete('{competition}/invitations/{invitation}', [CompetitionInvitationController::class, 'destroy'])->name('invitations.destroy');
         Route::post('{competition}/invitations/{invitation}/resend', [CompetitionInvitationController::class, 'resend'])->name('invitations.resend');
@@ -55,8 +57,11 @@ Route::prefix('competitions')->name('competitions.')->group(static function (): 
         Route::delete('{competition}/attachments/{attachment}', [CompetitionAttachmentController::class, 'destroy'])->middleware('feature:attachments')->name('attachments.destroy');
     });
 
+    // FEEDBACK_R1 §9: the Q&A room (invitees included), thread visibility and the closing date.
     Route::get('{competition}/comments', [CompetitionCommentController::class, 'index'])->middleware('feature:qa_comments')->name('comments.index');
-    Route::post('{competition}/comments', [CompetitionCommentController::class, 'store'])->middleware('feature:qa_comments')->name('comments.store');
+    Route::post('{competition}/comments', [CompetitionCommentController::class, 'store'])->middleware(['feature:qa_comments', 'throttle:qa'])->name('comments.store');
+    Route::patch('{competition}/comments/{comment}', [CompetitionCommentController::class, 'update'])->middleware('feature:qa_comments')->scopeBindings()->name('comments.update');
+    Route::put('{competition}/qa', [CompetitionCommentController::class, 'qa'])->middleware('feature:qa_comments')->name('qa.update');
 });
 
 Route::prefix('invitations')->name('invitations.')->group(static function (): void {

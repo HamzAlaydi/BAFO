@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Modules\Notifications;
 
+use App\Modules\Identity\Models\User;
 use App\Modules\Notifications\Broadcasting\UserChannel;
 use App\Modules\Notifications\Channels\PushChannel;
+use App\Modules\Notifications\Console\Commands\MailTestCommand;
 use App\Modules\Notifications\Console\Commands\PruneDevicesCommand;
 use App\Modules\Notifications\Contracts\PushNotifier;
+use App\Modules\Notifications\Enums\DeliveryChannel;
+use App\Modules\Notifications\Enums\NotificationType;
 use App\Modules\Notifications\Http\Controllers\Web\MailAssetController;
 use App\Modules\Notifications\Http\Controllers\Web\MailPreviewController;
 use App\Modules\Notifications\Listeners\BroadcastNewNotification;
@@ -17,6 +21,7 @@ use App\Modules\Notifications\Listeners\NotifyAwardRevoked;
 use App\Modules\Notifications\Listeners\NotifyBafoRoundEnded;
 use App\Modules\Notifications\Listeners\NotifyBafoRoundStarted;
 use App\Modules\Notifications\Listeners\NotifyCommentPosted;
+use App\Modules\Notifications\Listeners\NotifyCommentVisibilityChanged;
 use App\Modules\Notifications\Listeners\NotifyCompetitionCancelled;
 use App\Modules\Notifications\Listeners\NotifyCompetitionClosed;
 use App\Modules\Notifications\Listeners\NotifyCompetitionClosingSoon;
@@ -46,6 +51,9 @@ use App\Modules\Notifications\Models\DeviceToken;
 use App\Modules\Notifications\Policies\DeviceTokenPolicy;
 use App\Modules\Notifications\Policies\NotificationPolicy;
 use App\Modules\Notifications\Services\LogPushNotifier;
+use App\Modules\Notifications\Support\MailPreviewGate;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
+use App\Modules\Notifications\Support\SampleNotifications;
 use App\Support\Modules\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Foundation\Application;
@@ -54,6 +62,7 @@ use Illuminate\Log\LogManager;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -68,8 +77,9 @@ use InvalidArgumentException;
  * theme (`resources/views/vendor/mail`).
  *
  * Contract bound here (§15.1): PushNotifier. Channel added: `push`. Broadcast channel: `user.{id}`.
- * HTTP routes: routes/app_v1/notifications.php. Web routes: the mail logo, and in `local` the
- * mail preview at /dev/mail.
+ * HTTP routes: routes/app_v1/notifications.php. Web routes: the mail logo and, outside production
+ * when MailPreviewGate allows it, the e-mail previews at /dev/mail-previews (FEEDBACK_R1 §12.3).
+ * Command: `mail:test` (§12.1).
  * Conventions (config, migrations, views, web routes): App\Support\Modules\ModuleServiceProvider.
  */
 final class NotificationsServiceProvider extends ModuleServiceProvider
@@ -93,6 +103,7 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
         'App\Modules\Competitions\Events\CompetitionCancelled' => NotifyCompetitionCancelled::class,
         'App\Modules\Competitions\Events\CompetitionClosedWithoutAward' => NotifyCompetitionNotAwarded::class,
         'App\Modules\Competitions\Events\CommentPosted' => NotifyCommentPosted::class,
+        'App\Modules\Competitions\Events\CommentVisibilityChanged' => NotifyCommentVisibilityChanged::class,
         'App\Modules\Competitions\Events\InvitationJoined' => NotifyInvitationJoined::class,
         'App\Modules\Competitions\Events\InvitationDeclined' => NotifyInvitationDeclined::class,
         'App\Modules\Bidding\Events\OfferAccepted' => NotifyOfferAccepted::class,
@@ -125,6 +136,8 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
     public function register(): void
     {
         parent::register();
+
+        $this->app->singleton(MailPreviewRegistry::class);
 
         $this->app->singleton(PushNotifier::class, static function (Application $app): PushNotifier {
             $driver = config('bafo.notifications.push.driver', 'log');
@@ -164,9 +177,10 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
         });
 
         $this->registerWebRoutes();
+        $this->registerMailPreviews();
 
         if ($this->app->runningInConsole()) {
-            $this->commands([PruneDevicesCommand::class]);
+            $this->commands([PruneDevicesCommand::class, MailTestCommand::class]);
         }
 
         $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
@@ -188,11 +202,67 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
         Route::get(is_string($logoPath) ? $logoPath : 'mail/brand/bafo-mark.png', [MailAssetController::class, 'logo'])
             ->name('notifications.mail.logo');
 
-        if ($this->app->environment('local')) {
-            Route::middleware('web')->prefix('dev/mail')->name('notifications.mail-preview.')->group(static function (): void {
-                Route::get('/', [MailPreviewController::class, 'index'])->name('index');
-                Route::get('{type}', [MailPreviewController::class, 'show'])->name('show');
-            });
+        if (MailPreviewGate::enabled()) {
+            self::registerMailPreviewRoutes();
         }
+    }
+
+    /**
+     * `/dev/mail-previews` (FEEDBACK_R1 §12.3), only while MailPreviewGate allows it; the former
+     * local `/dev/mail` is a permanent redirect to it. Public so tests can register the routes
+     * after switching the environment.
+     */
+    public static function registerMailPreviewRoutes(): void
+    {
+        Route::middleware('web')->prefix('dev/mail-previews')->name('notifications.mail-preview.')->group(static function (): void {
+            Route::get('/', [MailPreviewController::class, 'index'])->name('index');
+            Route::get('{key}', [MailPreviewController::class, 'show'])->where('key', '[a-z0-9_.]+')->name('show');
+        });
+
+        Route::permanentRedirect('dev/mail', '/dev/mail-previews')->name('notifications.mail-preview.legacy');
+        Route::permanentRedirect('dev/mail/{any}', '/dev/mail-previews')->where('any', '.*')->name('notifications.mail-preview.legacy-show');
+    }
+
+    /**
+     * The catalogue notifications that send mail (FEEDBACK_R1 §12.3), rendered through the real
+     * notification with sample parameters. Factories are only called by the preview page.
+     */
+    private function registerMailPreviews(): void
+    {
+        $this->callAfterResolving(MailPreviewRegistry::class, static function (MailPreviewRegistry $registry): void {
+            self::registerNotificationPreviews($registry);
+        });
+    }
+
+    private static function registerNotificationPreviews(MailPreviewRegistry $registry): void
+    {
+        foreach (NotificationType::cases() as $type) {
+            if (! $type->sends(DeliveryChannel::Mail)) {
+                continue;
+            }
+
+            $registry->register(
+                $type->value,
+                self::previewGroup($type),
+                static function (string $locale) use ($type): MailMessage {
+                    $name = __('notifications.preview.recipient_name', [], $locale);
+                    $recipient = new User(['name' => is_string($name) ? $name : '', 'locale' => $locale]);
+
+                    return $type->notificationClass()::fromPayload(SampleNotifications::payload($type))->toMail($recipient);
+                },
+            );
+        }
+    }
+
+    private static function previewGroup(NotificationType $type): string
+    {
+        return match (true) {
+            str_starts_with($type->value, 'subscription.'), str_starts_with($type->value, 'payment.'),
+            str_starts_with($type->value, 'invoice.'), str_starts_with($type->value, 'sponsorship.'),
+            str_starts_with($type->value, 'voucher.') => 'billing',
+            str_starts_with($type->value, 'webhook.'), str_starts_with($type->value, 'import.'),
+            str_starts_with($type->value, 'export.') => 'integrations',
+            default => 'competitions',
+        };
     }
 }

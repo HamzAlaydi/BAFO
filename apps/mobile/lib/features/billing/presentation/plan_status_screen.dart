@@ -66,6 +66,11 @@ class _PlanStatusView extends StatelessWidget {
                   message: l10n.billingStatusNoPlan,
                 ),
               const SizedBox(height: BafoSpacing.md),
+              PlanFeaturesCard(
+                features: status.features,
+                ownPlan: status.hasPlan && status.features.isNotEmpty,
+              ),
+              const SizedBox(height: BafoSpacing.md),
               InfoNotice(message: l10n.billingManagedOnWeb),
               if (!highlightInvoices) ...[
                 const SizedBox(height: BafoSpacing.md),
@@ -161,4 +166,77 @@ class _PlanCard extends StatelessWidget {
         SubscriptionStatus.cancelled => l10n.billingSubscriptionCancelled,
         SubscriptionStatus.unknown => l10n.billingSubscriptionUnknown,
       };
+}
+
+
+/// The feature lines (FEEDBACK_R1.md §11.1): the current plan's own lines
+/// from `GET /plans`, else BAFO's six platform lines. Information only: no
+/// price, plan list or link (SCREENS.md §3.2).
+class PlanFeaturesCard extends StatelessWidget {
+  const PlanFeaturesCard({
+    required this.features,
+    required this.ownPlan,
+    super.key,
+  });
+
+  /// Server-localised lines of the organisation's plan (may be empty).
+  final List<String> features;
+  final bool ownPlan;
+
+  /// The six platform lines, AR and EN (§11.1, item 16).
+  static List<String> platformFeatures(AppLocalizations l10n) => [
+    l10n.billingFeatureGovernance,
+    l10n.billingFeatureReverseAuctions,
+    l10n.billingFeatureForwardAuctions,
+    l10n.billingFeatureSuppliers,
+    l10n.billingFeatureReports,
+    l10n.billingFeatureCommunication,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final lines = ownPlan ? features : platformFeatures(l10n);
+    return BafoCard(
+      key: const Key('billing.features'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              ownPlan
+                  ? l10n.billingPlanFeaturesTitle
+                  : l10n.billingPlatformFeaturesTitle,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(height: BafoSpacing.sm),
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: BafoSpacing.sm),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // The green logo chevron as the bullet (§11.1).
+                  const Padding(
+                    padding: EdgeInsetsDirectional.only(top: 3),
+                    child: BrandChevron(
+                      shape: ChevronShape.down,
+                      tone: ChevronTone.green,
+                      size: 14,
+                    ),
+                  ),
+                  const SizedBox(width: BafoSpacing.sm),
+                  Expanded(
+                    child: Text(line, style: theme.textTheme.bodyMedium),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

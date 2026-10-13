@@ -12,11 +12,18 @@ import 'fakes.dart';
 /// The release-scope flags of RELEASE_SCOPE.md §1.3 as test fixtures. The
 /// app itself never holds this table: it reads `features.flags` only.
 abstract final class ScopeFlags {
-  /// Scope `core`: the always-on flags only.
+  /// Scope `core` after FEEDBACK_R1.md §3: the always-on flags plus the
+  /// round-1 core features (supplier book, sponsorship, dark mode, extend,
+  /// supplier import).
   static final FeatureFlags core = FeatureFlags({
     Feature.qaComments: true,
     Feature.attachments: true,
     Feature.cancelCompetition: true,
+    Feature.vendorDirectory: true,
+    Feature.sponsorship: true,
+    Feature.darkMode: true,
+    Feature.extendCompetition: true,
+    Feature.supplierImport: true,
   });
 
   /// Scope `full`: everything built is on; the reserved flags stay off.

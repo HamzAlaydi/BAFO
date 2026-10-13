@@ -4,7 +4,8 @@ import { fetchPlans, startTrial } from '~/services/billing'
 import type { BillingInterval, Plan } from '~/types/api/billing'
 
 /**
- * W31 Plans · `/dashboard/billing/plans` (every user; the CTA needs `billing.purchase`; SCREENS §2.4).
+ * W31 Plans · `/dashboard/billing/plans` (every user; the CTA needs `billing.purchase`; SCREENS §2.4;
+ * the enterprise plan's «اطلب عرض سعر» links to W44 for everyone, FEEDBACK_R1 §11.2).
  * `GET /plans` with the interval toggle, a card per plan (server prices excl. VAT, list price
  * struck through, "Current plan"), and the custom plan with a live server quote. The CTA opens
  * checkout (W32) with `plan`, `interval`, `seats` and the optional `?return=` (invitee prompts, F8).
@@ -52,7 +53,11 @@ async function load(): Promise<void> {
 
 onMounted(load)
 
-const fixedPlans = computed(() => plans.value.filter(plan => !plan.is_custom))
+// The contact-only enterprise plan is listed last (FEEDBACK_R1 §11.2): «اطلب عرض سعر».
+const fixedPlans = computed(() => {
+  const fixed = plans.value.filter(plan => !plan.is_custom)
+  return [...fixed.filter(plan => !plan.is_contact_only), ...fixed.filter(plan => plan.is_contact_only)]
+})
 const customPlan = computed(() => plans.value.find(plan => plan.is_custom && plan.custom) ?? null)
 
 // The trial (ARCHITECTURE §13.3) is offered where plans are chosen; the server decides availability.
@@ -207,7 +212,17 @@ function ctaLabel(plan: Plan): string {
           >
             <template #action="{ available }">
               <UiButton
-                v-if="canPurchase"
+                v-if="plan.is_contact_only"
+                block
+                variant="outline"
+                to="/enterprise"
+                :icon-end="forward"
+                data-testid="plan-request-quote"
+              >
+                {{ t('billing.plans.request_quote') }}
+              </UiButton>
+              <UiButton
+                v-else-if="canPurchase"
                 block
                 :variant="plan.is_featured ? 'primary' : 'secondary'"
                 :disabled="!available"

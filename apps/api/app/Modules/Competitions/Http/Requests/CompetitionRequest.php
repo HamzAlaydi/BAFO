@@ -112,6 +112,7 @@ abstract class CompetitionRequest extends FormRequest
             'rules.bafo_round.duration_minutes' => ['sometimes', 'nullable', 'integer'],
             'rules.min_participants' => ['sometimes', 'integer'],
             'rules.result_publication' => ['sometimes', Rule::in(['none', 'outcome_only', 'outcome_and_amount'])],
+            'rules.issuer_live_visibility' => ['sometimes', Rule::in(['blind_until_close', 'live'])],
             'bidding_opens_at' => ['sometimes', 'nullable', 'date'],
             'scheduled_close_at' => ['sometimes', 'nullable', 'date'],
             'external_refs' => ['sometimes', 'array', 'max:20'],
@@ -159,7 +160,7 @@ abstract class CompetitionRequest extends FormRequest
      * | `sealed_format`        | `format = sealed`                                                |
      * | `bafo_round`           | `rules.bafo_round.enabled = true`                                |
      * | `final_pricing_window` | `rules.final_window_minutes != null`                             |
-     * | `advanced_rules`       | `rules.reserve_price_minor != null`, `rules.amount_granularity_minor = 1`, `rules.result_publication` / `rules.min_participants` other than the preset's value |
+     * | `advanced_rules`       | `rules.reserve_price_minor != null`, `rules.amount_granularity_minor = 1`, `rules.result_publication` / `rules.min_participants` other than the preset's value, `rules.issuer_live_visibility = live` (FEEDBACK_R1 §5.1) |
      * | (any of the above)     | a `preset_code` that `GET /lookups` does not offer (Lookups::presetAvailable) |
      *
      * Existing records keep saving (§0): on `PATCH` a value the competition already has is
@@ -208,12 +209,28 @@ abstract class CompetitionRequest extends FormRequest
     }
 
     /**
+     * FEEDBACK_R1 §5.1 (D-R1-01): the issuer's live view is an `advanced_rules` option; in core the
+     * issuer stays blind until the close. A competition that already has `live` keeps saving.
+     *
+     * @param  array<array-key, mixed>  $rules
+     */
+    private function refuseIssuerLiveView(Validator $validator, array $rules, ?Competition $current): void
+    {
+        if (($rules['issuer_live_visibility'] ?? null) === 'live'
+            && $current?->issuer_live_visibility->value !== 'live') {
+            FeatureRefusals::refuseField($validator, 'rules.issuer_live_visibility');
+        }
+    }
+
+    /**
      * The `advanced_rules` row of refuseHiddenFeatures().
      *
      * @param  array<array-key, mixed>  $rules
      */
     private function refuseAdvancedRules(Validator $validator, array $rules, ?Competition $current): void
     {
+        $this->refuseIssuerLiveView($validator, $rules, $current);
+
         if (($rules['reserve_price_minor'] ?? null) !== null
             && ($current === null || self::differs($rules['reserve_price_minor'], $current->reserve_price_minor))) {
             FeatureRefusals::refuseField($validator, 'rules.reserve_price_minor');

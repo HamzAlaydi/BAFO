@@ -14,6 +14,20 @@ return [
         'auction' => 'Auction',
     ],
     'enums' => [
+        'invitation_mail_variant' => [
+            'subscriber' => 'Subscriber',
+            'non_subscriber' => 'Non-subscriber',
+            'sponsored' => 'Fees covered',
+            'unknown_email' => 'Unregistered e-mail',
+        ],
+        'issuer_live_visibility' => [
+            'blind_until_close' => 'Hidden until closing',
+            'live' => 'Live during the competition',
+        ],
+        'comment_visibility' => [
+            'public' => 'Published to everyone',
+            'private' => 'Private',
+        ],
         'competition_source' => [
             'web' => 'Web',
             'ios' => 'iOS',
@@ -91,6 +105,7 @@ return [
     ],
     // Error messages of the codes in CONVENTIONS §8.4 (and the module's own uses of shared codes).
     'errors' => [
+        'no_vendors_matched' => 'No matching suppliers left to invite.',
         'competition_not_editable' => 'This field or action is not allowed in the current status of the competition.',
         'issuer_plan_required' => 'You need an active plan to create or publish a competition.',
         'auction_not_enabled' => 'Auctions are not enabled for your organisation.',
@@ -105,7 +120,8 @@ return [
         'already_participating' => 'Your organisation has already joined this competition.',
         'terms_not_accepted' => 'You must accept the competition terms to join.',
         'not_a_participant' => 'This action is available to joined participants only.',
-        'comments_closed' => 'Questions are open only until the competition closes.',
+        'comments_closed' => 'The Q&A room is closed.',
+        'qa_closes_at_invalid' => 'Choose a time after now and before :max.',
         'report_not_available' => 'The report is available after the competition closes.',
         'results_not_available' => 'The results are available after the competition closes.',
         'external_ref_conflict' => 'This external identifier is already used by another record.',
@@ -114,6 +130,8 @@ return [
 
     // Field messages of the rules (ARCHITECTURE §7.2) and of the requests.
     'validation' => [
+        'qa_question_only' => 'Only participants\' questions can change visibility.',
+        'prices_need_rank' => 'To show prices, choose to show the rank or the leading status.',
         'sealed_must_beat' => 'A sealed competition has no minimum-improvement rule.',
         'sealed_rank_visibility' => 'A sealed competition does not show a rank.',
         'sealed_show_prices' => 'A sealed competition does not show prices.',
@@ -156,6 +174,10 @@ return [
     ],
 
     'attributes' => [
+        'tag_ids' => 'Tags',
+        'visibility' => 'Visibility',
+        'qa_closes_at' => 'Q&A closing time',
+        'issuer_live_visibility' => 'What the issuer sees during the competition',
         'title' => 'title',
         'description' => 'description',
         'category_id' => 'category',
@@ -250,20 +272,60 @@ return [
             'tender' => 'The target price (:amount) is hidden from participants.',
             'auction' => 'The reserve price (:amount) is hidden from participants.',
         ],
+        // FEEDBACK_R1 §5.2.
+        'issuer_blind' => 'You will not see prices, rankings or bidder identities before closing; you will see activity signals only.',
+        'issuer_blind_participant' => 'The issuer does not see prices or rankings before closing.',
+        'timing_changes' => 'Changes to the competition timing may occur, so please follow your notifications.',
     ],
 
     // The competition invitation e-mail (ARCHITECTURE §11.5).
     'mail' => [
         'invitation' => [
-            'subject' => 'Invitation to a :competition_type: :competition_title',
+            'subject' => ':issuer invites you to a :competition_type: :title',
             'greeting' => 'Hello,',
             'greeting_named' => 'Hello :name,',
-            'intro' => ':issuer_name invites you to take part in the :competition_type “:competition_title” on BAFO.',
-            'reference' => 'Reference: :reference',
-            'closes_at' => 'Closes at: :close_time (KSA time)',
-            'sponsored' => 'Participation fees are covered by the issuer.',
-            'action' => 'View the invitation',
+            'intro' => ':issuer invites you to take part in the :competition_type “:title” on BAFO.',
+            'details_heading' => 'Competition details',
+            'rows' => [
+                'issuer' => 'Inviting organisation',
+                'type' => 'Type',
+                'reference' => 'Reference',
+                'category' => 'Category',
+                'region' => 'Region',
+                'opens' => 'Offers open',
+                'closes' => 'Closes',
+                'start_price' => [
+                    'tender' => 'Ceiling price',
+                    'auction' => 'Opening price',
+                ],
+                'min_step' => 'Minimum improvement',
+            ],
+            'verified' => 'Verified',
+            'type_value' => [
+                'tender' => 'Tender · lowest price wins',
+                'auction' => 'Auction · highest price wins',
+            ],
+            'opens_on_publish' => 'As soon as it is published',
+            'riyadh_time' => ':time (Riyadh time)',
+            'rules_heading' => 'Key rules',
+            'variant' => [
+                'subscriber' => 'Your company has an active BAFO subscription, so you can join directly.',
+                'non_subscriber' => 'Accepting the invitation and entering the competition requires an active BAFO subscription. Start the free trial or subscribe, then join before the competition closes.',
+                'unknown_prefix' => 'Create your company account on BAFO. ',
+                'sponsored' => ':issuer covers your participation fees for this competition, so you do not need a subscription to join it. The coverage applies to this competition only.',
+            ],
+            'cta' => [
+                'open_competition' => 'Open the competition',
+                'start_trial' => 'Start free trial',
+                'subscribe' => 'Subscribe and join',
+                'create_account' => 'Create an account and start the free trial',
+                'open_invitation' => 'Open the invitation',
+            ],
+            'join_any_time' => 'You can join at any time until the competition closes.',
+            'timing_changes' => 'Changes to the competition timing may occur, so please follow your notifications.',
             'decline' => 'Decline the invitation',
+            'personal' => 'This invitation is personal; please do not forward it.',
+            'support' => 'Need help? :contacts',
             'outro' => 'If you did not expect this invitation, you can ignore this e-mail.',
         ],
     ],

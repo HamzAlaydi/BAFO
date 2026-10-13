@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:bafo/core/api/api_exception.dart';
 import 'package:bafo/core/l10n/l10n.dart';
 import 'package:bafo/core/realtime/competition_channel_hub.dart';
+import 'package:bafo/core/realtime/unread_count_cubit.dart';
 import 'package:bafo/core/session/session_cubit.dart';
 import 'package:bafo/core/theme/spacing.dart';
 import 'package:bafo/core/time/bafo_date_format.dart';
@@ -15,12 +17,15 @@ import 'package:bafo/widgets/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// M31: the Q&A of a competition for participants and the issuer.
+/// M31: the Q&A room of a competition (FEEDBACK_R1.md §9) for the issuer,
+/// participants and invitees.
 ///
 /// Authors appear exactly as the server projects them: the issuer by name
 /// with the «طارح المنافسة» badge; the viewer's own organisation as «أنتم»;
-/// other participants by alias only («المتنافس 3»), with the organisation
-/// name only where the payload carries it (the issuer's view).
+/// other participants as «أحد المتنافسين» (no alias, no name); the issuer
+/// sees aliases and names. Questions are private until the issuer answers
+/// them publicly; each thread shows its visibility. The owner or admin sets
+/// the room's closing date (M64).
 class QaScreen extends StatelessWidget {
   const QaScreen({required this.competitionId, super.key});
 
@@ -52,6 +57,14 @@ class _QaProviderState extends State<_QaProvider> {
     super.dispose();
   }
 
+  static Stream<Map<String, dynamic>>? _notifications(BuildContext context) {
+    try {
+      return context.read<UnreadCountCubit>().notificationCreated;
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (context) => QaBloc(
@@ -61,6 +74,7 @@ class _QaProviderState extends State<_QaProvider> {
       competitionId: widget.competitionId,
       organizationId: context.read<SessionCubit>().state.me?.organization.id,
       isReaderAway: () => _away,
+      notifications: _notifications(context),
     )..add(const QaStarted()),
     child: _QaView(scroll: _scroll),
   );
@@ -111,11 +125,16 @@ class _QaViewState extends State<_QaView> {
                 ? QaComposeMode.announcement
                 : QaComposeMode.question),
       parentId: replyTo?.id,
+      // §9.1: the issuer chooses public or private per answer to a
+      // question (announcement threads are public anyway).
+      issuerReply: state.isIssuer && replyTo != null && replyTo.isQuestion,
     );
     if (!mounted) return;
     switch (posted) {
       case QaComposePosted(:final comment):
         bloc.add(QaCommentPosted(comment));
+        // A public answer publishes the thread: reload its visibility.
+        if (replyTo != null && state.isIssuer) bloc.add(const QaRefreshed());
         BafoToast.success(
           context,
           replyTo != null
@@ -130,14 +149,48 @@ class _QaViewState extends State<_QaView> {
     }
   }
 
+  Future<void> _settings(QaLoaded state) async {
+    final l10n = context.l10n;
+    final saved = await showQaSettingsSheet(
+      context,
+      competitionId: state.competition.id,
+      comments: context.read<CommentsRepository>(),
+      closesAt: state.qa?.closesAt ?? state.competition.qa?.closesAt,
+    );
+    if (saved == null || !mounted) return;
+    context.read<QaBloc>().add(QaSettingsSaved(saved));
+    BafoToast.success(context, l10n.qaSettingsSaved);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return BlocBuilder<QaBloc, QaState>(
+    return BlocConsumer<QaBloc, QaState>(
+      listenWhen: (previous, current) =>
+          current is QaLoaded &&
+          current.actionError != null &&
+          (previous is! QaLoaded ||
+              previous.actionError != current.actionError),
+      listener: (context, state) {
+        if (state is QaLoaded && state.actionError != null) {
+          BafoToast.error(context, errorMessage(l10n, state.actionError));
+        }
+      },
       builder: (context, state) {
         final loaded = state is QaLoaded ? state : null;
         return Scaffold(
-          appBar: BafoAppBar(title: l10n.qaTitle),
+          appBar: BafoAppBar(
+            title: l10n.qaTitle,
+            actions: [
+              if (loaded != null && loaded.canManageQa)
+                IconButton(
+                  key: const Key('qa-settings'),
+                  tooltip: l10n.qaSettingsTitle,
+                  icon: const Icon(Icons.tune_rounded),
+                  onPressed: () => unawaited(_settings(loaded)),
+                ),
+            ],
+          ),
           floatingActionButton: loaded != null && loaded.canComment
               ? FloatingActionButton.extended(
                   key: const Key('qa-compose'),
@@ -176,6 +229,9 @@ class _QaViewState extends State<_QaView> {
                     scroll: widget.scroll,
                     onReply: (thread) =>
                         unawaited(_compose(state, replyTo: thread)),
+                    onPublish: (thread) => context.read<QaBloc>().add(
+                      QaThreadPublished(thread.id),
+                    ),
                   ),
                 ),
                 if (state.unseen > 0)
@@ -223,17 +279,21 @@ class _Threads extends StatelessWidget {
     required this.state,
     required this.scroll,
     required this.onReply,
+    required this.onPublish,
   });
 
   final QaLoaded state;
   final ScrollController scroll;
   final ValueChanged<Comment> onReply;
+  final ValueChanged<Comment> onPublish;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final closed = !state.canComment;
-    final header = closed ? 1 : 0;
+    // Closed is the room's window (FEEDBACK_R1.md §9.1), not a viewer who
+    // may only read.
+    final closed = !state.roomOpen;
+    const header = 1;
     final footer = state.hasMore || state.loadMoreError != null ? 1 : 0;
     if (state.threads.isEmpty) {
       return ListView(
@@ -241,7 +301,7 @@ class _Threads extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: BafoSpacing.pagePadding,
         children: [
-          if (closed) const _ClosedNotice(),
+          _QaHeader(state: state, closed: closed),
           const SizedBox(height: BafoSpacing.xl),
           EmptyState(
             icon: Icons.forum_outlined,
@@ -263,7 +323,7 @@ class _Threads extends StatelessWidget {
       itemCount: header + state.threads.length + footer,
       separatorBuilder: (_, _) => const SizedBox(height: BafoSpacing.md),
       itemBuilder: (context, index) {
-        if (closed && index == 0) return const _ClosedNotice();
+        if (index == 0) return _QaHeader(state: state, closed: closed);
         final position = index - header;
         if (position >= state.threads.length) {
           if (state.loadMoreError != null) {
@@ -293,24 +353,82 @@ class _Threads extends StatelessWidget {
           key: ValueKey(thread.id),
           thread: thread,
           highlighted: state.highlighted,
+          showUnanswered: state.isIssuer,
+          publishing: state.publishing.contains(thread.id),
           onReply: state.canReplyTo(thread) ? () => onReply(thread) : null,
+          onPublish: state.canPublish(thread) ? () => onPublish(thread) : null,
         );
       },
     );
   }
 }
 
-class _ClosedNotice extends StatelessWidget {
-  const _ClosedNotice();
+/// The room's state above the threads: the issuer's filter, and whether
+/// (and until when) the room is open.
+class _QaHeader extends StatelessWidget {
+  const _QaHeader({required this.state, required this.closed});
+
+  final QaLoaded state;
+  final bool closed;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return InfoNotice(
-      tone: StatusTone.neutral,
-      icon: Icons.lock_outline_rounded,
-      title: l10n.qaClosedTitle,
-      message: l10n.qaClosedBody,
+    final closesAt = state.closesAt;
+    final language = context.languageCode;
+    final children = <Widget>[
+      if (state.isIssuer)
+        Wrap(
+          spacing: BafoSpacing.sm,
+          runSpacing: BafoSpacing.xs,
+          children: [
+            ChoiceChip(
+              key: const Key('qa-filter-all'),
+              label: Text(l10n.qaFilterAll),
+              selected: state.filter == QaFilter.all,
+              onSelected: (_) => context.read<QaBloc>().add(
+                const QaFilterChanged(QaFilter.all),
+              ),
+            ),
+            ChoiceChip(
+              key: const Key('qa-filter-unanswered'),
+              label: Text(l10n.qaFilterUnanswered(state.unansweredCount)),
+              selected: state.filter == QaFilter.unanswered,
+              onSelected: (_) => context.read<QaBloc>().add(
+                const QaFilterChanged(QaFilter.unanswered),
+              ),
+            ),
+          ],
+        ),
+      if (closed)
+        InfoNotice(
+          key: const Key('qa-closed'),
+          tone: StatusTone.neutral,
+          icon: Icons.lock_outline_rounded,
+          title: l10n.qaClosedTitle,
+          message: closesAt != null && !state.roomOpen
+              ? l10n.qaClosedOn(
+                  BafoDateFormat.deadline(closesAt, language, l10n),
+                )
+              : l10n.qaClosedBody,
+        )
+      else if (closesAt != null)
+        Text(
+          l10n.qaOpenUntil(BafoDateFormat.deadline(closesAt, language, l10n)),
+          key: const Key('qa-open-until'),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+    ];
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, child) in children.indexed) ...[
+          if (index > 0) const SizedBox(height: BafoSpacing.sm),
+          child,
+        ],
+      ],
     );
   }
 }
@@ -330,7 +448,12 @@ String qaAuthorLabel(AppLocalizations l10n, CommentAuthor author) =>
           name,
         ),
         (final int alias, null) => l10n.qaAuthorParticipant(alias),
-        _ => l10n.qaAuthorUnknown,
+        // FEEDBACK_R1.md §9.1: others see neither alias nor name.
+        _ => l10n.qaAuthorAParticipant,
+      },
+      CommentAuthorKind.invitee => switch (author.organizationName) {
+        final String name => l10n.qaAuthorInvitee(name),
+        null => l10n.qaAuthorAParticipant,
       },
       CommentAuthorKind.unknown => l10n.qaAuthorUnknown,
     };
@@ -341,12 +464,22 @@ class QaThreadTile extends StatelessWidget {
     required this.thread,
     this.highlighted = const {},
     this.onReply,
+    this.onPublish,
+    this.showUnanswered = false,
+    this.publishing = false,
     super.key,
   });
 
   final Comment thread;
   final Set<String> highlighted;
   final VoidCallback? onReply;
+
+  /// The issuer publishes this private question (§9.3).
+  final VoidCallback? onPublish;
+
+  /// The issuer's «بلا إجابة» pill.
+  final bool showUnanswered;
+  final bool publishing;
 
   @override
   Widget build(BuildContext context) {
@@ -371,6 +504,33 @@ class QaThreadTile extends StatelessWidget {
                   )
                 : null,
           ),
+          if (thread.isQuestion) ...[
+            const SizedBox(height: BafoSpacing.xs),
+            Wrap(
+              spacing: BafoSpacing.xs,
+              runSpacing: BafoSpacing.xs,
+              children: [
+                thread.isPrivate
+                    ? StatusPill(
+                        key: ValueKey('qa-private-${thread.id}'),
+                        label: l10n.qaVisibilityPrivate,
+                        icon: Icons.lock_outline_rounded,
+                      )
+                    : StatusPill(
+                        key: ValueKey('qa-public-${thread.id}'),
+                        label: l10n.qaVisibilityPublic,
+                        tone: StatusTone.info,
+                        icon: Icons.public_rounded,
+                      ),
+                if (showUnanswered && thread.isUnanswered)
+                  StatusPill(
+                    label: l10n.qaUnanswered,
+                    tone: StatusTone.warning,
+                    icon: Icons.help_outline_rounded,
+                  ),
+              ],
+            ),
+          ],
           if (thread.replies.isNotEmpty) ...[
             const SizedBox(height: BafoSpacing.sm),
             Semantics(
@@ -405,14 +565,26 @@ class QaThreadTile extends StatelessWidget {
               ),
             ),
           ],
-          if (onReply != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: BafoButton.text(
-                label: l10n.qaReplyAction,
-                icon: Icons.reply_rounded,
-                onPressed: onReply,
-              ),
+          if (onReply != null || onPublish != null)
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: BafoSpacing.xs,
+              children: [
+                if (onPublish != null)
+                  BafoButton.text(
+                    key: ValueKey('qa-publish-${thread.id}'),
+                    label: l10n.qaPublishAction,
+                    icon: Icons.public_rounded,
+                    loading: publishing,
+                    onPressed: publishing ? null : onPublish,
+                  ),
+                if (onReply != null)
+                  BafoButton.text(
+                    label: l10n.qaReplyAction,
+                    icon: Icons.reply_rounded,
+                    onPressed: onReply,
+                  ),
+              ],
             ),
         ],
       ),
@@ -514,6 +686,7 @@ Future<QaComposeResult?> showQaComposeSheet(
   required CommentsRepository comments,
   required QaComposeMode mode,
   String? parentId,
+  bool issuerReply = false,
 }) {
   final l10n = context.l10n;
   return showBafoBottomSheet<QaComposeResult>(
@@ -529,15 +702,18 @@ Future<QaComposeResult?> showQaComposeSheet(
         competitionId: competitionId,
         parentId: parentId,
       ),
-      child: _ComposeSheet(mode: mode),
+      child: _ComposeSheet(mode: mode, issuerReply: issuerReply),
     ),
   );
 }
 
 class _ComposeSheet extends StatefulWidget {
-  const _ComposeSheet({required this.mode});
+  const _ComposeSheet({required this.mode, this.issuerReply = false});
 
   final QaComposeMode mode;
+
+  /// The issuer answers a question: public (default) or private.
+  final bool issuerReply;
 
   @override
   State<_ComposeSheet> createState() => _ComposeSheetState();
@@ -546,6 +722,7 @@ class _ComposeSheet extends StatefulWidget {
 class _ComposeSheetState extends State<_ComposeSheet> {
   final TextEditingController _body = TextEditingController();
   final GlobalKey<FormState> _form = GlobalKey<FormState>();
+  CommentVisibility _visibility = CommentVisibility.public;
 
   @override
   void dispose() {
@@ -555,7 +732,12 @@ class _ComposeSheetState extends State<_ComposeSheet> {
 
   void _send() {
     if (!(_form.currentState?.validate() ?? false)) return;
-    unawaited(context.read<QaComposerCubit>().post(_body.text));
+    unawaited(
+      context.read<QaComposerCubit>().post(
+        _body.text,
+        visibility: widget.issuerReply ? _visibility : null,
+      ),
+    );
   }
 
   @override
@@ -587,7 +769,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                   QaComposeMode.reply => l10n.qaReplyLabel,
                 },
                 helperText: widget.mode == QaComposeMode.question
-                    ? l10n.qaQuestionHelper
+                    ? l10n.qaComposerNote
                     : null,
                 controller: _body,
                 required: true,
@@ -601,6 +783,33 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                     ? l10n.validationRequired
                     : null,
               ),
+              if (widget.issuerReply) ...[
+                const SizedBox(height: BafoSpacing.md),
+                RadioGroup<CommentVisibility>(
+                  groupValue: _visibility,
+                  onChanged: (value) {
+                    if (value != null && !busy) {
+                      setState(() => _visibility = value);
+                    }
+                  },
+                  child: Column(
+                    children: [
+                      RadioListTile<CommentVisibility>(
+                        key: const Key('qa-reply-public'),
+                        value: CommentVisibility.public,
+                        contentPadding: EdgeInsetsDirectional.zero,
+                        title: Text(l10n.qaReplyPublic),
+                      ),
+                      RadioListTile<CommentVisibility>(
+                        key: const Key('qa-reply-private'),
+                        value: CommentVisibility.private,
+                        contentPadding: EdgeInsetsDirectional.zero,
+                        title: Text(l10n.qaReplyPrivate),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (error != null) ...[
                 const SizedBox(height: BafoSpacing.sm),
                 InfoNotice(
@@ -622,6 +831,147 @@ class _ComposeSheetState extends State<_ComposeSheet> {
           ),
         );
       },
+    );
+  }
+}
+
+/// M64: the Q&A room closing date (owner or admin, `PUT …/qa`). Follows
+/// the competition's close by default, or a specific Riyadh time up to 14
+/// days after the close. Resolves to the saved settings, or null.
+Future<QaSettings?> showQaSettingsSheet(
+  BuildContext context, {
+  required String competitionId,
+  required CommentsRepository comments,
+  DateTime? closesAt,
+}) => showBafoBottomSheet<QaSettings>(
+  context,
+  title: context.l10n.qaSettingsTitle,
+  builder: (_) => QaSettingsSheet(
+    competitionId: competitionId,
+    comments: comments,
+    closesAt: closesAt,
+  ),
+);
+
+class QaSettingsSheet extends StatefulWidget {
+  const QaSettingsSheet({
+    required this.competitionId,
+    required this.comments,
+    this.closesAt,
+    super.key,
+  });
+
+  final String competitionId;
+  final CommentsRepository comments;
+  final DateTime? closesAt;
+
+  @override
+  State<QaSettingsSheet> createState() => _QaSettingsSheetState();
+}
+
+class _QaSettingsSheetState extends State<QaSettingsSheet> {
+  late bool _custom = widget.closesAt != null;
+  late DateTime? _date = widget.closesAt;
+  bool _saving = false;
+  bool _showErrors = false;
+  ApiException? _error;
+
+  Future<void> _save() async {
+    setState(() => _showErrors = true);
+    if (_custom && _date == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final saved = await widget.comments.setClosesAt(
+        widget.competitionId,
+        _custom ? _date : null,
+      );
+      if (mounted) Navigator.of(context).pop(saved);
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = error;
+        });
+      }
+    }
+  }
+
+  String _errorText(AppLocalizations l10n, ApiException error) {
+    final max = error.details['max'];
+    final parsed = max is String ? DateTime.tryParse(max)?.toUtc() : null;
+    if (error.code == 'qa_closes_at_invalid' && parsed != null) {
+      return l10n.errorsQaClosesAtInvalid(
+        BafoDateFormat.deadline(parsed, context.languageCode, l10n),
+      );
+    }
+    return errorMessage(l10n, error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final error = _error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.qaSettingsOpenUntil, style: theme.textTheme.titleSmall),
+        RadioGroup<bool>(
+          groupValue: _custom,
+          onChanged: (value) {
+            if (value != null && !_saving) setState(() => _custom = value);
+          },
+          child: Column(
+            children: [
+              RadioListTile<bool>(
+                key: const Key('qa-settings-follow'),
+                value: false,
+                contentPadding: EdgeInsetsDirectional.zero,
+                title: Text(l10n.qaSettingsFollowClose),
+              ),
+              RadioListTile<bool>(
+                key: const Key('qa-settings-custom'),
+                value: true,
+                contentPadding: EdgeInsetsDirectional.zero,
+                title: Text(l10n.qaSettingsCustomDate),
+              ),
+            ],
+          ),
+        ),
+        if (_custom) ...[
+          DateTimeField(
+            key: const Key('qa-settings-date'),
+            label: l10n.qaSettingsCustomDate,
+            value: _date,
+            required: true,
+            enabled: !_saving,
+            helperText: l10n.qaSettingsMaxHint,
+            errorText: _showErrors && _date == null
+                ? l10n.qaSettingsPickDate
+                : null,
+            onChanged: (value) => setState(() => _date = value),
+          ),
+        ],
+        if (error != null) ...[
+          const SizedBox(height: BafoSpacing.sm),
+          InfoNotice(
+            tone: StatusTone.danger,
+            icon: Icons.error_outline_rounded,
+            message: _errorText(l10n, error),
+          ),
+        ],
+        const SizedBox(height: BafoSpacing.lg),
+        BafoButton(
+          key: const Key('qa-settings-save'),
+          label: l10n.commonActionsSave,
+          loading: _saving,
+          expand: true,
+          onPressed: watchOffline(context) ? null : _save,
+        ),
+      ],
     );
   }
 }

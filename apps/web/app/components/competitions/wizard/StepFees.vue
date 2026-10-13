@@ -6,24 +6,31 @@ import type { Invitation, IssuerCompetition } from '~/types/api/competitions'
 import type { TableColumn } from '~/types/ui'
 
 /**
- * Wizard step 7 «رسوم المشاركة» (SCREENS W15 `fees`, R4, ARCHITECTURE §13.5), shown only when the
- * organisation and the platform allow covering fees (S10):
+ * «تغطية رسوم المشاركة» in wizard step 4 (SCREENS W15 `fees`, R4, ARCHITECTURE §13.5, FEEDBACK_R1 §14),
+ * shown only when the organisation and the platform allow covering fees (S10):
  *
- * - mode: none «يستخدم المتنافسون باقاتهم», all «تغطية الرسوم لجميع المدعوين», selected «تغطية الرسوم
- *   لمدعوين محددين» (saved at once with `PUT …/sponsorship`), and an optional cap (1–200);
+ * - core: one switch «تغطية رسوم المشاركة للمدعوين» (`PUT …/sponsorship {mode: all | none}`) with the
+ *   pass price; with `advanced_rules` the three modes (none, all, selected) and the optional cap
+ *   (1–200), as before;
  * - the server quote per invitation (coverage and reason), with a switch per row in `selected` mode
  *   (`PATCH …/invitations/{id} {sponsored}`);
- * - a coupon or voucher, and the order summary (passes to buy × unit price, discount, VAT, total).
+ * - a coupon or voucher (with the `coupons` flag, or when the organisation holds an active voucher,
+ *   D-R1-16), and the order summary (passes to buy × unit price, discount, VAT, total).
  *
  * Money is only ever the server's quote; controls show the server state (no optimistic toggles).
- * Payment happens at publish (step 8, **Pay and publish**).
+ * Payment happens at publish (step 5, **Pay and publish**).
  */
 const props = defineProps<{ competition: IssuerCompetition }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const { t } = useI18n()
 const editor = useCompetitionEditorStore()
+const features = useFeatures()
+const money = useMoney()
 const { message } = useErrorMessage()
+const couponVisible = useCouponFieldVisible()
+/** The three modes and the cap need `advanced_rules`; core has the single switch (FEEDBACK_R1 §14). */
+const advanced = computed(() => features.enabled('advanced_rules'))
 
 const sponsorship = ref<Sponsorship | null>(null)
 const quote = ref<SponsorshipQuote | null>(null)
@@ -98,6 +105,19 @@ const mode = computed<SponsorshipMode | null>({
   },
 })
 
+/** Core switch: on = cover every invitee without a plan (`all`), off = `none`. */
+const coverAll = computed<boolean>({
+  get: () => (sponsorship.value?.mode ?? 'none') !== 'none',
+  set: (value) => {
+    if (busy.value) return
+    const next: SponsorshipMode = value ? 'all' : 'none'
+    if (next !== sponsorship.value?.mode) void save(next, null)
+  },
+})
+const coverHint = computed(() => (sponsorship.value
+  ? t('sponsorship.fees.cover_switch_hint', { price: money.format(sponsorship.value.unit_price_minor) })
+  : ''))
+
 const capError = computed(() => (cap.value !== null && (cap.value < 1 || cap.value > 200) ? t('sponsorship.fees.cap_range', { min: 1, max: 200 }) : null))
 const capDirty = computed(() => (sponsorship.value?.max_passes ?? null) !== cap.value)
 
@@ -160,25 +180,45 @@ const asLine = (row: unknown) => row as QuoteLine
         {{ t('errors.sponsorship_not_enabled') }}
       </UiAlert>
 
-      <CompetitionsWizardChoiceCards
-        v-model="mode"
-        :options="modeOptions"
-        :legend="t('sponsorship.fees.mode_legend')"
-        :columns="3"
-        :disabled="busy || !sponsorship.enabled"
-      />
-
-      <p class="-mt-4 text-sm text-fg-muted">
-        {{ t('sponsorship.fees.unit_price') }}
-        <UiAmount
-          :minor="sponsorship.unit_price_minor"
-          class="font-semibold text-fg"
+      <template v-if="advanced">
+        <CompetitionsWizardChoiceCards
+          v-model="mode"
+          :options="modeOptions"
+          :legend="t('sponsorship.fees.mode_legend')"
+          :columns="3"
+          :disabled="busy || !sponsorship.enabled"
         />
-        · {{ t('common.prices_exclude_vat') }}
-      </p>
+
+        <p class="-mt-4 text-sm text-fg-muted">
+          {{ t('sponsorship.fees.unit_price') }}
+          <UiAmount
+            :minor="sponsorship.unit_price_minor"
+            class="font-semibold text-fg"
+          />
+          · {{ t('common.prices_exclude_vat') }}
+        </p>
+      </template>
+      <UiCard
+        v-else
+        padding="sm"
+        data-testid="cover-fees-card"
+      >
+        <UiSwitch
+          v-model="coverAll"
+          :label="t('sponsorship.fees.cover_switch')"
+          :description="coverHint"
+          :disabled="busy || !sponsorship.enabled"
+        />
+        <p
+          v-if="sponsorship.mode === 'selected'"
+          class="mt-3 text-sm text-fg-muted"
+        >
+          {{ t('sponsorship.fees.selected_kept') }}
+        </p>
+      </UiCard>
 
       <div
-        v-if="sponsorship.mode !== 'none'"
+        v-if="advanced && sponsorship.mode !== 'none'"
         class="flex flex-wrap items-end gap-3"
       >
         <div class="w-full max-w-xs">
@@ -243,6 +283,7 @@ const asLine = (row: unknown) => row as QuoteLine
 
         <div class="grid gap-6 md:grid-cols-2">
           <UiCard
+            v-if="couponVisible"
             :title="t('sponsorship.fees.coupon.title')"
             padding="sm"
           >

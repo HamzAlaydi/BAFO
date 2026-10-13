@@ -38,12 +38,12 @@ function billingAdminActor(): Actor
 }
 
 describe('seeders', function () {
-    it('seeds the four plans idempotently without overwriting admin edits', function () {
+    it('seeds the five plans idempotently without overwriting admin prices', function () {
         (new BillingReferenceSeeder)->run();
         Plan::query()->where('code', 'pro')->update(['monthly_price_minor' => 140_000]);
         (new BillingReferenceSeeder)->run();
 
-        expect(Plan::query()->orderBy('sort_order')->pluck('code')->all())->toBe(['single', 'plus', 'pro', 'custom'])
+        expect(Plan::query()->orderBy('sort_order')->pluck('code')->all())->toBe(['single', 'plus', 'pro', 'custom', 'enterprise'])
             ->and(Plan::query()->where('code', 'single')->value('monthly_price_minor'))->toBe(31_500)
             ->and(Plan::query()->where('code', 'single')->value('annual_list_price_minor'))->toBe(1_500_000)
             ->and(Plan::query()->where('code', 'pro')->value('monthly_price_minor'))->toBe(140_000)

@@ -5,9 +5,10 @@ import type { IssuerCompetition } from '~/types/api/competitions'
 /**
  * Wizard step 4 «المتنافسون والمستندات» (RELEASE_SCOPE.md §2.1): the invitations (`StepParticipants`),
  * the optional documents behind a collapsed disclosure «مستندات اختيارية» (`StepDocuments`, with the
- * `attachments` flag), and the covered-fees panel (`StepFees`) at the end, only when the `sponsorship`
- * flag and the organisation's feature are both on. Every part saves through its own endpoint as the
- * issuer works; Continue only navigates.
+ * `attachments` flag), the Q&A room's closing date for the owner or admin (FEEDBACK_R1 §9.3), and the
+ * covered-fees card «تغطية رسوم المشاركة» (`StepFees`, FEEDBACK_R1 §14) when the `sponsorship` flag and
+ * the organisation's feature are both on. Every part saves through its own endpoint as the issuer
+ * works; Continue only navigates.
  */
 const props = defineProps<{ competition: IssuerCompetition }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -79,6 +80,15 @@ const documentsOpen = ref(props.competition.counts.attachments > 0)
         />
       </div>
     </UiCard>
+
+    <CompetitionsIssuerQaSettings
+      v-if="competition.permissions.can_manage_qa"
+      :competition-id="competition.id"
+      :status="competition.status"
+      :qa="competition.qa"
+      :close-at="competition.schedule.scheduled_close_at"
+      @updated="emit('changed')"
+    />
 
     <section
       v-if="showFees"

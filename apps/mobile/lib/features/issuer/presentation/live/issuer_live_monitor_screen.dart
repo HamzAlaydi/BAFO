@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bafo/core/config/app_config.dart';
 import 'package:bafo/core/config/feature_gate.dart';
 import 'package:bafo/core/l10n/l10n.dart';
@@ -12,19 +14,28 @@ import 'package:bafo/core/time/server_clock.dart';
 import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
 import 'package:bafo/features/issuer/issuer_paths.dart';
+import 'package:bafo/features/issuer/presentation/detail/extend_sheet.dart';
 import 'package:bafo/features/issuer/presentation/live/issuer_live_bloc.dart';
 import 'package:bafo/features/issuer/presentation/widgets/issuer_widgets.dart';
 import 'package:bafo/features/live/data/live_repository.dart';
 import 'package:bafo/features/live/domain/live_models.dart';
+import 'package:bafo/features/live/presentation/widgets/live_widgets.dart'
+    show LiveFeedbackToggle, showLiveSignal;
 import 'package:bafo/widgets/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// M46 (`/competitions/:id/live` for the issuer): the read-only live
-/// monitor — countdown and extensions, the leading offer, the reserve
-/// indicator, the ranking as projected (sealed lock before unlock),
-/// metrics, online count and the connection state. No actions (CD12).
+/// M46 (`/competitions/:id/live` for the issuer): the live monitor —
+/// countdown and extensions, the leading offer, the reserve indicator, the
+/// ranking as projected (sealed lock before unlock), metrics, online count
+/// and the connection state.
+///
+/// While the issuer is blind (FEEDBACK_R1.md §5.4, `issuer_view =
+/// blind_until_close`) the screen shows the blind panel instead: counts,
+/// the anonymous activity feed and the countdown, never amounts, ranks or
+/// names. Live signals play a sound, vibrate and show a toast (§6). The
+/// only action is Extend (M63, scheduled or live).
 class IssuerLiveMonitorScreen extends StatelessWidget {
   const IssuerLiveMonitorScreen({required this.competitionId, super.key});
 
@@ -43,8 +54,44 @@ class IssuerLiveMonitorScreen extends StatelessWidget {
   );
 }
 
-class _LiveView extends StatelessWidget {
+class _LiveView extends StatefulWidget {
   const _LiveView();
+
+  @override
+  State<_LiveView> createState() => _LiveViewState();
+}
+
+class _LiveViewState extends State<_LiveView> {
+  StreamSubscription<LiveSignal>? _signals;
+
+  /// False under another page (the navigator turns tickers off below an
+  /// opaque route).
+  bool _routeVisible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _signals = context.read<IssuerLiveBloc>().signals.listen((signal) {
+      // Nothing plays in the background or under another page (§6.2).
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      final foreground =
+          lifecycle == null || lifecycle == AppLifecycleState.resumed;
+      if (!mounted || !foreground || !_routeVisible) return;
+      showLiveSignal(context, signal);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = TickerMode.valuesOf(context).enabled;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_signals?.cancel());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +109,9 @@ class _LiveView extends StatelessWidget {
           appBar: BafoAppBar(
             title: l10n.issuerLiveTitle,
             actions: [
+              if (state is IssuerLiveLoaded &&
+                  state.competition.status != CompetitionStatus.draft)
+                const LiveFeedbackToggle(),
               if (state is IssuerLiveLoaded &&
                   state.competition.status != CompetitionStatus.draft)
                 Padding(
@@ -154,7 +204,21 @@ class _Monitor extends StatelessWidget {
         ],
         const SizedBox(height: BafoSpacing.lg),
         _Clock(state: state),
-        if (snapshot != null) ...[
+        if (snapshot != null &&
+            (snapshot.isBlind || competition.issuerBlind)) ...[
+          const SizedBox(height: BafoSpacing.md),
+          if (snapshot.lastChange.kind == LastChangeKind.extension &&
+              snapshot.lastChange.reason != null) ...[
+            InfoNotice(
+              message: l10n.issuerLiveExtended(
+                snapshot.lastChange.reason!.wire,
+              ),
+              icon: Icons.update_rounded,
+            ),
+            const SizedBox(height: BafoSpacing.md),
+          ],
+          IssuerBlindPanel(snapshot: snapshot),
+        ] else if (snapshot != null) ...[
           const SizedBox(height: BafoSpacing.md),
           Semantics(
             label: l10n.issuerLiveOnline(snapshot.onlineParticipantsCount),
@@ -234,13 +298,38 @@ class _Monitor extends StatelessWidget {
                 child: RankingTile(
                   entry: entry,
                   currency: competition.currency,
+                  direction: competition.direction,
                 ),
               ),
         ],
+        // FEEDBACK_R1.md §8.2: extend is core and on mobile (M63). The old
+        // "extend on the web" notice stays only for a server that still
+        // limits extend to the web (no `extend_competition` flag).
         if (competition.permissions.canExtend &&
-            context.flags.enabled(Feature.extendCompetition)) ...[
-          const SizedBox(height: BafoSpacing.md),
-          WebOnlyNotice(message: l10n.issuerLiveExtendOnWeb),
+            (competition.status == CompetitionStatus.scheduled ||
+                competition.status == CompetitionStatus.live)) ...[
+          const SizedBox(height: BafoSpacing.lg),
+          if (context.flags.enabled(Feature.extendCompetition))
+            BafoButton.outline(
+              key: const Key('issuer.live.extend'),
+              label: l10n.issuerActionExtend,
+              icon: Icons.more_time_rounded,
+              expand: true,
+              onPressed: issuerOffline(context)
+                  ? null
+                  : () async {
+                      final updated = await showExtendSheet(
+                        context,
+                        competition: competition,
+                        effectiveCloseAt: snapshot?.effectiveCloseAt,
+                      );
+                      if (updated == null || !context.mounted) return;
+                      BafoToast.success(context, l10n.issuerExtendDone);
+                      context.read<IssuerLiveBloc>().add(
+                        const IssuerLiveCompetitionChanged(),
+                      );
+                    },
+            ),
         ],
         const SizedBox(height: BafoSpacing.xxl),
       ],
@@ -399,10 +488,20 @@ class _LeaderCard extends StatelessWidget {
             ),
             const SizedBox(height: BafoSpacing.md),
             if (leader != null) ...[
-              AmountText(
-                leader.amountMinor,
-                currency: competition.currency,
-                style: theme.textTheme.headlineSmall,
+              Row(
+                children: [
+                  AmountText(
+                    leader.amountMinor,
+                    currency: competition.currency,
+                    style: theme.textTheme.headlineSmall,
+                  ),
+                  const SizedBox(width: BafoSpacing.sm),
+                  PriceChevron(
+                    direction: competition.direction,
+                    isBest: true,
+                    size: 18,
+                  ),
+                ],
               ),
               const SizedBox(height: BafoSpacing.xs),
               Text(label!, style: theme.textTheme.bodyMedium),
@@ -459,10 +558,22 @@ class _LeaderCard extends StatelessWidget {
 /// A ranking row as projected: amounts and ranks are null while sealed
 /// (then only "offer submitted" shows).
 class RankingTile extends StatelessWidget {
-  const RankingTile({required this.entry, required this.currency, super.key});
+  const RankingTile({
+    required this.entry,
+    required this.currency,
+    this.direction = Direction.unknown,
+    super.key,
+  });
 
   final RankingEntry entry;
   final String currency;
+
+  /// For the price chevron (FEEDBACK_R1.md §13.2).
+  final Direction direction;
+
+  /// The leader (or rank 1) holds the best price; null while unknown.
+  bool? get _isBest =>
+      entry.isLeader ?? (entry.rank == null ? null : entry.rank == 1);
 
   @override
   Widget build(BuildContext context) {
@@ -496,12 +607,18 @@ class RankingTile extends StatelessWidget {
                 ),
                 const SizedBox(height: BafoSpacing.xxs),
                 if (current != null)
-                  AmountText(
-                    current,
-                    currency: currency,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      AmountText(
+                        current,
+                        currency: currency,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: BafoSpacing.xs),
+                      PriceChevron(direction: direction, isBest: _isBest),
+                    ],
                   )
                 else
                   Text(
@@ -560,6 +677,132 @@ class RankingTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The blind live panel (FEEDBACK_R1.md §5.4): fairness copy, five
+/// counters and the anonymous activity feed. Nothing names a bidder or
+/// shows an amount or a rank.
+class IssuerBlindPanel extends StatelessWidget {
+  const IssuerBlindPanel({required this.snapshot, super.key});
+
+  final IssuerLiveSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final metrics = snapshot.metrics;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      key: const Key('issuer.live.blind'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InfoNotice(
+          tone: StatusTone.neutral,
+          icon: Icons.visibility_off_outlined,
+          title: l10n.issuerBlindTitle,
+          message: l10n.issuerBlindBody,
+        ),
+        const SizedBox(height: BafoSpacing.md),
+        MetricGrid(
+          tiles: [
+            MetricTile(
+              label: l10n.issuerBlindOffers,
+              value: '${metrics.offersCount}',
+            ),
+            MetricTile(
+              label: l10n.issuerBlindWithOffers,
+              value: '${metrics.participantsWithOffers}',
+            ),
+            MetricTile(
+              label: l10n.issuerBlindJoined,
+              value: '${metrics.participantsJoined}',
+            ),
+            MetricTile(
+              label: l10n.issuerBlindOnline,
+              value: '${snapshot.onlineParticipantsCount}',
+            ),
+            MetricTile(
+              label: l10n.issuerBlindImprovements,
+              value: '${metrics.bestImprovementsCount}',
+            ),
+          ],
+        ),
+        SectionHeader(title: l10n.issuerBlindActivityTitle),
+        if (snapshot.activity.isEmpty)
+          Text(l10n.issuerLiveNoOffers, style: theme.textTheme.bodyMedium)
+        else
+          BafoCard(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: BafoSpacing.md,
+              vertical: BafoSpacing.xs,
+            ),
+            child: Column(
+              children: [
+                for (final (index, row) in snapshot.activity.indexed) ...[
+                  if (index > 0) const Divider(),
+                  MergeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        vertical: BafoSpacing.sm,
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            dimension: 20,
+                            child: Center(
+                              child: row.improvedBest
+                                  ? BrandChevron(
+                                      shape:
+                                          snapshot.direction ==
+                                              Direction.auction
+                                          ? ChevronShape.up
+                                          : ChevronShape.down,
+                                      tone: ChevronTone.green,
+                                      size: 18,
+                                    )
+                                  : DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.outline,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const SizedBox.square(
+                                        dimension: 8,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: BafoSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              row.improvedBest
+                                  ? l10n.issuerActivityImproved
+                                  : l10n.issuerActivityNotImproved,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                          const SizedBox(width: BafoSpacing.sm),
+                          Ltr(
+                            child: Text(
+                              BafoDateFormat.timeWithMillis(row.acceptedAt),
+                              style: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: BafoSpacing.sm),
+        Text(l10n.issuerBlindReserveNote, style: muted),
+      ],
     );
   }
 }

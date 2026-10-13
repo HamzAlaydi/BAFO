@@ -712,7 +712,13 @@ class SchedulePreviewCard extends StatelessWidget {
                   date(finalWindow),
                 ),
               if (cutoff != null)
-                KeyValue(l10n.competitionsScheduleJoinDeadline, date(cutoff)),
+                KeyValue(
+                  l10n.competitionsScheduleJoinDeadline,
+                  // FEEDBACK_R1.md §7.2: invitees join until the close.
+                  cutoff.isAtSameMomentAs(preview.closesAt)
+                      ? l10n.invitationsJoinUntilClose
+                      : date(cutoff),
+                ),
               KeyValue(
                 l10n.competitionsScheduleClosesAt,
                 date(preview.closesAt),

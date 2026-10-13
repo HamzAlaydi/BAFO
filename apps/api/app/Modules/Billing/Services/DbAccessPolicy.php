@@ -73,7 +73,7 @@ final readonly class DbAccessPolicy implements AccessPolicy
             $unavailable => $this->access(AccessState::Unavailable, Coverage::None, $competition, $deadline),
             $this->reservedPass($invitation) !== null => $this->access(AccessState::JoinRequired, Coverage::Sponsored, $competition, $deadline),
             $this->canIssue($org) => $this->access(AccessState::JoinRequired, Coverage::OwnPlan, $competition, $deadline),
-            default => $this->access(AccessState::PlanRequired, Coverage::None, $competition, $deadline),
+            default => $this->access(AccessState::PlanRequired, Coverage::None, $competition, $deadline, $this->planCta($org)),
         };
     }
 
@@ -197,13 +197,29 @@ final readonly class DbAccessPolicy implements AccessPolicy
             ->first();
     }
 
-    private function access(AccessState $state, Coverage $coverage, Competition $competition, ?CarbonImmutable $deadline): ParticipationAccess
+    private function access(AccessState $state, Coverage $coverage, Competition $competition, ?CarbonImmutable $deadline, ?string $cta = null): ParticipationAccess
     {
         return new ParticipationAccess(
             $state,
             $coverage,
             $coverage === Coverage::Sponsored ? $competition->organization->name : null,
             $deadline,
+            $cta,
         );
+    }
+
+    /**
+     * FEEDBACK_R1 §7.1: the free trial when it can still be started, else a subscription.
+     */
+    private function planCta(Organization $org): string
+    {
+        return $this->trialAvailable($org) ? ParticipationAccess::CTA_START_TRIAL : ParticipationAccess::CTA_SUBSCRIBE;
+    }
+
+    public function trialAvailable(Organization $org): bool
+    {
+        return $org->trial_used_at === null
+            && $this->activeSubscription($org) === null
+            && ! $this->subscriptions->hasPaidHistory($org->id);
     }
 }

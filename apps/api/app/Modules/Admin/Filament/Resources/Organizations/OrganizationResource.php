@@ -41,7 +41,8 @@ use UnitEnum;
  * a subscription), each through the Identity or Billing Action.
  *
  * Release scope `core` (RELEASE_SCOPE.md §11) keeps the auction switch and hides the API and
- * sponsorship switches (OpsSurface::OrganizationAdvancedFeatures) everywhere on the resource.
+ * switch (OpsSurface::OrganizationAdvancedFeatures) everywhere on the resource; the auction and
+ * sponsorship switches are core (FEEDBACK_R1 §16).
  */
 final class OrganizationResource extends AdminResource
 {
@@ -90,8 +91,8 @@ final class OrganizationResource extends AdminResource
                 IconColumn::make('api_enabled')->label(self::field('api_enabled'))->boolean()->toggleable()
                     ->visible(static fn (): bool => self::showsAdvancedFeatures()),
                 IconColumn::make('auction_enabled')->label(self::field('auction_enabled'))->boolean()->toggleable(),
-                IconColumn::make('sponsorship_enabled')->label(self::field('sponsorship_enabled'))->boolean()->toggleable()
-                    ->visible(static fn (): bool => self::showsAdvancedFeatures()),
+                // FEEDBACK_R1 §16: the sponsorship switch is core.
+                IconColumn::make('sponsorship_enabled')->label(self::field('sponsorship_enabled'))->boolean()->toggleable(),
                 TextColumn::make('memberships_count')->label(self::field('members_count'))->toggleable(),
                 TextColumn::make('created_at')->label(self::field('created_at'))->dateTime(Display::DATE_TIME)->sortable(),
             ])
@@ -102,8 +103,7 @@ final class OrganizationResource extends AdminResource
                 TernaryFilter::make('api_enabled')->label(self::field('api_enabled'))
                     ->visible(static fn (): bool => self::showsAdvancedFeatures()),
                 TernaryFilter::make('auction_enabled')->label(self::field('auction_enabled')),
-                TernaryFilter::make('sponsorship_enabled')->label(self::field('sponsorship_enabled'))
-                    ->visible(static fn (): bool => self::showsAdvancedFeatures()),
+                TernaryFilter::make('sponsorship_enabled')->label(self::field('sponsorship_enabled')),
             ])
             ->recordActions([ViewAction::make()])
             ->defaultSort('created_at', 'desc');
@@ -146,8 +146,7 @@ final class OrganizationResource extends AdminResource
                 IconEntry::make('api_enabled')->label(self::field('api_enabled'))->boolean()
                     ->visible(static fn (): bool => self::showsAdvancedFeatures()),
                 IconEntry::make('auction_enabled')->label(self::field('auction_enabled'))->boolean(),
-                IconEntry::make('sponsorship_enabled')->label(self::field('sponsorship_enabled'))->boolean()
-                    ->visible(static fn (): bool => self::showsAdvancedFeatures()),
+                IconEntry::make('sponsorship_enabled')->label(self::field('sponsorship_enabled'))->boolean(),
                 TextEntry::make('trial_used_at')->label(self::field('trial_used_at'))->dateTime(Display::DATE_TIME)->placeholder('—'),
             ]),
             Section::make(self::field('section_subscription'))->columns(3)->schema([

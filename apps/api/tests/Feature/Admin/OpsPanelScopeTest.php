@@ -14,6 +14,7 @@ use App\Modules\Admin\Filament\Resources\CloseReasons\CloseReasonResource;
 use App\Modules\Admin\Filament\Resources\Competitions\CompetitionResource;
 use App\Modules\Admin\Filament\Resources\Competitions\Pages\ViewCompetition;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\AwardsRelationManager;
+use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\CommentsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\ExtensionsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\InvitationsRelationManager;
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\OffersRelationManager;
@@ -21,6 +22,7 @@ use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\Participa
 use App\Modules\Admin\Filament\Resources\Competitions\RelationManagers\RejectionsRelationManager;
 use App\Modules\Admin\Filament\Resources\ContactMessages\ContactMessageResource;
 use App\Modules\Admin\Filament\Resources\Coupons\CouponResource;
+use App\Modules\Admin\Filament\Resources\EnterpriseLeads\EnterpriseLeadResource;
 use App\Modules\Admin\Filament\Resources\Invoices\InvoiceResource;
 use App\Modules\Admin\Filament\Resources\LegalDocuments\LegalDocumentResource;
 use App\Modules\Admin\Filament\Resources\Organizations\OrganizationResource;
@@ -31,6 +33,7 @@ use App\Modules\Admin\Filament\Resources\Payments\PaymentResource;
 use App\Modules\Admin\Filament\Resources\Plans\PlanResource;
 use App\Modules\Admin\Filament\Resources\Presets\CompetitionPresetResource;
 use App\Modules\Admin\Filament\Resources\Regions\RegionResource;
+use App\Modules\Admin\Filament\Resources\Sponsorships\SponsorshipResource;
 use App\Modules\Admin\Filament\Resources\Subscriptions\Pages\ListSubscriptions;
 use App\Modules\Admin\Filament\Resources\Subscriptions\SubscriptionResource;
 use App\Modules\Admin\Filament\Resources\Users\Pages\ViewUser;
@@ -48,7 +51,6 @@ use App\Modules\Bidding\Models\OfferVoid;
 use App\Modules\Billing\Models\CompetitionSponsorship;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Invoice;
-use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Models\Plan;
 use App\Modules\Catalog\Enums\CloseReasonKind;
 use App\Modules\Catalog\Models\Category;
@@ -139,7 +141,6 @@ function opsHiddenRecordPages(): array
     return [
         'plan' => [PlanResource::class, 'edit', static fn (): Model => Plan::factory()->create()],
         'coupon' => [CouponResource::class, 'edit', static fn (): Model => Coupon::factory()->create()],
-        'payment' => [PaymentResource::class, 'view', static fn (): Model => Payment::factory()->create()],
         'invoice' => [InvoiceResource::class, 'view', static fn (): Model => Invoice::factory()->create()],
         'api client' => [ApiClientResource::class, 'view', static fn (): Model => ApiClient::factory()->create()],
         'webhook endpoint' => [WebhookEndpointResource::class, 'view', static fn (): Model => WebhookEndpoint::factory()->create()],
@@ -163,7 +164,11 @@ describe('the central check', function () {
         $this->releaseScope(ReleaseScope::Core);
 
         expect(array_map(static fn (OpsSurface $surface): string => $surface->value, OpsSurface::core()))
-            ->toBe(['dashboard', 'organizations', 'users', 'competitions', 'subscriptions', 'settings']);
+            ->toBe([
+                'dashboard', 'organizations', 'users', 'competitions', 'subscriptions', 'payments', 'sponsorships',
+                'enterprise_leads', 'settings', 'competition_extend', 'competition_sponsorship', 'competition_extensions',
+                'competition_comments',
+            ]);
 
         foreach (OpsSurface::cases() as $surface) {
             expect(AdminScope::visible($surface))->toBe($surface->inCore(), $surface->value);
@@ -179,7 +184,7 @@ describe('the central check', function () {
     it('names a surface on every panel resource', function () {
         $resources = Filament::getPanel('admin')->getResources();
 
-        expect($resources)->toHaveCount(21);
+        expect($resources)->toHaveCount(22);
 
         foreach ($resources as $resource) {
             expect(is_subclass_of($resource, AdminResource::class))->toBeTrue($resource)
@@ -190,22 +195,29 @@ describe('the central check', function () {
             ->toEqualCanonicalizing([
                 OrganizationResource::class,
                 UserResource::class,
+                EnterpriseLeadResource::class,
                 CompetitionResource::class,
                 SubscriptionResource::class,
+                PaymentResource::class,
+                SponsorshipResource::class,
             ]);
     });
 });
 
 describe('navigation', function () {
-    it('keeps the core sidebar to five pages in four groups', function () {
+    it('keeps the core sidebar to the FEEDBACK_R1 §16 pages', function () {
         AdminPanel::signIn();
         $this->releaseScope(ReleaseScope::Core);
 
         expect(opsNavigation())->toBe([
             '' => [Dashboard::getNavigationLabel()],
-            AdminNavigationGroup::Customers->label() => [OrganizationResource::getNavigationLabel(), UserResource::getNavigationLabel()],
+            AdminNavigationGroup::Customers->label() => [
+                OrganizationResource::getNavigationLabel(), UserResource::getNavigationLabel(), EnterpriseLeadResource::getNavigationLabel(),
+            ],
             AdminNavigationGroup::Competitions->label() => [CompetitionResource::getNavigationLabel()],
-            AdminNavigationGroup::Billing->label() => [SubscriptionResource::getNavigationLabel()],
+            AdminNavigationGroup::Billing->label() => [
+                SubscriptionResource::getNavigationLabel(), PaymentResource::getNavigationLabel(), SponsorshipResource::getNavigationLabel(),
+            ],
             AdminNavigationGroup::Content->label() => [ManageSettings::getNavigationLabel()],
         ]);
     });
@@ -236,7 +248,7 @@ describe('navigation', function () {
         )])
             ->and(array_map('count', $navigation))->toBe([
                 '' => 1,
-                AdminNavigationGroup::Customers->label() => 3,
+                AdminNavigationGroup::Customers->label() => 4,
                 AdminNavigationGroup::Competitions->label() => 1,
                 AdminNavigationGroup::Billing->label() => 7,
                 AdminNavigationGroup::Integrations->label() => 2,
@@ -357,7 +369,7 @@ describe('dashboard', function () {
         AdminPanel::signIn();
     });
 
-    it('shows the four essential counters in core', function () {
+    it('shows the five essential counters in core', function () {
         $this->releaseScope(ReleaseScope::Core);
 
         Livewire::test(PlatformStatsOverview::class)
@@ -365,13 +377,14 @@ describe('dashboard', function () {
             ->assertSee(__('admin.dashboard.stats.live_competitions'))
             ->assertSee(__('admin.dashboard.stats.competitions_this_month'))
             ->assertSee(__('admin.dashboard.stats.active_subscriptions'))
+            ->assertSee(__('admin.dashboard.stats.new_leads'))
             ->assertDontSee(__('admin.dashboard.stats.payments_today'))
             ->assertDontSee(__('admin.dashboard.stats.failed_einvoices'))
             ->assertDontSee(__('admin.dashboard.stats.sponsorships_awaiting_voucher'));
 
         expect((new Dashboard)->getWidgets())->toBe([PlatformStatsOverview::class, LiveCompetitionsTable::class]);
 
-        $this->get('/admin')->assertOk()->assertDontSee('href="'.url('/admin/payments').'"', false);
+        $this->get('/admin')->assertOk()->assertDontSee('href="'.url('/admin/invoices').'"', false);
     });
 
     it('adds the billing counters in full', function () {
@@ -401,11 +414,11 @@ describe('competition view in core', function () {
         $this->releaseScope(ReleaseScope::Core);
     });
 
-    it('offers cancel and force close, not extend', function () {
+    it('offers cancel, force close and extend (FEEDBACK_R1 §16)', function () {
         $competition = Competition::factory()->withoutFinalWindow()->live()->create();
 
         Livewire::test(ViewCompetition::class, ['record' => $competition->public_id])
-            ->assertActionHidden('extend')
+            ->assertActionVisible('extend')
             ->assertActionVisible('forceClose')
             ->assertActionVisible('cancel')
             ->callAction('forceClose', data: ['reason' => 'Court order received'])
@@ -425,23 +438,23 @@ describe('competition view in core', function () {
         expect($competition->refresh()->status)->toBe(CompetitionStatus::Cancelled);
     });
 
-    it('shows invitations, participants, offers and awards only', function () {
+    it('shows invitations, participants, offers, extensions, the Q&A and awards, not rejections', function () {
         $competition = Competition::factory()->closed()->create();
 
         expect(InvitationsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
             ->and(ParticipantsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
             ->and(OffersRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
             ->and(AwardsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
-            ->and(ExtensionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeFalse()
+            ->and(ExtensionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
+            ->and(CommentsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
             ->and(RejectionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeFalse();
 
         $this->releaseScope(ReleaseScope::Full);
 
-        expect(ExtensionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue()
-            ->and(RejectionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue();
+        expect(RejectionsRelationManager::canViewForRecord($competition, ViewCompetition::class))->toBeTrue();
     });
 
-    it('hides revoke, grant pass and the sponsored columns on invitations', function () {
+    it('hides revoke, keeps grant pass and the sponsored columns on invitations (sponsorship is core)', function () {
         $competition = Competition::factory()->scheduled()->create();
         CompetitionSponsorship::factory()->selected()->create(['competition_id' => $competition->id, 'organization_id' => $competition->organization_id]);
         $invitation = Invitation::factory()->sent()->create(['competition_id' => $competition->id]);
@@ -449,9 +462,9 @@ describe('competition view in core', function () {
         Livewire::test(InvitationsRelationManager::class, opsRelationContext($competition))
             ->assertCanSeeTableRecords([$invitation])
             ->assertActionHidden(TestAction::make('revoke')->table($invitation))
-            ->assertActionHidden(TestAction::make('grantPass')->table($invitation))
-            ->assertTableColumnHidden('sponsored_requested')
-            ->assertTableColumnHidden('has_live_pass');
+            ->assertActionVisible(TestAction::make('grantPass')->table($invitation))
+            ->assertTableColumnVisible('sponsored_requested')
+            ->assertTableColumnVisible('has_live_pass');
 
         $this->releaseScope(ReleaseScope::Full);
 
@@ -496,14 +509,14 @@ describe('competition view in core', function () {
         Livewire::test(AwardsRelationManager::class, opsRelationContext($competition))->assertTableColumnVisible('erp_sync_status');
     });
 
-    it('hides the BAFO round, final window and sponsorship rows unless the competition uses them', function () {
+    it('hides the BAFO round and final window rows unless the competition uses them; shows sponsorship', function () {
         $plain = Competition::factory()->withoutFinalWindow()->live()->create(['bafo_round_enabled' => false]);
 
         Livewire::test(ViewCompetition::class, ['record' => $plain->public_id])
             ->assertSchemaComponentHidden('bafo_round', 'infolist')
             ->assertSchemaComponentHidden('final_window_minutes', 'infolist')
             ->assertSchemaComponentHidden('final_window_starts_at', 'infolist')
-            ->assertSchemaComponentHidden('sponsorship', 'infolist')
+            ->assertSchemaComponentVisible('sponsorship', 'infolist')
             ->assertSchemaComponentVisible('auto_extend', 'infolist')
             ->assertSchemaComponentVisible('effective_close_at', 'infolist');
 
@@ -534,23 +547,23 @@ describe('organizations and users in core', function () {
         $this->organization = Organization::factory()->create(['api_enabled' => true, 'auction_enabled' => true, 'sponsorship_enabled' => true]);
     });
 
-    it('lists and views without the API and sponsorship switches', function () {
+    it('lists and views with the auction and sponsorship switches, without the API one', function () {
         Livewire::test(ListOrganizations::class)
             ->assertCanSeeTableRecords([$this->organization])
             ->assertTableColumnVisible('auction_enabled')
             ->assertTableColumnHidden('api_enabled')
-            ->assertTableColumnHidden('sponsorship_enabled')
+            ->assertTableColumnVisible('sponsorship_enabled')
             ->assertTableFilterVisible('auction_enabled')
             ->assertTableFilterHidden('api_enabled')
-            ->assertTableFilterHidden('sponsorship_enabled');
+            ->assertTableFilterVisible('sponsorship_enabled');
 
         Livewire::test(ViewOrganization::class, ['record' => $this->organization->public_id])
             ->assertSchemaComponentVisible('auction_enabled', 'infolist')
             ->assertSchemaComponentHidden('api_enabled', 'infolist')
-            ->assertSchemaComponentHidden('sponsorship_enabled', 'infolist');
+            ->assertSchemaComponentVisible('sponsorship_enabled', 'infolist');
     });
 
-    it('saves only the auction switch and leaves the hidden switches untouched', function () {
+    it('saves the auction and sponsorship switches and leaves the API switch untouched', function () {
         Livewire::test(ViewOrganization::class, ['record' => $this->organization->public_id])
             ->callAction('features', data: ['auction_enabled' => false, 'api_enabled' => false, 'sponsorship_enabled' => false])
             ->assertHasNoActionErrors();
@@ -558,7 +571,7 @@ describe('organizations and users in core', function () {
         $this->organization->refresh();
         expect($this->organization->auction_enabled)->toBeFalse()
             ->and($this->organization->api_enabled)->toBeTrue()
-            ->and($this->organization->sponsorship_enabled)->toBeTrue();
+            ->and($this->organization->sponsorship_enabled)->toBeFalse();
 
         $this->releaseScope(ReleaseScope::Full);
 
@@ -640,7 +653,9 @@ describe('settings in core', function () {
             ->assertFormFieldExists('app__support.email', 'form')
             ->assertFormFieldDoesNotExist('billing__trial_days', 'form')
             ->assertFormFieldDoesNotExist('bidding__max_amount_minor', 'form')
-            ->assertFormFieldDoesNotExist('sponsorship__enabled', 'form')
+            ->assertFormFieldExists('sponsorship__enabled', 'form')
+            ->assertFormFieldExists('sponsorship__pass_price_tender_minor', 'form')
+            ->assertFormFieldExists('sales__leads_notify_email', 'form')
             ->assertFormFieldDoesNotExist('competitions__max_participants', 'form')
             ->assertSee(__('admin.settings.core_hint'));
     });

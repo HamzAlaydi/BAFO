@@ -60,6 +60,8 @@ final class TeamInvitationMail extends Mailable implements ShouldBeEncrypted, Sh
                 'date' => $this->expiresAt->setTimezone('Asia/Riyadh')->locale($locale)->translatedFormat('j F Y'),
             ]),
             'ignore' => self::lang('identity.mail.team_invitation.ignore'),
+            // The invitee may not have a BAFO account yet.
+            'footerReason' => self::lang('notifications.mail.footer_reason_invited'),
         ]);
     }
 

@@ -157,6 +157,14 @@ async function decline(reason: string | null): Promise<void> {
         />
       </UiCard>
 
+      <UiAlert
+        v-if="lookup.invitation.requires_subscription"
+        tone="info"
+        data-testid="requires-subscription"
+      >
+        {{ t('invitations.landing.requires_subscription') }}
+      </UiAlert>
+
       <UiCard
         v-if="lookup.competition.rules_summary.length > 0"
         :title="t('invitations.landing.rules_title')"

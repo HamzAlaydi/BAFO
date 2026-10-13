@@ -26,7 +26,7 @@ it('seeds a demo client, key, webhook endpoint and vendors for Issuer Co', funct
     expect($client->organization_id)->toBe($issuer->id)
         ->and(WebhookEndpoint::query()->sole()->url)->toBe(IntegrationsDemoSeeder::WEBHOOK_URL)
         ->and(WebhookEndpoint::query()->sole()->secret)->toBe(IntegrationsDemoSeeder::webhookSecret())
-        ->and(Vendor::query()->where('organization_id', $issuer->id)->count())->toBe(4)
+        ->and(Vendor::query()->where('organization_id', $issuer->id)->count())->toBe(8) // + FEEDBACK_R1 §19.4 supplier book
         ->and(Vendor::query()->where('cr_number', $supplierA->cr_number)->sole()->linked_organization_id)->toBe($supplierA->id);
 
     test()->getJson('/api/public/v1/client', IntegrationsFixtures::bearer(IntegrationsDemoSeeder::apiKey()))

@@ -1,7 +1,7 @@
 import { FEATURE_FLAGS, type AppFeatures, type FeatureFlag, type FeatureFlags, type ReleaseScope } from '~/types/api/platform'
 
 /**
- * Release-scope feature flags (RELEASE_SCOPE.md §1.3–§1.4), as pure functions.
+ * Release-scope feature flags (RELEASE_SCOPE.md §1.3–§1.4, amended by FEEDBACK_R1 §3), as pure functions.
  *
  * The server derives `features.flags` from `platform.release_scope`; the web only reads the map.
  * `CORE_FEATURE_FLAGS` mirrors the `core` column of §1.3 and is what the app assumes before the config
@@ -10,10 +10,13 @@ import { FEATURE_FLAGS, type AppFeatures, type FeatureFlag, type FeatureFlags, t
  */
 export const CORE_FEATURE_FLAGS: FeatureFlags = {
   team_management: false,
-  vendor_directory: false,
+  // FEEDBACK_R1 §3: the simplified supplier book, covered fees («تغطية رسوم المشاركة»), dark mode,
+  // extend and the supplier import are core from round 1. `sponsorship` follows the
+  // `sponsorship.enabled` setting, whose default is true.
+  vendor_directory: true,
   integrations_api: false,
   csv_import_export: false,
-  sponsorship: false,
+  sponsorship: true,
   bafo_round: false,
   sealed_format: false,
   advanced_rules: false,
@@ -23,33 +26,30 @@ export const CORE_FEATURE_FLAGS: FeatureFlags = {
   offer_report: false,
   login_as: false,
   google_signin: false,
-  dark_mode: false,
+  dark_mode: true,
   billing_invoices: false,
   custom_plan_quote: false,
   coupons: false,
   qa_comments: true,
   attachments: true,
-  extend_competition: false,
+  extend_competition: true,
   cancel_competition: true,
+  supplier_import: true,
 }
 
 /** The `full` column of §1.3 with `sponsorship.enabled = true` (the setting's default). */
 export const FULL_FEATURE_FLAGS: FeatureFlags = {
   ...CORE_FEATURE_FLAGS,
   team_management: true,
-  vendor_directory: true,
   integrations_api: true,
   csv_import_export: true,
-  sponsorship: true,
   bafo_round: true,
   sealed_format: true,
   advanced_rules: true,
   final_pricing_window: true,
-  dark_mode: true,
   billing_invoices: true,
   custom_plan_quote: true,
   coupons: true,
-  extend_competition: true,
 }
 
 /** The whole map for a scope, as a server with that setting would send it. */

@@ -112,7 +112,7 @@ it('bumps the version and broadcasts a status change to everyone', function () {
 
     expect(CompetitionLiveState::query()->findOrFail($s->competition->id)->version)->toBe(1);
 
-    Event::assertDispatched(IssuerLiveUpdated::class, fn (IssuerLiveUpdated $e) => $e->snapshot['v'] === 1 && $e->snapshot['last_change'] === ['kind' => 'status', 'reason' => null]);
+    Event::assertDispatched(IssuerLiveUpdated::class, fn (IssuerLiveUpdated $e) => $e->snapshot['v'] === 1 && $e->snapshot['last_change'] === ['kind' => 'status', 'reason' => null, 'signal' => null]);
     Event::assertDispatched(ParticipantLiveUpdated::class, 2);
 });
 
@@ -129,7 +129,7 @@ it('broadcasts an extension with its kind', function () {
 
     app(BumpVersionAndBroadcast::class)->handle(new CompetitionExtended($s->competition, $extension, Actor::system()));
 
-    Event::assertDispatched(ParticipantLiveUpdated::class, fn (ParticipantLiveUpdated $e) => $e->snapshot['last_change'] === ['kind' => 'extension', 'reason' => 'manual']);
+    Event::assertDispatched(ParticipantLiveUpdated::class, fn (ParticipantLiveUpdated $e) => $e->snapshot['last_change'] === ['kind' => 'extension', 'reason' => 'manual', 'signal' => null]);
 });
 
 it('creates the live state lazily and bumps it atomically', function () {

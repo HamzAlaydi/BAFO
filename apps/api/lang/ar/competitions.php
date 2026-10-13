@@ -14,6 +14,20 @@ return [
         'auction' => 'مزايدة',
     ],
     'enums' => [
+        'invitation_mail_variant' => [
+            'subscriber' => 'مشترك',
+            'non_subscriber' => 'غير مشترك',
+            'sponsored' => 'رسوم مغطّاة',
+            'unknown_email' => 'بريد غير مسجّل',
+        ],
+        'issuer_live_visibility' => [
+            'blind_until_close' => 'مخفية حتى الإغلاق',
+            'live' => 'مباشرة أثناء المنافسة',
+        ],
+        'comment_visibility' => [
+            'public' => 'منشور للجميع',
+            'private' => 'خاص',
+        ],
         'competition_source' => [
             'web' => 'الويب',
             'ios' => 'iOS',
@@ -91,6 +105,7 @@ return [
     ],
     // Error messages of the codes in CONVENTIONS §8.4 (and the module's own uses of shared codes).
     'errors' => [
+        'no_vendors_matched' => 'لا يوجد موردون مطابقون لم تتم دعوتهم بعد.',
         'competition_not_editable' => 'لا يمكن تعديل هذا الحقل أو تنفيذ هذا الإجراء في حالة المنافسة الحالية.',
         'issuer_plan_required' => 'تحتاج إلى باقة فعّالة لإنشاء منافسة أو نشرها.',
         'auction_not_enabled' => 'المزايدات غير مفعّلة لمنشأتك.',
@@ -105,7 +120,8 @@ return [
         'already_participating' => 'منشأتك منضمة بالفعل إلى هذه المنافسة.',
         'terms_not_accepted' => 'يجب الموافقة على شروط المنافسة للانضمام.',
         'not_a_participant' => 'هذا الإجراء متاح للمتنافسين المنضمين فقط.',
-        'comments_closed' => 'الاستفسارات متاحة فقط قبل إغلاق المنافسة.',
+        'comments_closed' => 'أُغلقت غرفة الأسئلة.',
+        'qa_closes_at_invalid' => 'اختر موعداً بعد الآن وقبل :max.',
         'report_not_available' => 'التقرير متاح بعد إغلاق المنافسة.',
         'results_not_available' => 'النتائج متاحة بعد إغلاق المنافسة.',
         'external_ref_conflict' => 'هذا المعرّف الخارجي مستخدم في سجل آخر.',
@@ -114,6 +130,8 @@ return [
 
     // Field messages of the rules (ARCHITECTURE §7.2) and of the requests.
     'validation' => [
+        'qa_question_only' => 'يمكن تغيير ظهور أسئلة المتنافسين فقط.',
+        'prices_need_rank' => 'لإظهار الأسعار اختر إظهار الترتيب أو التصدر.',
         'sealed_must_beat' => 'المنافسة ذات العروض المغلقة لا تتضمن شرط تحسين العرض.',
         'sealed_rank_visibility' => 'المنافسة ذات العروض المغلقة لا تُظهر الترتيب.',
         'sealed_show_prices' => 'المنافسة ذات العروض المغلقة لا تُظهر الأسعار.',
@@ -156,6 +174,10 @@ return [
     ],
 
     'attributes' => [
+        'tag_ids' => 'الوسوم',
+        'visibility' => 'الظهور',
+        'qa_closes_at' => 'موعد إغلاق غرفة الأسئلة',
+        'issuer_live_visibility' => 'ما يراه طارح المنافسة أثناء المنافسة',
         'title' => 'العنوان',
         'description' => 'الوصف',
         'category_id' => 'الفئة',
@@ -250,20 +272,61 @@ return [
             'tender' => 'السعر المستهدف (:amount) مخفي عن المتنافسين.',
             'auction' => 'الحد الأدنى المقبول (:amount) مخفي عن المتنافسين.',
         ],
+        // FEEDBACK_R1 §5.2.
+        'issuer_blind' => 'لن تطّلع على الأسعار أو الترتيب أو هويات أصحاب العروض قبل الإغلاق، وستظهر لك مؤشرات النشاط فقط.',
+        'issuer_blind_participant' => 'لا يطّلع طارح المنافسة على الأسعار أو الترتيب قبل الإغلاق.',
+        'timing_changes' => 'قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.',
     ],
 
     // The competition invitation e-mail (ARCHITECTURE §11.5).
+    // The competition invitation e-mail (ARCHITECTURE §11.5, FEEDBACK_R1 §12.4).
     'mail' => [
         'invitation' => [
-            'subject' => 'دعوة للمشاركة في :competition_type: :competition_title',
+            'subject' => 'دعوة من :issuer للمشاركة في :competition_type: :title',
             'greeting' => 'مرحباً،',
             'greeting_named' => 'مرحباً :name،',
-            'intro' => 'تدعوك :issuer_name للمشاركة في :competition_type «:competition_title» على منصة بافو.',
-            'reference' => 'الرقم المرجعي: :reference',
-            'closes_at' => 'موعد الإغلاق: :close_time (بتوقيت السعودية)',
-            'sponsored' => 'رسوم المشاركة مغطّاة من طارح المنافسة.',
-            'action' => 'فتح الدعوة',
+            'intro' => 'تدعوكم :issuer للمشاركة في :competition_type «:title» على منصة بافو.',
+            'details_heading' => 'تفاصيل المنافسة',
+            'rows' => [
+                'issuer' => 'الجهة الداعية',
+                'type' => 'النوع',
+                'reference' => 'الرقم المرجعي',
+                'category' => 'الفئة',
+                'region' => 'المنطقة',
+                'opens' => 'يبدأ استقبال العروض',
+                'closes' => 'يُغلق',
+                'start_price' => [
+                    'tender' => 'سعر السقف',
+                    'auction' => 'سعر الافتتاح',
+                ],
+                'min_step' => 'الحد الأدنى للتحسين',
+            ],
+            'verified' => 'موثّقة',
+            'type_value' => [
+                'tender' => 'مناقصة · الأقل سعراً يفوز',
+                'auction' => 'مزايدة · الأعلى سعراً يفوز',
+            ],
+            'opens_on_publish' => 'فور النشر',
+            'riyadh_time' => ':time (بتوقيت الرياض)',
+            'rules_heading' => 'قواعد أساسية',
+            'variant' => [
+                'subscriber' => 'منشأتكم مشتركة في بافو، ويمكنكم الانضمام مباشرة.',
+                'non_subscriber' => 'يتطلب قبول الدعوة والدخول في المنافسة اشتراكاً فعّالاً في بافو. ابدؤوا الفترة التجريبية المجانية أو اشتركوا، ثم انضموا قبل إغلاق المنافسة.',
+                'unknown_prefix' => 'أنشئوا حساب منشأتكم في بافو، ',
+                'sponsored' => 'تغطي :issuer رسوم مشاركتكم في هذه المنافسة، فلا تحتاجون إلى اشتراك للانضمام إليها. تنطبق التغطية على هذه المنافسة فقط.',
+            ],
+            'cta' => [
+                'open_competition' => 'فتح المنافسة',
+                'start_trial' => 'ابدأ الفترة التجريبية المجانية',
+                'subscribe' => 'اشترك وانضم',
+                'create_account' => 'أنشئ حساباً وابدأ الفترة التجريبية',
+                'open_invitation' => 'فتح الدعوة',
+            ],
+            'join_any_time' => 'يمكنكم الانضمام في أي وقت حتى إغلاق المنافسة.',
+            'timing_changes' => 'قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.',
             'decline' => 'الاعتذار عن المشاركة',
+            'personal' => 'هذه الدعوة شخصية، يُرجى عدم إعادة توجيهها.',
+            'support' => 'للمساعدة: :contacts',
             'outro' => 'إذا لم تكن تتوقع هذه الدعوة فيمكنك تجاهل هذه الرسالة.',
         ],
     ],

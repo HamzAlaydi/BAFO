@@ -14,17 +14,21 @@ import 'package:bafo/features/competitions/data/competition_content_repositories
 import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/competitions/domain/award.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
+import 'package:bafo/features/competitions/domain/issuer_models.dart';
 import 'package:bafo/features/invitations/data/invitations_repository.dart';
 import 'package:bafo/features/invitations/domain/invitation_models.dart';
 import 'package:bafo/features/issuer/data/issuer_report_repository.dart';
+import 'package:bafo/features/issuer/domain/competition_draft_form.dart';
 import 'package:bafo/features/issuer/issuer.dart';
 import 'package:bafo/features/issuer/presentation/attachments/manage_attachments_screen.dart';
 import 'package:bafo/features/issuer/presentation/award/award_screen.dart';
+import 'package:bafo/features/issuer/presentation/award/report_views.dart';
 import 'package:bafo/features/issuer/presentation/create/create_competition_cubit.dart';
 import 'package:bafo/features/issuer/presentation/create/draft_form_fields.dart';
 import 'package:bafo/features/issuer/presentation/list/my_competitions_screen.dart';
 import 'package:bafo/features/issuer/presentation/live/issuer_live_monitor_screen.dart';
 import 'package:bafo/features/issuer/presentation/offers_log/offers_log_screen.dart';
+import 'package:bafo/features/issuer/presentation/widgets/issuer_widgets.dart';
 import 'package:bafo/features/live/data/live_repository.dart';
 import 'package:bafo/features/live/domain/live_models.dart';
 import 'package:bafo/l10n/generated/app_localizations_ar.dart';
@@ -545,7 +549,11 @@ void main() {
       );
       expect(find.text(ar.issuerLiveReserveNotMet('tender')), findsOneWidget);
       expect(find.byType(RankingTile), findsWidgets);
-      expect(find.text(ar.issuerLiveExtendOnWeb), findsOneWidget);
+      // FEEDBACK_R1.md §8.2: extend runs on mobile (M63).
+      expect(find.text(ar.issuerLiveExtendOnWeb), findsNothing);
+      expect(find.byKey(const Key('issuer.live.extend')), findsOneWidget);
+      // §13.2: the leader's price carries the green chevron.
+      expect(find.byType(PriceChevron), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
@@ -877,9 +885,8 @@ void main() {
       expect(find.textContaining(ar.issuerCreateDirectionTitle), findsWidgets);
     });
 
-    testWidgets('invite: the Vendors segment needs the vendor_directory flag', (
-      tester,
-    ) async {
+    testWidgets('invite: the supplier book segment follows vendor_directory '
+        '(core since FEEDBACK_R1.md §3)', (tester) async {
       tall(tester);
       await signIn('me_issuer');
       final draft = issuerCompetition('competition_issuer_draft');
@@ -889,7 +896,7 @@ void main() {
       await pump(
         tester,
         location: '/competitions/${draft.id}/invite',
-        flags: ScopeFlags.core,
+        flags: FeatureFlags({Feature.qaComments: true}),
       );
       await tester.pumpAndSettle();
       expect(find.text(ar.issuerInviteTabEmail), findsOneWidget);
@@ -898,7 +905,7 @@ void main() {
       await pump(
         tester,
         location: '/competitions/${draft.id}/invite',
-        flags: ScopeFlags.full,
+        flags: ScopeFlags.core,
       );
       await tester.pumpAndSettle();
       expect(find.text(ar.issuerInviteTabVendors), findsOneWidget);
@@ -984,8 +991,8 @@ void main() {
       expect(find.byKey(const Key('issuer.documentsOnWeb')), findsNothing);
     });
 
-    testWidgets('M38 live: core keeps live, participants and Q&A without the '
-        'offers log or extend; full brings them back', (tester) async {
+    testWidgets('M38 live: core keeps live, participants, Q&A and extend '
+        'without the offers log; full brings it back', (tester) async {
       tall(tester);
       await signIn('me_issuer');
       final competition = issuerCompetition(
@@ -1005,9 +1012,12 @@ void main() {
       expect(find.byKey(const Key('issuer.nav.offers')), findsNothing);
       expect(find.byKey(const Key('issuer.nav.documents')), findsNothing);
       expect(find.text(ar.issuerDetailLeadingOffer), findsOneWidget);
+      // FEEDBACK_R1.md §8: edit and extend stay visible after publish.
+      expect(find.byKey(const Key('issuer.detail.extend')), findsOneWidget);
       await tester.tap(find.byTooltip(ar.issuerActionsMenu));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text(ar.issuerActionExtend), findsNothing);
+      // Extend is core since FEEDBACK_R1.md §3 (M63).
+      expect(sheetItem(ar.issuerActionExtend), findsOneWidget);
       expect(find.text(ar.issuerActionStartBafo), findsNothing);
       expect(sheetItem(ar.issuerActionDocuments), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1025,7 +1035,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(sheetItem(ar.issuerActionDocuments), findsOneWidget);
       if (competition.permissions.canExtend) {
-        expect(find.text(ar.issuerActionExtend), findsOneWidget);
+        expect(sheetItem(ar.issuerActionExtend), findsOneWidget);
       }
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -1134,5 +1144,246 @@ void main() {
       fixtureMe('me_supplier_b').can(Permissions.competitionsCreate),
       isTrue,
     );
+  });
+
+  group('round 1 (FEEDBACK_R1.md)', () {
+    /// Frames for sheets and toasts over a ticking countdown (which never
+    /// settles).
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Competition blindCompetition() =>
+        issuerCompetition('r1_issuer_competition_live_blind');
+
+    testWidgets(
+      'M46 blind (§5.4): counts and activity only; a live signal shows its '
+      'toast',
+      (tester) async {
+        tall(tester);
+        await signIn('me_issuer');
+        final competition = blindCompetition();
+        final json = copyOf(fixtureData('r1_live_issuer_blind'));
+        when(() => competitions.show(competition.id))
+            .thenAnswer((_) async => competition);
+        when(() => live.issuerSnapshot(competition.id))
+            .thenAnswer((_) async => (IssuerLiveSnapshot.fromJson(json), json));
+        await pump(tester, location: '/competitions/${competition.id}/live');
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.byKey(const Key('issuer.live.blind')), findsOneWidget);
+        expect(find.text(ar.issuerBlindTitle), findsOneWidget);
+        expect(find.text(ar.issuerBlindImprovements), findsOneWidget);
+        expect(find.text(ar.issuerActivityImproved), findsNWidgets(2));
+        expect(find.text(ar.issuerActivityNotImproved), findsNWidgets(2));
+        // No ranking, no leader, no names, no amounts.
+        expect(find.byType(RankingTile), findsNothing);
+        expect(find.text(ar.issuerDetailLeadingOffer), findsNothing);
+        expect(find.textContaining('Supplier C'), findsNothing);
+        expect(find.byType(AmountText), findsNothing);
+        // The mute switch sits in the header.
+        expect(find.byKey(const Key('live.feedbackToggle')), findsOneWidget);
+
+        realtime.emit('competition.${competition.id}', 'live.updated', {
+          ...json,
+          'v': (json['v'] as int) + 1,
+          'last_change': {'kind': 'offer', 'signal': 'best_improved'},
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text(ar.liveSignalBestImproved),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'M38 blind: the leading offer is hidden; edit and extend stay visible',
+      (tester) async {
+        tall(tester);
+        await signIn('me_issuer');
+        final competition = blindCompetition();
+        stubDetail(competition);
+        await pump(tester, location: '/competitions/${competition.id}');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('issuer.leading.blind')), findsOneWidget);
+        expect(find.text(ar.issuerBlindHidden), findsOneWidget);
+        expect(find.byKey(const Key('issuer.detail.edit')), findsOneWidget);
+        expect(find.byKey(const Key('issuer.detail.extend')), findsOneWidget);
+        // Unanswered questions lead the Q&A row (§9.2).
+        expect(find.text(ar.qaFilterUnanswered(1)), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'M63 extend: a quick pick and a reason chip send the new close; '
+      'extend_invalid names the minimum',
+      (tester) async {
+        tall(tester);
+        await signIn('me_issuer');
+        final competition = issuerCompetition(
+          'competition_issuer_live_final_window',
+        );
+        stubDetail(competition);
+        final close = competition.issuerLive!.effectiveCloseAt!;
+        var calls = 0;
+        when(
+          () => competitions.extend(
+            competition.id,
+            newCloseAt: any(named: 'newCloseAt'),
+            reason: any(named: 'reason'),
+          ),
+        ).thenAnswer((_) async {
+          calls++;
+          if (calls == 1) {
+            throw apiError(
+              'extend_invalid',
+              status: 422,
+              details: {
+                'min_new_close_at': close
+                    .add(const Duration(hours: 2))
+                    .toIso8601String(),
+              },
+            );
+          }
+          return competition;
+        });
+        await pump(tester, location: '/competitions/${competition.id}');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        await tester.tap(find.byKey(const Key('issuer.detail.extend')));
+        await settle(tester);
+        expect(find.text(ar.issuerExtendTitle), findsWidgets);
+
+        // Without a pick and a reason: both are explained.
+        await tester.tap(find.byKey(const Key('extend.confirm')));
+        await tester.pump();
+        expect(find.text(ar.issuerExtendPickClose), findsOneWidget);
+        expect(find.text(ar.issuerExtendReasonTooShort), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('extend.pick.plus30')));
+        await tester.tap(
+          find.byKey(const ValueKey('extend.reason.participants')),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('extend.confirm')));
+        await settle(tester);
+        // The server's minimum is shown (Riyadh time).
+        expect(find.byKey(const Key('extend.closeError')), findsOneWidget);
+        verify(
+          () => competitions.extend(
+            competition.id,
+            newCloseAt: close.add(const Duration(minutes: 30)),
+            reason: ar.issuerExtendReasonParticipants,
+          ),
+        ).called(1);
+
+        await tester.tap(find.byKey(const ValueKey('extend.pick.plusDay')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('extend.confirm')));
+        await settle(tester);
+        expect(find.text(ar.issuerExtendDone), findsOneWidget);
+        expect(find.byKey(const Key('extend.confirm')), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('M48 report: summary list and bar chart, best first', (
+      tester,
+    ) async {
+      tall(tester);
+      await signIn('me_issuer');
+      final closed = issuerCompetition('competition_issuer_closed');
+      when(() => competitions.show(closed.id)).thenAnswer((_) async => closed);
+      when(() => competitions.issuerAward(closed.id))
+          .thenAnswer((_) async => null);
+      when(() => live.standings(closed.id)).thenAnswer(
+        (_) async =>
+            fixtureList('offers_issuer_final_window')
+                .map(ParticipantStandingRow.fromJson)
+                .toList(),
+      );
+      when(() => competitions.reportData(closed.id)).thenAnswer(
+        (_) async => ReportData.fromJson(fixtureData('r1_report_data_issuer')),
+      );
+      await pump(tester, location: '/competitions/${closed.id}/award');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('report.views')), findsOneWidget);
+      expect(find.byKey(const Key('report.summary')), findsOneWidget);
+      expect(find.text(ar.issuerReportViewTitle), findsOneWidget);
+
+      await tester.tap(find.text(ar.issuerReportViewBars));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('report.bars')), findsOneWidget);
+      final painters = tester
+          .widgetList<CustomPaint>(
+            find.descendant(
+              of: find.byKey(const Key('report.bars')),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .map((paint) => paint.painter)
+          .whereType<ReportBarPainter>()
+          .toList();
+      expect(painters, hasLength(3));
+      // Tender: the lowest amount first, and the shortest bar.
+      expect(painters.first.fraction, lessThan(painters.last.fraction));
+      expect(find.byType(PriceChevron), findsWidgets);
+    });
+
+    testWidgets('M36 (§5.3): the tier pre-fills what participants see; '
+        '«لا شيء» disables the prices switch (R22)', (tester) async {
+      tall(tester);
+      await signIn('me_issuer');
+      when(() => lookups.lookups()).thenAnswer((_) async => tieredLookups());
+      await pump(
+        tester,
+        location: '/my-competitions/new',
+        flags: ScopeFlags.core,
+      );
+      await tester.pumpAndSettle();
+      final cubit = tester
+          .element(find.byType(StepperHeader))
+          .read<CreateCompetitionCubit>();
+      cubit
+        ..setDirection(Direction.tender)
+        ..update(
+          (form) => form.copyWith(
+            title: 'توريد أجهزة',
+            categoryId: () => fixtureLookups().categories.first.id,
+            regionId: () => fixtureLookups().regions.first.id,
+          ),
+        );
+      await tester.pump();
+      // Straight to M36 (the error summary would only distract here).
+      cubit.jumpTo(CreateStep.schedule);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('create.visibility')), findsOneWidget);
+      expect(find.text(ar.issuerVisibilityTitle), findsOneWidget);
+      expect(find.text(ar.issuerVisibilityIssuerNote), findsOneWidget);
+      final prices = find.byKey(const Key('create.visibility.prices'));
+      expect(tester.widget<SwitchListTile>(prices).onChanged, isNotNull);
+
+      await tester.tap(find.byKey(const ValueKey('create.visibility.none')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(prices).onChanged, isNull);
+      expect(find.text(ar.issuerVisibilityPricesNeedRank), findsOneWidget);
+      expect(
+        (cubit.state as CreateCompetitionEditing).form.rankVisibility,
+        RankVisibility.none,
+      );
+    });
   });
 }

@@ -7,6 +7,7 @@ namespace App\Modules\Bidding\Services;
 use App\Modules\Bidding\Data\LastChange;
 use App\Modules\Bidding\Data\LiveView;
 use App\Modules\Bidding\Enums\AwardStatus;
+use App\Modules\Bidding\Enums\IssuerView;
 use App\Modules\Bidding\Enums\OfferStage;
 use App\Modules\Bidding\Models\Award;
 use App\Modules\Bidding\Models\BafoRound;
@@ -15,6 +16,7 @@ use App\Modules\Bidding\Models\ParticipantStanding;
 use App\Modules\Billing\Enums\EntitlementSource;
 use App\Modules\Competitions\Enums\CompetitionStatus;
 use App\Modules\Competitions\Enums\Format;
+use App\Modules\Competitions\Enums\IssuerLiveVisibility;
 use App\Modules\Competitions\Enums\MustBeat;
 use App\Modules\Competitions\Enums\Phase;
 use App\Modules\Competitions\Enums\RankVisibility;
@@ -42,10 +44,16 @@ use Illuminate\Support\Facades\Date;
  * price, other participants' identities or aliases outside the ladder, issuer notes, online
  * counts, or others' offer logs.
  *
- * Issuer projection (members of the issuer organization and its API clients). Sealed
- * competitions before `offers_opened_at`: every amount, rank, leading flag, the leader and
- * `reserve_met` are null; `submitted` and `last_offer_at` are shown, and rows keep a neutral
- * order (alias) so that the order cannot leak the ranking.
+ * Issuer projection (members of the issuer organization and its API clients), decided only by
+ * issuerView() (FEEDBACK_R1 §5.2):
+ *
+ * - Sealed competitions before `offers_opened_at` (`sealed_until_close`): every amount, rank,
+ *   leading flag, the leader and `reserve_met` are null; `submitted` and `last_offer_at` are shown,
+ *   and rows keep a neutral order (alias) so that the order cannot leak the ranking.
+ * - `issuer_live_visibility = blind_until_close` before `closed_at` (`blind_until_close`): on top
+ *   of that, who offered what and when is hidden: no ranking rows, no standings, anonymous offer
+ *   log entries. Counts, the activity feed and the improved / not-improved signals stay.
+ *   A competition cancelled while live never reaches `closed_at`, so it stays blind (D-R1-03).
  */
 final readonly class VisibilityProjector
 {
@@ -58,11 +66,36 @@ final readonly class VisibilityProjector
     // ---------------------------------------------------------------- rules
 
     /**
-     * Sealed and not yet unlocked: the issuer sees no amounts, ranks or leader.
+     * What the issuer may see now (FEEDBACK_R1 §5.2). Every issuer-facing projection reads this
+     * (through amountsHiddenFromIssuer() and identitiesHiddenFromIssuer()); nothing else decides.
+     */
+    public function issuerView(Competition $competition): IssuerView
+    {
+        if ($competition->format === Format::Sealed && $competition->offers_opened_at === null) {
+            return IssuerView::SealedUntilClose;
+        }
+
+        if ($competition->issuer_live_visibility === IssuerLiveVisibility::BlindUntilClose && $competition->closed_at === null) {
+            return IssuerView::BlindUntilClose;
+        }
+
+        return IssuerView::Full;
+    }
+
+    /**
+     * Sealed and not yet unlocked, or blind before the close: no amounts, ranks or leader.
      */
     public function amountsHiddenFromIssuer(Competition $competition): bool
     {
-        return $competition->format === Format::Sealed && $competition->offers_opened_at === null;
+        return $this->issuerView($competition) !== IssuerView::Full;
+    }
+
+    /**
+     * Blind before the close: who offered what and when is hidden as well (D-R1-02).
+     */
+    public function identitiesHiddenFromIssuer(Competition $competition): bool
+    {
+        return $this->issuerView($competition) === IssuerView::BlindUntilClose;
     }
 
     /**
@@ -203,7 +236,7 @@ final readonly class VisibilityProjector
             'required_next_amount_minor' => $this->requiredNextAmount($view, $standing),
             'bafo' => $this->participantBafo($view, $standing),
             'result' => $this->participantResult($competition, $participant, $view->issuedAward),
-            'last_change' => $change->toArray(),
+            'last_change' => $change->toParticipantArray($participant->id, $competition),
         ];
     }
 
@@ -432,12 +465,14 @@ final readonly class VisibilityProjector
     public function issuerSnapshot(Competition $competition, ?LastChange $change = null, ?LiveView $view = null): array
     {
         $view ??= $this->load($competition);
-        $hidden = $this->amountsHiddenFromIssuer($competition);
+        $issuerView = $this->issuerView($competition);
+        $hidden = $issuerView !== IssuerView::Full;
+        $blind = $issuerView === IssuerView::BlindUntilClose;
         $participants = $this->participantsWithOrganizations($competition);
         $leaderStanding = $hidden ? null : $view->standings->first(static fn (ParticipantStanding $s): bool => $s->is_leader);
         $leaderParticipant = $leaderStanding !== null ? $participants->get($leaderStanding->participant_id) : null;
 
-        $ranking = $this->orderRows($participants, $view, $hidden)
+        $ranking = $blind ? [] : $this->orderRows($participants, $view, $hidden)
             ->map(function (Participant $participant) use ($view, $hidden): array {
                 $standing = $view->standingOf($participant->id);
 
@@ -471,6 +506,7 @@ final readonly class VisibilityProjector
             'direction' => $competition->direction->value,
             'status' => $competition->status->value,
             'phase' => $competition->phaseAt($view->now)?->value,
+            'issuer_view' => $issuerView->value,
             'server_time' => Iso::format($view->now),
             'bidding_opens_at' => Iso::format($competition->bidding_opens_at),
             'effective_close_at' => Iso::format($competition->effective_close_at),
@@ -489,9 +525,10 @@ final readonly class VisibilityProjector
             'reserve_met' => $hidden ? null : $view->state->reserve_met,
             'ranking' => $ranking,
             'metrics' => $this->metrics($view, $participants->count(), $hidden),
+            'activity' => $this->activity($competition),
             'online_participants_count' => $this->heartbeats->onlineCount($competition->id, $participants->keys()),
             'bafo' => $view->round !== null ? $this->issuerBafo($view->round, $view) : null,
-            'last_change' => ($change ?? LastChange::snapshot())->toArray(),
+            'last_change' => ($change ?? LastChange::snapshot())->toIssuerArray(),
         ];
     }
 
@@ -521,6 +558,11 @@ final readonly class VisibilityProjector
      */
     public function standingRows(Competition $competition, bool $withVendor = false): array
     {
+        // FEEDBACK_R1 §5.2: no rows while blind (`meta.issuer_view` tells the client why).
+        if ($this->identitiesHiddenFromIssuer($competition)) {
+            return [];
+        }
+
         $view = $this->load($competition);
         $hidden = $this->amountsHiddenFromIssuer($competition);
         $participants = $this->participantsWithOrganizations($competition, $withVendor);
@@ -579,23 +621,25 @@ final readonly class VisibilityProjector
      */
     public function offerLogEntry(Offer $offer, Competition $competition, ?bool $voided = null): array
     {
-        $participant = $offer->participant;
+        // FEEDBACK_R1 §5.2: anonymous while blind (no participant, no amount).
+        $participant = $this->identitiesHiddenFromIssuer($competition) ? null : $offer->participant;
 
         return [
             'id' => $offer->public_id,
             'seq' => $offer->seq,
-            'participant' => [
+            'participant' => $participant !== null ? [
                 'id' => $participant->public_id,
                 'alias_no' => $participant->alias_no,
                 'organization' => [
                     'id' => $participant->organization->public_id,
                     'name' => $participant->organization->name,
                 ],
-            ],
+            ] : null,
             'amount_minor' => $this->issuerOfferAmount($offer, $competition),
             'stage' => $offer->stage->value,
             'accepted_at' => Iso::format($offer->accepted_at),
             'channel' => $offer->channel->value,
+            'improved_best' => $offer->improved_best,
             'voided' => $voided ?? (bool) ($offer->getAttribute('void_exists') ?? $offer->void()->exists()),
         ];
     }
@@ -609,10 +653,11 @@ final readonly class VisibilityProjector
     {
         $view = $this->load($competition);
         $hidden = $this->amountsHiddenFromIssuer($competition);
+        $blind = $this->identitiesHiddenFromIssuer($competition);
         $participants = $this->participantsWithOrganizations($competition, true);
         $vendors = $this->vendorsFor($competition, $participants);
 
-        $ranking = $this->orderRows($participants, $view, $hidden)
+        $ranking = $blind ? [] : $this->orderRows($participants, $view, $hidden)
             ->map(function (Participant $participant) use ($view, $hidden, $vendors): array {
                 $standing = $view->standingOf($participant->id);
 
@@ -655,28 +700,41 @@ final readonly class VisibilityProjector
     }
 
     /**
-     * The `author` of a Q&A comment for one audience (API.md §2.7): participants see other
-     * participants only as "Participant {alias}", never by name.
+     * The `author` of a Q&A comment for one audience (FEEDBACK_R1 §9.1, replacing API.md §2.7):
+     *
+     *   issuer        {"kind": "issuer", "organization_name"}                                  for everyone
+     *   participant   issuer: {"kind": "participant", "alias_no", "organization_name"}; own org: {"kind": "me"};
+     *                 others: {"kind": "participant"} (no alias, no name: «أحد المتنافسين»)
+     *   invitee       issuer: {"kind": "invitee", "organization_name"}; own org: {"kind": "me"};
+     *                 others: {"kind": "participant"}
+     *
+     * Whether a non-issuer author is a participant or an invitee is decided at read time: an
+     * organisation without a participants row is an invitee.
      *
      * @return array<string, mixed>
      */
     public function commentAuthor(Comment $comment, bool $viewerIsIssuer, ?int $viewerOrganizationId): array
     {
-        $organization = Organization::query()->find($comment->author_organization_id);
+        $organization = $comment->relationLoaded('authorOrganization')
+            ? $comment->authorOrganization
+            : Organization::query()->find($comment->author_organization_id);
 
         if ($comment->is_issuer) {
             return ['kind' => 'issuer', 'organization_name' => $organization?->name];
         }
 
-        if (! $viewerIsIssuer && $viewerOrganizationId === $comment->author_organization_id) {
-            return ['kind' => 'me'];
+        if (! $viewerIsIssuer) {
+            return $viewerOrganizationId === $comment->author_organization_id ? ['kind' => 'me'] : ['kind' => 'participant'];
         }
 
-        $alias = Participant::query()->whereKey($comment->author_participant_id)->value('alias_no');
+        $alias = Participant::query()
+            ->where('competition_id', $comment->competition_id)
+            ->where('organization_id', $comment->author_organization_id)
+            ->value('alias_no');
 
-        return $viewerIsIssuer
-            ? ['kind' => 'participant', 'alias_no' => $alias === null ? null : (int) $alias, 'organization_name' => $organization?->name]
-            : ['kind' => 'participant', 'alias_no' => $alias === null ? null : (int) $alias];
+        return $alias === null
+            ? ['kind' => 'invitee', 'organization_name' => $organization?->name]
+            : ['kind' => 'participant', 'alias_no' => (int) $alias, 'organization_name' => $organization?->name];
     }
 
     // ---------------------------------------------------------------- helpers
@@ -738,7 +796,43 @@ final readonly class VisibilityProjector
             'improvement_vs_start_bps' => $hidden
                 ? null
                 : OfferRules::improvementBps($competition, $view->state->leader_amount_minor, $competition->start_price_minor),
+            'best_improvements_count' => $this->bestImprovementsCount($competition),
         ];
+    }
+
+    /**
+     * How many accepted, non-voided offers moved the leading amount (FEEDBACK_R1 §5.2).
+     */
+    public function bestImprovementsCount(Competition $competition): int
+    {
+        return Offer::query()
+            ->where('competition_id', $competition->id)
+            ->where('improved_best', true)
+            ->whereDoesntHave('void')
+            ->count();
+    }
+
+    /**
+     * The issuer's activity feed (FEEDBACK_R1 §5.2, both views): the last accepted, non-voided
+     * offers, newest first, without who offered or how much.
+     *
+     * @return list<array{seq: int, accepted_at: string|null, improved_best: bool}>
+     */
+    public function activity(Competition $competition, int $limit = 20): array
+    {
+        return Offer::query()
+            ->where('competition_id', $competition->id)
+            ->whereDoesntHave('void')
+            ->orderByDesc('seq')
+            ->limit($limit)
+            ->get(['seq', 'accepted_at', 'improved_best'])
+            ->map(static fn (Offer $offer): array => [
+                'seq' => $offer->seq,
+                'accepted_at' => Iso::format($offer->accepted_at),
+                'improved_best' => $offer->improved_best,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

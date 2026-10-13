@@ -22,6 +22,7 @@ it('registers the complete §4.9 catalogue', function (string $alias, string $cl
     ['organization', 'App\\Modules\\Identity\\Models\\Organization'],
     ['membership', 'App\\Modules\\Identity\\Models\\Membership'],
     ['vendor', 'App\\Modules\\Integrations\\Models\\Vendor'],
+    ['vendor_tag', 'App\\Modules\\Integrations\\Models\\VendorTag'],
     ['api_client', 'App\\Modules\\Integrations\\Models\\ApiClient'],
     ['webhook_endpoint', 'App\\Modules\\Integrations\\Models\\WebhookEndpoint'],
     ['competition', 'App\\Modules\\Competitions\\Models\\Competition'],
@@ -38,6 +39,7 @@ it('registers the complete §4.9 catalogue', function (string $alias, string $cl
     ['coupon', 'App\\Modules\\Billing\\Models\\Coupon'],
     ['competition_sponsorship', 'App\\Modules\\Billing\\Models\\CompetitionSponsorship'],
     ['sponsored_pass', 'App\\Modules\\Billing\\Models\\SponsoredPass'],
+    ['enterprise_lead', 'App\\Modules\\Billing\\Models\\EnterpriseLead'],
     ['admin', 'App\\Modules\\Admin\\Models\\Admin'],
     ['file', 'App\\Support\\Files\\File'],
     ['legal_document', 'App\\Modules\\Platform\\Models\\LegalDocument'],
@@ -47,5 +49,5 @@ it('registers the complete §4.9 catalogue', function (string $alias, string $cl
 it('maps Platform models to their aliases', function () {
     expect((new File)->getMorphClass())->toBe('file')
         ->and((new LegalDocument)->getMorphClass())->toBe('legal_document')
-        ->and(count(MorphMap::ALIASES))->toBe(24);
+        ->and(count(MorphMap::ALIASES))->toBe(26);
 });

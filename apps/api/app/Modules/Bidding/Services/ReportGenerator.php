@@ -11,6 +11,8 @@ use App\Modules\Bidding\Models\BafoRound;
 use App\Modules\Bidding\Models\CompetitionReport;
 use App\Modules\Bidding\Models\Offer;
 use App\Modules\Bidding\Models\ParticipantStanding;
+use App\Modules\Bidding\Support\ReportChevron;
+use App\Modules\Bidding\Support\ReportTimelineSvg;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Models\CompetitionExtension;
 use App\Modules\Competitions\Models\Participant;
@@ -37,11 +39,15 @@ final readonly class ReportGenerator
 {
     public const string VIEW = 'bidding::pdf.report';
 
+    /** The length of the longest ranking bar in the PDF (the bar column is 46% of 182 mm). */
+    private const float BAR_MAX_MM = 76.0;
+
     public function __construct(
         private PdfRenderer $pdf,
         private FileStorage $files,
         private LiveStateManager $liveStates,
         private VisibilityProjector $projector,
+        private ReportData $reportData,
     ) {}
 
     public function generate(Competition $competition, string $locale): CompetitionReport
@@ -162,8 +168,14 @@ final readonly class ReportGenerator
             ->map(function (Participant $participant) use ($standings, $competition, $hidden, $money, $time): array {
                 $standing = $standings->get($participant->id);
 
+                $rank = $hidden ? null : $standing?->rank;
+                $amount = $hidden ? null : $standing?->current_amount_minor;
+
                 return [
-                    'rank' => $hidden ? null : $standing?->rank,
+                    'rank' => $rank,
+                    // FEEDBACK_R1 §13.2: the logo chevron next to each final price.
+                    'chevron' => $rank !== null && $amount !== null ? ReportChevron::forPrice($competition->direction->value, $rank === 1) : null,
+                    'is_best' => $rank === 1,
                     'alias_no' => $participant->alias_no,
                     'name' => $participant->organization->name,
                     'amount' => $money($hidden ? null : $standing?->current_amount_minor),
@@ -222,6 +234,66 @@ final readonly class ReportGenerator
                 'awarded_by' => $award->awardedBy->name ?? null,
             ],
             'ledgerHeadHash' => $state->ledger_head_hash,
+            'charts' => $this->charts($competition, $locale, $money, $time),
+        ];
+    }
+
+    /**
+     * The «الرسوم البيانية» / "Charts" section (FEEDBACK_R1 §15.3): the final ranking as bars (SVG
+     * images sized in millimetres inside an HTML table: mPDF drops the background of an empty
+     * `div` in a table cell) and the timeline as a text-free SVG image with its legend and axis
+     * labels in HTML.
+     *
+     * @param  callable(?int): string  $money
+     * @param  callable(?CarbonInterface): string  $time
+     * @return array{bars: list<array<string, mixed>>, timeline: array<string, mixed>}
+     */
+    private function charts(Competition $competition, string $locale, callable $money, callable $time): array
+    {
+        $data = $this->reportData->build($competition)['data'];
+        /** @var list<array<string, mixed>> $ranking */
+        $ranking = $data['final_ranking'];
+        $amounts = array_values(array_filter(array_column($ranking, 'amount_minor'), 'is_int'));
+        $max = $amounts === [] ? 0 : max($amounts);
+        $bars = [];
+
+        foreach ($ranking as $row) {
+            if (! is_int($row['amount_minor']) || $max <= 0) {
+                continue;
+            }
+
+            $percent = max(2, (int) round($row['amount_minor'] / $max * 100));
+            $bars[] = [
+                'label' => __('bidding.report.participant_alias', ['alias' => $row['alias_no']]).' · '.$row['organization']['name'],
+                'amount' => $money($row['amount_minor']),
+                'percent' => $percent,
+                'width_mm' => round($percent * self::BAR_MAX_MM / 100, 1),
+                'color' => $row['is_best'] ? ReportChevron::GREEN : '#9AA0A6',
+                'bar' => ReportChevron::swatch($row['is_best'] ? ReportChevron::GREEN : '#9AA0A6'),
+                'chevron' => ReportChevron::forPrice($competition->direction->value, (bool) $row['is_best']),
+                'best' => (bool) $row['is_best'],
+            ];
+        }
+
+        $timeline = ReportTimelineSvg::build($data);
+        $names = collect($ranking)->keyBy('alias_no');
+
+        return [
+            'bars' => $bars,
+            'timeline' => [
+                'uri' => $timeline['uri'],
+                'legend' => array_map(static fn (array $entry): array => [
+                    ...$entry,
+                    'swatch' => ReportChevron::swatch($entry['color']),
+                    'label' => __('bidding.report.participant_alias', ['alias' => $entry['alias_no']]).' · '.($names->get($entry['alias_no'])['organization']['name'] ?? ''),
+                ], $timeline['legend']),
+                'from' => $time($competition->opened_at ?? $competition->bidding_opens_at),
+                'to' => $time($competition->closed_at),
+                'min' => $money($timeline['min_minor']),
+                'max' => $money($timeline['max_minor']),
+                'has_start' => $competition->start_price_minor !== null,
+                'has_extensions' => $data['extensions'] !== [],
+            ],
         ];
     }
 

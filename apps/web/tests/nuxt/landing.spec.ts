@@ -61,7 +61,7 @@ beforeEach(() => {
 })
 
 describe('W01 landing in release scope core', () => {
-  it('renders the nine sections in order with one h1 and no raw keys', async () => {
+  it('renders the ten sections in order with one h1 and no raw keys (covered fees are core, FEEDBACK_R1 §14)', async () => {
     billing.fetchPlans.mockResolvedValue([makePlan({ is_featured: false }), makePlan({ id: '01j9plan00000000000000plus', code: 'plus', name: 'باقة بلس' }), makeCustomPlan()])
     const wrapper = await mountLanding('core')
 
@@ -72,7 +72,7 @@ describe('W01 landing in release scope core', () => {
     expect(wrapper.find('footer').exists()).toBe(true)
 
     const sections = wrapper.findAll('main > section, main > * > section').map(section => section.attributes('aria-labelledby'))
-    expect(sections).toEqual(['hero-title', 'how-title', 'modes-title', 'fairness-title', 'audience-title', 'plans-title', 'faq-title', 'cta-title', 'contact-title'])
+    expect(sections).toEqual(['hero-title', 'how-title', 'modes-title', 'fairness-title', 'audience-title', 'sponsored-title', 'plans-title', 'faq-title', 'cta-title', 'contact-title'])
 
     // Every section is labelled by its own heading: the hero by the h1, the others by an h2.
     for (const id of sections) expect(wrapper.find(`#${id}`).element.tagName, id).toBe(id === 'hero-title' ? 'H1' : 'H2')
@@ -86,24 +86,27 @@ describe('W01 landing in release scope core', () => {
     wrapper.unmount()
   })
 
-  it('hides the sealed, sponsored and ERP content, the API terms link and the theme menu', async () => {
+  it('hides the sealed and ERP content and the API terms link, and shows covered fees and the theme menu (FEEDBACK_R1 §3)', async () => {
     const wrapper = await mountLanding('core')
     expect(wrapper.text()).not.toContain(t('landing.modes.sealed_line'))
     expect(wrapper.text()).not.toContain(t('landing.fairness.items.sealed.title'))
-    expect(wrapper.text()).not.toContain(t('landing.sponsored.title'))
+    expect(wrapper.text()).toContain(t('landing.sponsored.title'))
+    // Core has the single «cover every invitee» switch: no choosing or capping (FEEDBACK_R1 §14).
+    expect(wrapper.text()).toContain(t('landing.sponsored.points.choose_core.title'))
+    expect(wrapper.text()).not.toContain(t('landing.sponsored.points.choose.title'))
     expect(wrapper.text()).not.toContain(t('landing.erp.title'))
     expect(wrapper.text()).not.toContain(t('legal.codes.api_terms'))
-    expect(wrapper.get('header').text()).not.toContain(t('common.theme.label'))
+    expect(wrapper.get('header').text()).toContain(t('common.theme.label'))
     expect(wrapper.findAll('a').some(link => link.attributes('href')?.endsWith('/docs/api'))).toBe(false)
     wrapper.unmount()
   })
 
-  it('shows the 10 always-on FAQ items and mirrors them in the FAQPage JSON-LD', async () => {
+  it('shows the 10 always-on FAQ items plus covered fees and mirrors them in the FAQPage JSON-LD', async () => {
     const wrapper = await mountLanding('core')
     const details = wrapper.findAll('#faq details')
-    expect(details).toHaveLength(10)
+    expect(details).toHaveLength(11)
     expect(details[0]!.find('h3').text()).toBe(t('landing.faq.items.what.question'))
-    expect(wrapper.get('#faq').text()).not.toContain(t('landing.faq.items.sponsored.question'))
+    expect(wrapper.get('#faq').text()).toContain(t('landing.faq.items.sponsored.question'))
     expect(wrapper.get('#faq').text()).not.toContain(t('landing.faq.items.erp.question'))
 
     const graph = headJsonLd()
@@ -212,6 +215,7 @@ describe('W01 landing in release scope full', () => {
     expect(wrapper.text()).toContain(t('landing.modes.sealed_line'))
     expect(wrapper.text()).toContain(t('landing.fairness.items.sealed.title'))
     expect(wrapper.text()).toContain(t('landing.sponsored.title'))
+    expect(wrapper.text()).toContain(t('landing.sponsored.points.choose.title'))
     expect(wrapper.text()).toContain(t('landing.erp.title'))
     expect(wrapper.findAll('a').some(link => link.attributes('href') === 'http://api.bafo.test/docs/api')).toBe(true)
     expect(wrapper.text()).toContain(t('legal.codes.api_terms'))
@@ -229,7 +233,7 @@ describe('W01 landing in release scope full', () => {
 
   it('reacts when the flags change after the first render', async () => {
     const wrapper = await mountLanding('core')
-    expect(wrapper.findAll('#faq details')).toHaveLength(10)
+    expect(wrapper.findAll('#faq details')).toHaveLength(11)
     setScope('full')
     await flush()
     expect(wrapper.findAll('#faq details')).toHaveLength(12)

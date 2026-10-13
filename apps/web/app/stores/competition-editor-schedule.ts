@@ -17,7 +17,8 @@ import type { EditorIssue } from './competition-editor-rules'
 export const EDITOR_SCHEDULE_BOUNDS = {
   minDurationMinutes: 10,
   maxDurationDays: 90,
-  inviteCutoffMinutes: 60,
+  /** FEEDBACK_R1 §7.2 / D-R1-05: the setting default is 0, so invitees can join until the close. */
+  inviteCutoffMinutes: 0,
   /** R16: at publish, `opens ≥ now − 60 s`. */
   publishGraceMs: 60_000,
 } as const
@@ -106,7 +107,8 @@ export function editorSchedulePreview(input: EditorScheduleInput): EditorSchedul
   }
   const finalWindow = input.rules.final_window_minutes
   const finalWindowStartsAtMs = finalWindow !== null ? closeAtMs - finalWindow * MINUTE : null
-  const cutoff = finalWindowStartsAtMs ?? closeAtMs - EDITOR_SCHEDULE_BOUNDS.inviteCutoffMinutes * MINUTE
+  // D-R1-05: the final window no longer cuts invitations; the cutoff is the close minus the setting.
+  const cutoff = closeAtMs - EDITOR_SCHEDULE_BOUNDS.inviteCutoffMinutes * MINUTE
   const autoExtend = input.rules.auto_extend
   const hardStopAtMs = autoExtend.enabled && autoExtend.by_seconds !== null && autoExtend.max_extensions !== null
     ? closeAtMs + autoExtend.max_extensions * autoExtend.by_seconds * 1000

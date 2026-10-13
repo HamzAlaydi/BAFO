@@ -230,10 +230,47 @@ class CreateCompetitionCubit extends Cubit<CreateCompetitionState> {
     );
   }
 
+  /// A tier (or template) pre-fills "what participants see" (M36), so a
+  /// new choice drops the earlier visibility overrides.
   void selectPreset(String code) {
     final current = _editing;
     if (current == null || current.submitting) return;
-    _apply(current, current.form.copyWith(presetCode: () => code));
+    if (current.form.presetCode == code) return;
+    _apply(
+      current,
+      current.form.copyWith(
+        presetCode: () => code,
+        rankVisibility: () => null,
+        showPrices: () => null,
+      ),
+    );
+  }
+
+  /// M36 (FEEDBACK_R1.md §5.3): full rank, leading flag or nothing. With
+  /// nothing, prices go off too (R22).
+  void setRankVisibility(RankVisibility value) {
+    final current = _editing;
+    if (current == null || current.submitting) return;
+    _apply(
+      current,
+      current.form.copyWith(
+        rankVisibility: () => value,
+        showPrices: value == RankVisibility.none ? () => false : null,
+      ),
+    );
+  }
+
+  /// M36: "Show competitors' prices"; ignored while the rank is hidden
+  /// (R22, the switch is disabled with its reason).
+  void setShowPrices(bool value) {
+    final current = _editing;
+    if (current == null || current.submitting) return;
+    final preset = current.preset;
+    if (value &&
+        current.form.effectiveRankVisibility(preset) == RankVisibility.none) {
+      return;
+    }
+    _apply(current, current.form.copyWith(showPrices: () => value));
   }
 
   /// Any other field (basics, prices, schedule).
@@ -273,7 +310,11 @@ class CreateCompetitionCubit extends Cubit<CreateCompetitionState> {
         standard ??
         (tiered.length == 1 ? tiered.single : null) ??
         (matching.length == 1 ? matching.single : null);
-    return form.copyWith(presetCode: () => fallback?.code);
+    return form.copyWith(
+      presetCode: () => fallback?.code,
+      rankVisibility: () => null,
+      showPrices: () => null,
+    );
   }
 
   void _apply(CreateCompetitionEditing current, CompetitionDraftForm form) {

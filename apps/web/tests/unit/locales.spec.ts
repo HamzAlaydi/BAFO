@@ -29,6 +29,8 @@ const NAMESPACES = new Set([
   'common', 'nav', 'auth', 'home', 'competitions', 'rules', 'live', 'offers', 'invitations', 'qa', 'award', 'bafo',
   'billing', 'sponsorship', 'team', 'profile', 'organization', 'notifications', 'integrations', 'vendors',
   'errors', 'validation', 'glossary', 'landing', 'legal',
+  // FEEDBACK_R1 §11.2: W44 `/enterprise` has its own namespace.
+  'enterprise',
 ])
 
 /** The master error list of CONVENTIONS §8 (every code a client can receive). */
@@ -60,6 +62,8 @@ const ERROR_CODES = [
   // §8.7
   'invalid_token', 'invalid_client', 'unsupported_grant_type', 'invalid_scope', 'insufficient_scope', 'api_access_disabled',
   'external_ref_conflict', 'vendor_email_taken', 'webhook_url_invalid',
+  // FEEDBACK_R1 §18.1
+  'results_hidden_until_close', 'qa_closes_at_invalid', 'no_vendors_matched', 'vendor_tag_limit_reached', 'plan_contact_only',
 ]
 
 describe('locale files', () => {
@@ -122,6 +126,26 @@ describe('locale files', () => {
     expect(en['glossary.competition']).toBe('Competition')
     expect(en['glossary.leading_offer']).toBe('Leading offer')
     expect(en['glossary.sponsored_pass']).toBe('Sponsored participation pass')
+  })
+
+  it('carry the client wording of FEEDBACK_R1 (items 2, 7, 16, 17b and the tagline)', () => {
+    // §13.3 (item 7) and §7.3 (item 17b).
+    expect(ar['rules.min_step.none']).toBe('بدون حد أدنى')
+    expect(en['rules.min_step.none']).toBe('No minimum')
+    expect(ar['invitations.issuer.picker.tabs.email']).toBe('بريد إلكتروني')
+    expect(en['invitations.issuer.picker.tabs.email']).toBe('E-mail')
+    expect(ar['invitations.issuer.picker.add_emails']?.split(' | ')[1]).toBe('إضافة بريد إلكتروني واحد')
+    expect(Object.entries(ar).filter(([key, value]) => key.startsWith('invitations.') && /تعديل العناوين|بين العناوين/.test(value))).toEqual([])
+    // §5.2 / §8.1 (item 2): the timing sentence.
+    expect(ar['invitations.join.timing_changes']).toBe('قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.')
+    expect(en['invitations.join.timing_changes']).toBe('Changes to the competition timing may occur, so please follow your notifications.')
+    // §7.2 (item 5) and the tagline at the top.
+    expect(ar['invitations.join_deadline_until_close']).toBe('يمكنك الانضمام حتى إغلاق المنافسة')
+    expect(ar['common.app.tagline']).toBe('أفضل عرض نهائي')
+    expect(en['common.app.tagline']).toBe('Best and Final Offer')
+    // §11.2 (item 17a).
+    expect(ar['billing.plans.request_quote']).toBe('اطلب عرض سعر')
+    expect(en['billing.plans.request_quote']).toBe('Request a quote')
   })
 
   it('translate every error code of the master list as a plain string (SCREENS §5)', () => {

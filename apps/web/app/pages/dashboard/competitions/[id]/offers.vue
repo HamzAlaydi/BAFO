@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { EyeOff } from '@lucide/vue'
 import { fetchStandings } from '~/services/bidding'
+import { isIssuerSnapshot, issuerViewOf } from '~/stores/competition-editor-console'
 import type { ParticipantStandingRow } from '~/types/api/bidding'
 import type { IssuerCompetition } from '~/types/api/competitions'
 
@@ -7,6 +9,9 @@ import type { IssuerCompetition } from '~/types/api/competitions'
  * W20 Offers log (issuer) · `/dashboard/competitions/{id}/offers` (SCREENS §2.4): the accepted-offer
  * log with realtime appends, and a per-participant view from `GET …/offers` (current, first, change,
  * offers, contact, coverage). Export (offer log, CSV or XLSX) with `integrations.manage`.
+ *
+ * While the issuer is blind (FEEDBACK_R1 §5.4) the tab shows the lock state «العروض مخفية حتى
+ * الإغلاق» instead: the server sends no amounts or bidders before the close.
  */
 const ctx = useCompetitionContext()
 const { t } = useI18n()
@@ -14,6 +19,7 @@ const auth = useAuthStore()
 const features = useFeatures()
 
 const competition = computed(() => (ctx.competition.value?.viewer_role === 'issuer' ? ctx.competition.value as IssuerCompetition : null))
+const blind = computed(() => issuerViewOf(isIssuerSnapshot(ctx.live.value) ? ctx.live.value : null, competition.value) === 'blind_until_close')
 useSeoMeta({ title: () => t('competitions.detail.tabs.offers') })
 
 const view = ref<'log' | 'participants'>('log')
@@ -47,11 +53,11 @@ async function loadStandings(): Promise<void> {
 const refreshStandings = useDebounceFn(() => loadStandings(), 1000)
 
 watch(view, (value) => {
-  if (value === 'participants' && !standingsLoaded.value) void loadStandings()
+  if (value === 'participants' && !standingsLoaded.value && !blind.value) void loadStandings()
 })
 
 ctx.on('liveApplied', () => {
-  if (standingsLoaded.value) void refreshStandings()
+  if (standingsLoaded.value && !blind.value) void refreshStandings()
 })
 
 const viewModel = computed<'log' | 'participants' | null>({
@@ -71,6 +77,17 @@ const viewModel = computed<'log' | 'participants' | null>({
     >
       {{ t('offers.log.draft') }}
     </UiAlert>
+    <UiCard
+      v-else-if="blind"
+      padding="none"
+    >
+      <UiEmptyState
+        :icon="EyeOff"
+        :title="t('live.console.blind.title')"
+        :description="t('live.console.blind.body')"
+        data-testid="offers-blind-state"
+      />
+    </UiCard>
     <template v-else>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <UiSegmented

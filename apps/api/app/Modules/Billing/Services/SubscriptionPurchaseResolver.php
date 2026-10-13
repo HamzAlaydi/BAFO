@@ -34,7 +34,7 @@ final readonly class SubscriptionPurchaseResolver
     ) {}
 
     /**
-     * @throws ApiException plan_not_available, seats_out_of_range, subscription_renewal_too_early,
+     * @throws ApiException plan_not_available, plan_contact_only, seats_out_of_range, subscription_renewal_too_early,
      *                      subscription_downgrade_not_allowed
      * @throws ValidationException seats missing for the custom plan
      */
@@ -88,6 +88,11 @@ final readonly class SubscriptionPurchaseResolver
     {
         if (! $plan->is_active) {
             throw new ApiException('plan_not_available', 'billing.errors.plan_not_available', 422);
+        }
+
+        // FEEDBACK_R1 §11.2: the enterprise plan is quote-based (request a quote, never a checkout).
+        if ($plan->is_contact_only) {
+            throw new ApiException('plan_contact_only', 'billing.errors.plan_contact_only', 422);
         }
 
         if ($plan->is_custom) {

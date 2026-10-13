@@ -5,6 +5,7 @@ import 'package:bafo/core/api/app_gate.dart';
 import 'package:bafo/core/config/app_config_cubit.dart';
 import 'package:bafo/core/config/app_config_repository.dart';
 import 'package:bafo/core/config/env.dart';
+import 'package:bafo/core/feedback/live_feedback_service.dart';
 import 'package:bafo/core/files/file_download_service.dart';
 import 'package:bafo/core/l10n/locale_cubit.dart';
 import 'package:bafo/core/lookups/lookups_repository.dart';
@@ -17,6 +18,7 @@ import 'package:bafo/core/realtime/unread_count_cubit.dart';
 import 'package:bafo/core/session/session_cubit.dart';
 import 'package:bafo/core/storage/preferences_store.dart';
 import 'package:bafo/core/storage/token_store.dart';
+import 'package:bafo/core/theme/theme_cubit.dart';
 import 'package:bafo/core/time/server_clock.dart';
 import 'package:bafo/features/auth/data/auth_repository.dart';
 import 'package:bafo/features/auth/data/legal_repository.dart';
@@ -58,6 +60,8 @@ final class AppDependencies {
     required this.session,
     required this.appConfig,
     required this.unread,
+    required this.theme,
+    required this.liveFeedback,
     required this._unauthorized,
     required this._watches,
   });
@@ -109,6 +113,7 @@ final class AppDependencies {
     RealtimeClient? realtime,
     PushService? push,
     Repositories Function(Repositories api)? repositories,
+    LiveFeedbackService? liveFeedback,
   }) {
     final clientInfo =
         client ?? const ClientInfo(platform: 'android', appVersion: '1.0.0');
@@ -224,6 +229,9 @@ final class AppDependencies {
       session: session,
       appConfig: appConfig,
       unread: unread,
+      theme: ThemeCubit(preferences),
+      liveFeedback:
+          liveFeedback ?? AudioLiveFeedbackService(preferences: preferences),
       unauthorized: unauthorized,
       watches: [sessionWatch, localeWatch],
     );
@@ -261,6 +269,12 @@ final class AppDependencies {
   final AppConfigCubit appConfig;
   final UnreadCountCubit unread;
 
+  /// Appearance (M62): light, dark or system, per device.
+  final ThemeCubit theme;
+
+  /// Live-room sounds and haptics (FEEDBACK_R1.md §6).
+  final LiveFeedbackService liveFeedback;
+
   final StreamController<void> _unauthorized;
   final List<StreamSubscription<Object?>> _watches;
 
@@ -274,6 +288,8 @@ final class AppDependencies {
     await appConfig.close();
     await network.close();
     await locale.close();
+    await theme.close();
+    await liveFeedback.dispose();
     await gate.close();
     await realtime.dispose();
     await _unauthorized.close();

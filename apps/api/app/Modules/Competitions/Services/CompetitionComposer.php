@@ -34,8 +34,9 @@ final readonly class CompetitionComposer
         $preset = $input->presetCode !== null ? $this->preset($input->presetCode, $competition) : null;
         $presetColumns = $preset !== null ? array_intersect_key(RulesMapper::toColumns($preset->rules), RulesMapper::PATHS) : [];
 
-        // Prices never come from a preset (API.md §2.4).
-        unset($presetColumns['start_price_minor'], $presetColumns['reserve_price_minor']);
+        // Prices never come from a preset (API.md §2.4), nor does the issuer's own live view
+        // (FEEDBACK_R1 §5.1: a preset choice never changes it).
+        unset($presetColumns['start_price_minor'], $presetColumns['reserve_price_minor'], $presetColumns['issuer_live_visibility']);
 
         $base = $creating ? RulesMapper::defaultsFor($competition->format) : [];
 

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { BadgeCheck, CornerDownLeft } from '@lucide/vue'
+import { BadgeCheck, CornerDownLeft, Globe, Lock } from '@lucide/vue'
 import type { Comment, CommentAuthor } from '~/types/api/competitions'
 
 /**
  * One Q&A thread as a participant sees it (SCREENS W18, API.md §2.7 `author` projection):
  * the issuer by organisation name with the «طارح المنافسة» badge; the viewer's own organisation as
- * «أنتم»; other participants as «المتنافس {n}» only (the server never sends their names). A
- * participant may add a follow-up only under its own organisation's questions.
+ * «أنتم»; other askers as «أحد المتنافسين» (FEEDBACK_R1 §9.1: no alias, no name; older servers send an
+ * alias, shown as «المتنافس {n}»). A participant or invitee may add a follow-up only under its own
+ * organisation's questions, which carry their visibility: «خاص» until the issuer answers publicly,
+ * then «منشور للجميع».
  */
 const props = defineProps<{
   comment: Comment
@@ -27,7 +29,9 @@ function authorLabel(author: CommentAuthor): string {
   switch (author.kind) {
     case 'issuer': return author.organization_name
     case 'me': return t('qa.participant.author.me')
-    default: return t('qa.participant.author.participant', { alias: author.alias_no })
+    case 'participant':
+      return author.alias_no !== undefined ? t('qa.participant.author.participant', { alias: author.alias_no }) : t('qa.author.a_participant')
+    default: return t('qa.author.a_participant')
   }
 }
 
@@ -64,6 +68,26 @@ watch(() => props.replying, (now, before) => {
       >
         {{ t('glossary.issuer') }}
       </UiBadge>
+      <template v-if="ownThread">
+        <UiBadge
+          v-if="commentVisibility(comment) === 'private'"
+          size="sm"
+          tone="neutral"
+          :icon="Lock"
+          data-testid="qa-chip-private"
+        >
+          {{ t('qa.visibility.private') }}
+        </UiBadge>
+        <UiBadge
+          v-else
+          size="sm"
+          tone="info"
+          :icon="Globe"
+          data-testid="qa-chip-public"
+        >
+          {{ t('qa.visibility.public') }}
+        </UiBadge>
+      </template>
       <span class="text-fg-muted">·</span>
       <UiRelativeTime
         :value="comment.created_at"

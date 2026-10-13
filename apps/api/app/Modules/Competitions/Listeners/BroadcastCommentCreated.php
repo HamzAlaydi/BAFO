@@ -15,8 +15,8 @@ use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Http\Request;
 
 /**
- * `comment.created` to the issuer channel and to every participant channel, each payload
- * projected for its audience (API.md §2.7 author rules).
+ * `comment.created` to the issuer channel and to the participant channels allowed to see it
+ * (FEEDBACK_R1 §9.2), each payload projected for its audience (author rules of §9.1).
  */
 final class BroadcastCommentCreated implements ShouldHandleEventsAfterCommit, ShouldQueueAfterCommit
 {
@@ -40,7 +40,14 @@ final class BroadcastCommentCreated implements ShouldHandleEventsAfterCommit, Sh
             (new CommentResource($comment, $competition->organization_id, true))->resolve($request),
         ));
 
-        $participants = Participant::query()->with('organization')->where('competition_id', $competition->id)->get();
+        // FEEDBACK_R1 §9.2: a public comment goes to every participant channel; a private one only
+        // to the asker's channel (when the asker is a participant). Invitees have no channel.
+        $thread = $comment->parent ?? $comment;
+        $participants = Participant::query()
+            ->with('organization')
+            ->where('competition_id', $competition->id)
+            ->when(! $comment->isPublic(), static fn ($q) => $q->where('organization_id', $thread->author_organization_id))
+            ->get();
 
         foreach ($participants as $participant) {
             broadcast(new CommentCreatedBroadcast(

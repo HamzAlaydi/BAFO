@@ -139,3 +139,34 @@ final class InvoiceSummary extends Equatable {
   @override
   List<Object?> get props => [id, number, type, issueDate, einvoiceStatus, issuedAt];
 }
+
+/// The feature lines of a plan (`GET /plans`, API.md §2.10). Mobile reads
+/// only the name and the localised feature lines of the organisation's own
+/// plan (M58, FEEDBACK_R1.md §11.1): never a price, a plan list or a link.
+final class PlanFeatures extends Equatable {
+  const PlanFeatures({
+    required this.code,
+    required this.name,
+    this.features = const [],
+    this.isContactOnly = false,
+  });
+
+  factory PlanFeatures.fromJson(Json json) => PlanFeatures(
+    code: json.str('code'),
+    name: json.strOrNull('name') ?? '',
+    features: json.strings('features'),
+    isContactOnly: json.flag('is_contact_only'),
+  );
+
+  final String code;
+  final String name;
+
+  /// Server-localised lines: the seat line, then the platform features.
+  final List<String> features;
+
+  /// The enterprise plan (quote only, D-R1-11).
+  final bool isContactOnly;
+
+  @override
+  List<Object?> get props => [code, name, features, isContactOnly];
+}

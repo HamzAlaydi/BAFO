@@ -58,7 +58,7 @@ it('renders every page and record of the demo scenario', function () {
         'audit-log' => AuditLog::query()->latest('id')->limit(5)->pluck('id'),
     ];
 
-    expect($records['competitions'])->toHaveCount(12);
+    expect($records['competitions'])->toHaveCount(13); // + FEEDBACK_R1 §19.4 live_blind
 
     foreach ($records as $resource => $ids) {
         foreach ($ids as $id) {

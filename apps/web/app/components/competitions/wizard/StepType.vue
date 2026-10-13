@@ -118,26 +118,12 @@ watch(confirmOpen, (open) => {
       :hint="t('competitions.setup.type.direction_hint')"
     >
       <template #glyph="{ option }">
-        <svg
-          viewBox="0 0 24 24"
-          class="size-5 shrink-0 text-fg"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="3"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <polyline
-            v-if="option.value === 'tender'"
-            points="5,8 12,17 19,8"
-          />
-          <polyline
-            v-else
-            points="5,16 12,7 19,16"
-          />
-        </svg>
+        <!-- The logo chevrons (FEEDBACK_R1 §13.1, item 3): green down for tenders, red up for auctions. -->
+        <AppBrandChevron
+          :shape="directionChevron(option.value).shape"
+          :tone="directionChevron(option.value).tone"
+          size-class="size-5"
+        />
       </template>
     </CompetitionsWizardChoiceCards>
 

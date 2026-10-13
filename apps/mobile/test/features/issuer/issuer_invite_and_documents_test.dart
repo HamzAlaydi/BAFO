@@ -100,6 +100,123 @@ void main() {
     );
 
     blocTest<InviteParticipantsCubit, InviteParticipantsState>(
+      'supplier book (FEEDBACK_R1.md §10.3): a tag filters the list and '
+      '«دعوة الكل» invites the whole group in one call',
+      setUp: () {
+        stubDraft();
+        when(() => vendors.tags()).thenAnswer(
+          (_) async =>
+              fixtureList('r1_vendor_tags_issuer')
+                  .map(VendorTag.fromJson)
+                  .toList(),
+        );
+        when(
+          () => vendors.search(
+            query: any(named: 'query'),
+            tagIds: any(named: 'tagIds'),
+            categoryIds: any(named: 'categoryIds'),
+          ),
+        ).thenAnswer((invocation) async {
+          final tags = invocation.namedArguments[#tagIds] as Set<String>;
+          final rows = tags.isEmpty ? vendorRows : vendorRows.take(2).toList();
+          return Paged(
+            items: rows,
+            meta: PageMeta(
+              currentPage: 1,
+              perPage: 20,
+              hasMore: false,
+              total: rows.length,
+            ),
+          );
+        });
+        when(
+          () => invitations.inviteFromVendors(
+            draft.id,
+            tagIds: any(named: 'tagIds'),
+            categoryIds: any(named: 'categoryIds'),
+          ),
+        ).thenAnswer(
+          (_) async => const VendorInviteResult(
+            created: 1,
+            skipped: [SkippedVendor(code: 'invitation_duplicate')],
+          ),
+        );
+      },
+      build: () => build(draft.id),
+      act: (cubit) async {
+        await cubit.load();
+        cubit.selectTab(InviteTab.vendors);
+        await Future<void>.delayed(Duration.zero);
+        final ready = cubit.state as InviteReady;
+        expect(ready.vendorTags, hasLength(3));
+        cubit.selectVendorGroup(
+          VendorGroup.tag(
+            id: ready.vendorTags.first.id,
+            name: ready.vendorTags.first.name,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final filtered = cubit.state as InviteReady;
+        expect(filtered.vendorGroup?.isTag, isTrue);
+        expect(filtered.vendorTotal, 2);
+        await cubit.inviteGroup();
+      },
+      verify: (cubit) {
+        final sent = cubit.state as InviteGroupSent;
+        expect(sent.result.created, 1);
+        expect(sent.result.skipped.single.code, 'invitation_duplicate');
+        verify(
+          () => invitations.inviteFromVendors(
+            draft.id,
+            tagIds: {'01r1tag0000000000000000001'},
+            categoryIds: const {},
+          ),
+        ).called(1);
+      },
+    );
+
+    blocTest<InviteParticipantsCubit, InviteParticipantsState>(
+      'no_vendors_matched keeps the picker with the error',
+      setUp: () {
+        stubDraft();
+        when(() => vendors.tags()).thenAnswer((_) async => const []);
+        when(
+          () => vendors.search(
+            query: any(named: 'query'),
+            tagIds: any(named: 'tagIds'),
+            categoryIds: any(named: 'categoryIds'),
+          ),
+        ).thenAnswer(
+          (_) async => Paged(
+            items: vendorRows,
+            meta: PageMeta.single(vendorRows.length),
+          ),
+        );
+        when(
+          () => invitations.inviteFromVendors(
+            draft.id,
+            tagIds: any(named: 'tagIds'),
+            categoryIds: any(named: 'categoryIds'),
+          ),
+        ).thenThrow(apiError('no_vendors_matched', status: 422));
+      },
+      build: () => build(draft.id),
+      act: (cubit) async {
+        await cubit.load();
+        cubit.selectVendorGroup(
+          const VendorGroup.category(id: 'cat-1', name: 'تقنية'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        await cubit.inviteGroup();
+      },
+      verify: (cubit) {
+        final ready = cubit.state as InviteReady;
+        expect(ready.groupInviting, isFalse);
+        expect(ready.groupError?.code, 'no_vendors_matched');
+      },
+    );
+
+    blocTest<InviteParticipantsCubit, InviteParticipantsState>(
       'stages suggestions, vendors and pasted e-mails, then sends them in one request',
       setUp: () {
         stubDraft();

@@ -53,6 +53,9 @@ final class InvitationController extends ApiController
                 'email_masked' => InvitationTokens::maskEmail($invitation->email),
                 'join_deadline' => Iso::format($result->competition->invitation_cutoff_at),
                 'sponsored' => $result->sponsored,
+                // FEEDBACK_R1 §7.1: a guest never learns the organisation's plan; only a reserved
+                // sponsored pass spares the subscription.
+                'requires_subscription' => ! $result->sponsored,
             ],
             'competition' => $this->presenter->teaser($result->competition, $viewer, null, guest: true),
             'next_step' => $result->nextStep,

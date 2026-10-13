@@ -398,6 +398,8 @@ it('runs an auction from registration to an award read by the ERP', function () 
             'bafo_round' => ['enabled' => false, 'duration_minutes' => null],
             'min_participants' => 2,
             'result_publication' => 'outcome_only',
+            // FEEDBACK_R1 §4: the issuer watches this auction live (full scope option).
+            'issuer_live_visibility' => 'live',
         ],
         'bidding_opens_at' => '2026-10-06T07:00:00Z',
         'scheduled_close_at' => '2026-10-06T09:00:00Z',

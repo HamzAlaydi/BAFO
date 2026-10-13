@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Competitions\Http\Requests\Concerns;
 
+use App\Modules\Billing\Enums\SponsorshipMode;
+use App\Modules\Billing\Models\CompetitionSponsorship;
+use App\Modules\Competitions\Models\Competition;
 use App\Modules\Identity\Enums\OrganizationStatus;
 use App\Modules\Identity\Models\Organization;
 use App\Modules\Integrations\Models\ExternalRef;
@@ -67,16 +70,23 @@ trait ValidatesInvitationRows
 
     /**
      * RELEASE_SCOPE.md §1.5 field-level refusals (422 `errors.feature_disabled_field` on the row
-     * path): a vendor reference (`vendor_id`, `vendor_external`) while `vendor_directory` is off,
-     * and `sponsored = true` while `sponsorship` is off.
+     * path), as amended by FEEDBACK_R1 §10.1 and §14:
+     *
+     * - `vendor_id` while `vendor_directory` is off (the supplier book is core now);
+     * - `vendor_external` (ERP keys) unless `integrations_api` is on as well;
+     * - `sponsored = true` while `sponsorship` is off; without `advanced_rules` (the per-row
+     *   switch of mode `selected`) it is refused while the competition's mode is `none` and
+     *   ignored when every invitee is covered (mode `all`).
      */
     protected function refuseHiddenInvitationFields(Validator $validator): void
     {
         $features = app(FeatureFlags::class);
         $vendors = $features->enabled(Feature::VendorDirectory);
+        $externalRefs = $vendors && $features->enabled(Feature::IntegrationsApi);
         $sponsorship = $features->enabled(Feature::Sponsorship);
+        $perRow = $sponsorship && ($features->enabled(Feature::AdvancedRules) || $this->sponsorshipMode() !== null);
 
-        if ($vendors && $sponsorship) {
+        if ($externalRefs && $perRow) {
             return;
         }
 
@@ -85,16 +95,40 @@ trait ValidatesInvitationRows
                 continue;
             }
 
-            foreach ($vendors ? [] : ['vendor_id', 'vendor_external'] as $key) {
+            $hidden = $externalRefs ? [] : ($vendors ? ['vendor_external'] : ['vendor_id', 'vendor_external']);
+
+            foreach ($hidden as $key) {
                 if (isset($row[$key]) && $row[$key] !== '' && $row[$key] !== []) {
                     FeatureRefusals::refuseField($validator, "invitations.{$index}.{$key}");
                 }
             }
 
-            if (! $sponsorship && in_array($row['sponsored'] ?? null, [true, 1, '1'], true)) {
+            if (! $perRow && in_array($row['sponsored'] ?? null, [true, 1, '1'], true)) {
                 FeatureRefusals::refuseField($validator, "invitations.{$index}.sponsored");
             }
         }
+    }
+
+    /**
+     * The sponsorship mode of the route's competition (`all`, `selected`), or null without one
+     * (mode `none`, or no competition in the route).
+     */
+    protected function sponsorshipMode(): ?string
+    {
+        $competition = $this->route('competition');
+
+        if (! $competition instanceof Competition) {
+            return null;
+        }
+
+        // A row exists only when the mode is not `none` (ARCHITECTURE §5.7).
+        $mode = CompetitionSponsorship::query()->where('competition_id', $competition->id)->value('mode');
+
+        if ($mode instanceof SponsorshipMode) {
+            return $mode->value;
+        }
+
+        return is_string($mode) ? $mode : null;
     }
 
     /**

@@ -339,6 +339,11 @@ final class _FinalSecondsReached extends LiveRoomEvent {
 /// * **Time** is the [ServerClock]'s: `GET /time` at open and every 60 s;
 ///   at zero the room says «جارٍ الإغلاق…» until the server decides.
 /// * **Heartbeat** every 20 s while visible.
+/// * **Signals** (FEEDBACK_R1.md §6): [signals] carries the
+///   `last_change.signal` of each snapshot the room applies from the socket
+///   or from its own `POST …/offers` answer, at most once per `v`, while the
+///   room is visible. REST resyncs (`GET …/live`, the competition's block)
+///   never produce one.
 class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   LiveRoomBloc({
     required this._competitions,
@@ -388,6 +393,15 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
   CompetitionChannel? _channel;
   final List<StreamSubscription<Object?>> _channelSubscriptions = [];
   StreamSubscription<bool>? _networkSubscription;
+  final StreamController<LiveSignal> _signals =
+      StreamController<LiveSignal>.broadcast();
+
+  /// The `v` of the last snapshot whose signal was emitted.
+  int? _signalledV;
+
+  /// The viewer's own signals (sound, haptics, toast), once per applied
+  /// snapshot.
+  Stream<LiveSignal> get signals => _signals.stream;
 
   /// The newest snapshot accepted by the gate, whatever the state (a socket
   /// snapshot can arrive before the first REST read completes).
@@ -553,13 +567,30 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
     // Already gated by the channel handle.
     _latest = ParticipantLiveSnapshot.fromJson(event.json);
     _applyLatest(emit);
+    _signal(_latest!);
   }
 
   void _onOfferAccepted(
     LiveRoomOfferAccepted event,
     Emitter<LiveRoomState> emit,
   ) {
-    if (_acceptRest(event.submission.liveJson)) _applyLatest(emit);
+    if (_acceptRest(event.submission.liveJson)) {
+      _applyLatest(emit);
+      // The answer describes the caller's own offer (§6.1); a replay is a
+      // snapshot without a signal.
+      _signal(_latest!);
+    }
+  }
+
+  /// Emits the snapshot's signal once per `v`, only in a loaded, visible
+  /// room (nothing plays in the background, §6.2).
+  void _signal(ParticipantLiveSnapshot snapshot) {
+    final signal = snapshot.lastChange.signal;
+    if (signal == null || !_visible || state is! LiveRoomLoaded) return;
+    final signalled = _signalledV;
+    if (signalled != null && snapshot.v <= signalled) return;
+    _signalledV = snapshot.v;
+    if (!_signals.isClosed) _signals.add(signal);
   }
 
   /// `GET …/live`; true when the request succeeded.
@@ -897,6 +928,7 @@ class LiveRoomBloc extends Bloc<LiveRoomEvent, LiveRoomState> {
       await subscription.cancel();
     }
     await _channel?.release();
+    await _signals.close();
     return super.close();
   }
 }

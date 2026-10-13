@@ -2021,7 +2021,7 @@ abstract class AppLocalizations {
   /// errors.comments_closed (CONVENTIONS §8).
   ///
   /// In ar, this message translates to:
-  /// **'الاستفسارات مغلقة لهذه المنافسة.'**
+  /// **'أُغلقت غرفة الأسئلة.'**
   String get errorsCommentsClosed;
 
   /// errors.report_not_available (CONVENTIONS §8).
@@ -4364,10 +4364,10 @@ abstract class AppLocalizations {
   /// **'متاح في لوحة التحكم على الويب.'**
   String get issuerWebOnly;
 
-  /// M38 notice when web-only issuer actions are open to the user.
+  /// M38: the web-only notice when the BAFO round is in this release (extend is on mobile since FEEDBACK_R1 §8.2).
   ///
   /// In ar, this message translates to:
-  /// **'تمديد الإغلاق وجولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.'**
+  /// **'جولة العرض النهائي والترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.'**
   String get issuerWebOnlyActions;
 
   /// S10 / §3.2: issuer_plan_required, always with billing.managed_on_web.
@@ -5282,10 +5282,10 @@ abstract class AppLocalizations {
   /// **'مقترحون'**
   String get issuerInviteTabSuggestions;
 
-  /// M40 segment.
+  /// M40 segment: add invitees by e-mail (FEEDBACK_R1 §7.3).
   ///
   /// In ar, this message translates to:
-  /// **'بالبريد'**
+  /// **'بريد إلكتروني'**
   String get issuerInviteTabEmail;
 
   /// M40 segment.
@@ -5351,13 +5351,13 @@ abstract class AppLocalizations {
   /// M40 e-mail field.
   ///
   /// In ar, this message translates to:
-  /// **'عناوين البريد الإلكتروني'**
+  /// **'البريد الإلكتروني'**
   String get issuerInviteEmailsLabel;
 
   /// M40 e-mail helper.
   ///
   /// In ar, this message translates to:
-  /// **'افصل بين العناوين بفاصلة أو مسافة أو سطر جديد.'**
+  /// **'افصل بين رسائل البريد الإلكتروني بفاصلة أو مسافة أو سطر جديد.'**
   String get issuerInviteEmailsHelper;
 
   /// M40 add e-mails.
@@ -5369,13 +5369,13 @@ abstract class AppLocalizations {
   /// M40 toast after adding e-mails.
   ///
   /// In ar, this message translates to:
-  /// **'{count, plural, =1{أُضيف عنوان واحد.} =2{أُضيف عنوانان.} few{أُضيفت {count} عناوين.} many{أُضيف {count} عنواناً.} other{أُضيف {count} عنوان.}}'**
+  /// **'{count, plural, =1{أُضيف بريد إلكتروني واحد.} =2{أُضيف بريدان إلكترونيان.} few{أُضيفت {count} عناوين بريد إلكتروني.} many{أُضيف {count} عنوان بريد إلكتروني.} other{أُضيف {count} عنوان بريد إلكتروني.}}'**
   String issuerInviteEmailsAdded(int count);
 
   /// M40 invalid pasted e-mails.
   ///
   /// In ar, this message translates to:
-  /// **'عناوين غير صالحة: {emails}'**
+  /// **'بريد إلكتروني غير صالح: {emails}'**
   String issuerInviteEmailsInvalid(String emails);
 
   /// M40 staged header.
@@ -5387,7 +5387,7 @@ abstract class AppLocalizations {
   /// M40 staged empty.
   ///
   /// In ar, this message translates to:
-  /// **'اختر من المقترحين أو دليل الموردين، أو أضف عناوين بريد.'**
+  /// **'اختر من المقترحين أو دليل الموردين، أو أضف بريداً إلكترونياً.'**
   String get issuerInviteStagedEmpty;
 
   /// Remove a staged row.
@@ -6307,6 +6307,690 @@ abstract class AppLocalizations {
   /// In ar, this message translates to:
   /// **'الترسية وإلغاؤها والإغلاق دون ترسية متاحة في لوحة التحكم على الويب.'**
   String get issuerWebOnlyAwardActions;
+
+  /// FEEDBACK_R1 §13.2: accessible label of the green logo chevron next to the best price.
+  ///
+  /// In ar, this message translates to:
+  /// **'أفضل سعر'**
+  String get priceChevronBest;
+
+  /// FEEDBACK_R1 §13.2: accessible label of the red logo chevron next to any other price.
+  ///
+  /// In ar, this message translates to:
+  /// **'ليس أفضل سعر'**
+  String get priceChevronNotBest;
+
+  /// FEEDBACK_R1 §6.2 toast: became_leader.
+  ///
+  /// In ar, this message translates to:
+  /// **'عرضك الآن العرض المتصدر'**
+  String get liveSignalBecameLeader;
+
+  /// FEEDBACK_R1 §6.2 toast: kept_lead.
+  ///
+  /// In ar, this message translates to:
+  /// **'استُلم عرضك وما زال متصدراً'**
+  String get liveSignalKeptLead;
+
+  /// FEEDBACK_R1 §6.2 toast: lost_lead (amber, never red).
+  ///
+  /// In ar, this message translates to:
+  /// **'تجاوزك متنافس آخر، ولم يعد عرضك متصدراً'**
+  String get liveSignalLostLead;
+
+  /// FEEDBACK_R1 §6.2 toast: offer_not_leading.
+  ///
+  /// In ar, this message translates to:
+  /// **'استُلم عرضك، لكنه ليس العرض المتصدر'**
+  String get liveSignalOfferNotLeading;
+
+  /// FEEDBACK_R1 §6.2 issuer toast: best_improved.
+  ///
+  /// In ar, this message translates to:
+  /// **'تحسّن أفضل عرض'**
+  String get liveSignalBestImproved;
+
+  /// FEEDBACK_R1 §6.2 issuer toast: offer_no_improvement.
+  ///
+  /// In ar, this message translates to:
+  /// **'وصل عرض جديد لم يحسّن أفضل عرض'**
+  String get liveSignalOfferNoImprovement;
+
+  /// FEEDBACK_R1 §6.2: the mute switch in the live room header.
+  ///
+  /// In ar, this message translates to:
+  /// **'الأصوات والاهتزاز'**
+  String get liveFeedbackToggle;
+
+  /// Live room header: the switch is on (tooltip / screen reader).
+  ///
+  /// In ar, this message translates to:
+  /// **'الأصوات والاهتزاز مفعّلة'**
+  String get liveFeedbackOn;
+
+  /// Live room header: the switch is off (tooltip / screen reader).
+  ///
+  /// In ar, this message translates to:
+  /// **'الأصوات والاهتزاز متوقفة'**
+  String get liveFeedbackOff;
+
+  /// FEEDBACK_R1 §5.4: title of the issuer's blind live panel.
+  ///
+  /// In ar, this message translates to:
+  /// **'العروض مخفية حتى الإغلاق'**
+  String get issuerBlindTitle;
+
+  /// FEEDBACK_R1 §5.4: body of the blind panel.
+  ///
+  /// In ar, this message translates to:
+  /// **'حفاظاً على عدالة المنافسة لا تظهر لك الأسعار ولا الترتيب ولا هوية أصحاب العروض قبل الإغلاق. تظهر لك هنا مؤشرات النشاط، وتُكشف النتائج كاملة عند الإغلاق.'**
+  String get issuerBlindBody;
+
+  /// Blind panel counter: offers_count.
+  ///
+  /// In ar, this message translates to:
+  /// **'العروض المستلمة'**
+  String get issuerBlindOffers;
+
+  /// Blind panel counter: participants_with_offers.
+  ///
+  /// In ar, this message translates to:
+  /// **'متنافسون قدّموا عروضاً'**
+  String get issuerBlindWithOffers;
+
+  /// Blind panel counter: participants_joined.
+  ///
+  /// In ar, this message translates to:
+  /// **'المنضمّون'**
+  String get issuerBlindJoined;
+
+  /// Blind panel counter: online participants.
+  ///
+  /// In ar, this message translates to:
+  /// **'متصلون الآن'**
+  String get issuerBlindOnline;
+
+  /// Blind panel counter: best_improvements_count.
+  ///
+  /// In ar, this message translates to:
+  /// **'مرات تحسّن أفضل عرض'**
+  String get issuerBlindImprovements;
+
+  /// Blind panel: heading of the activity feed.
+  ///
+  /// In ar, this message translates to:
+  /// **'نشاط العروض'**
+  String get issuerBlindActivityTitle;
+
+  /// Blind activity row: an offer that improved the best one.
+  ///
+  /// In ar, this message translates to:
+  /// **'تحسّن أفضل عرض'**
+  String get issuerActivityImproved;
+
+  /// Blind activity row: an offer that did not improve the best one.
+  ///
+  /// In ar, this message translates to:
+  /// **'عرض جديد لم يحسّن أفضل عرض'**
+  String get issuerActivityNotImproved;
+
+  /// FEEDBACK_R1 §5.4: the leading-offer row (M38) and anonymous values while blind.
+  ///
+  /// In ar, this message translates to:
+  /// **'مخفي حتى الإغلاق'**
+  String get issuerBlindHidden;
+
+  /// Offers log (M47): an anonymous row while the issuer is blind.
+  ///
+  /// In ar, this message translates to:
+  /// **'مقدّم العرض مخفي حتى الإغلاق'**
+  String get issuerOfferBidderHidden;
+
+  /// M38 leading-offer card while blind.
+  ///
+  /// In ar, this message translates to:
+  /// **'تُكشف الأسعار والترتيب وهوية المتصدر عند الإغلاق.'**
+  String get issuerBlindReserveNote;
+
+  /// FEEDBACK_R1 §7.1: title of the plan_required card.
+  ///
+  /// In ar, this message translates to:
+  /// **'الانضمام يتطلب اشتراكاً فعّالاً'**
+  String get invitationsPlanRequiredTitle;
+
+  /// FEEDBACK_R1 §7.1 (mobile): plan_required info card and home alert. No link or button.
+  ///
+  /// In ar, this message translates to:
+  /// **'يتطلب قبول الدعوة اشتراكاً فعّالاً. ابدأ الفترة التجريبية أو اشترك من لوحة تحكم بافو على الويب، ثم انضم من هنا.'**
+  String get invitationsPlanRequiredInfo;
+
+  /// FEEDBACK_R1 §7.1: home alert invitations_waiting_plan.
+  ///
+  /// In ar, this message translates to:
+  /// **'{count, plural, =1{لديكم دعوة واحدة بانتظار الاشتراك} =2{لديكم دعوتان بانتظار الاشتراك} few{لديكم {count} دعوات بانتظار الاشتراك} many{لديكم {count} دعوة بانتظار الاشتراك} other{لديكم {count} دعوة بانتظار الاشتراك}}'**
+  String homeAlertInvitationsWaitingPlan(num count);
+
+  /// Home alert invitations_waiting_plan without a count.
+  ///
+  /// In ar, this message translates to:
+  /// **'لديكم دعوات بانتظار الاشتراك'**
+  String get homeAlertInvitationsWaitingPlanGeneric;
+
+  /// FEEDBACK_R1 §7.2: the join deadline equals the effective close.
+  ///
+  /// In ar, this message translates to:
+  /// **'يمكنك الانضمام حتى إغلاق المنافسة'**
+  String get invitationsJoinUntilClose;
+
+  /// FEEDBACK_R1 item 2: highlighted line in the join sheet above the terms checkbox.
+  ///
+  /// In ar, this message translates to:
+  /// **'قد تطرأ تعديلات في وقت المنافسة، لذا نأمل متابعة الإشعارات.'**
+  String get competitionsTimingChanges;
+
+  /// FEEDBACK_R1 §10.3: M40 supplier book segment notice.
+  ///
+  /// In ar, this message translates to:
+  /// **'يُدار دليل الموردين من لوحة التحكم على الويب.'**
+  String get issuerInviteVendorsOnWeb;
+
+  /// M40 supplier book: the issuer's free tags.
+  ///
+  /// In ar, this message translates to:
+  /// **'وسوم خاصة بكم'**
+  String get issuerInviteVendorTags;
+
+  /// M40 supplier book: platform categories.
+  ///
+  /// In ar, this message translates to:
+  /// **'التخصصات (من فئات المنصة)'**
+  String get issuerInviteVendorCategories;
+
+  /// FEEDBACK_R1 §10.3: invite a whole tag or category group.
+  ///
+  /// In ar, this message translates to:
+  /// **'دعوة الكل ({count})'**
+  String issuerInviteAllGroup(int count);
+
+  /// Toast after inviting a group from the supplier book.
+  ///
+  /// In ar, this message translates to:
+  /// **'أُضيف {created}، وتم تجاوز {skipped}'**
+  String issuerInviteGroupResult(int created, int skipped);
+
+  /// Confirm dialog before inviting a supplier group.
+  ///
+  /// In ar, this message translates to:
+  /// **'دعوة مجموعة «{name}»؟'**
+  String issuerInviteGroupConfirmTitle(String name);
+
+  /// Confirm dialog body before inviting a supplier group.
+  ///
+  /// In ar, this message translates to:
+  /// **'ستُرسل الدعوات إلى موردي هذه المجموعة في دليل الموردين، ويُتجاوز من دُعي من قبل.'**
+  String get issuerInviteGroupConfirmBody;
+
+  /// Confirm button of the group invitation dialog.
+  ///
+  /// In ar, this message translates to:
+  /// **'دعوة'**
+  String get issuerInviteGroupAction;
+
+  /// errors.no_vendors_matched (FEEDBACK_R1 §18.1).
+  ///
+  /// In ar, this message translates to:
+  /// **'لا يوجد موردون مطابقون لم تتم دعوتهم بعد.'**
+  String get errorsNoVendorsMatched;
+
+  /// errors.results_hidden_until_close (FEEDBACK_R1 §18.1).
+  ///
+  /// In ar, this message translates to:
+  /// **'تظهر النتائج بعد إغلاق المنافسة.'**
+  String get errorsResultsHiddenUntilClose;
+
+  /// errors.qa_closes_at_invalid with details.max.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر موعداً بعد الآن وقبل {max}.'**
+  String errorsQaClosesAtInvalid(String max);
+
+  /// M63 extend sheet title (FEEDBACK_R1 §8.2).
+  ///
+  /// In ar, this message translates to:
+  /// **'تمديد الإغلاق'**
+  String get issuerExtendTitle;
+
+  /// M63: the current effective close (Riyadh time).
+  ///
+  /// In ar, this message translates to:
+  /// **'الإغلاق الحالي: {date}'**
+  String issuerExtendCurrentClose(String date);
+
+  /// M63 quick pick.
+  ///
+  /// In ar, this message translates to:
+  /// **'+30 دقيقة'**
+  String get issuerExtendPlus30;
+
+  /// M63 quick pick.
+  ///
+  /// In ar, this message translates to:
+  /// **'+ساعة'**
+  String get issuerExtendPlusHour;
+
+  /// M63 quick pick.
+  ///
+  /// In ar, this message translates to:
+  /// **'+يوم'**
+  String get issuerExtendPlusDay;
+
+  /// M63 quick pick: a Riyadh date and time.
+  ///
+  /// In ar, this message translates to:
+  /// **'مخصص'**
+  String get issuerExtendCustom;
+
+  /// M63: the picked new close.
+  ///
+  /// In ar, this message translates to:
+  /// **'موعد الإغلاق الجديد'**
+  String get issuerExtendNewClose;
+
+  /// M63 reason field.
+  ///
+  /// In ar, this message translates to:
+  /// **'سبب التمديد'**
+  String get issuerExtendReasonLabel;
+
+  /// M63 reason chip.
+  ///
+  /// In ar, this message translates to:
+  /// **'طلب المتنافسين وقتاً إضافياً'**
+  String get issuerExtendReasonParticipants;
+
+  /// M63 reason chip.
+  ///
+  /// In ar, this message translates to:
+  /// **'تحديث المستندات'**
+  String get issuerExtendReasonDocuments;
+
+  /// M63 reason chip: the text is required.
+  ///
+  /// In ar, this message translates to:
+  /// **'أخرى'**
+  String get issuerExtendReasonOther;
+
+  /// M63 reason helper.
+  ///
+  /// In ar, this message translates to:
+  /// **'من 5 إلى 1000 حرف. يُبلَّغ المتنافسون والمدعوون بالتمديد.'**
+  String get issuerExtendReasonHelper;
+
+  /// M63 reason validation.
+  ///
+  /// In ar, this message translates to:
+  /// **'اكتب سبباً من 5 أحرف على الأقل.'**
+  String get issuerExtendReasonTooShort;
+
+  /// M63: no new close picked yet.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر موعد الإغلاق الجديد.'**
+  String get issuerExtendPickClose;
+
+  /// M63: the new close is below the minimum (details.min_new_close_at).
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر موعداً بعد {date}.'**
+  String issuerExtendTooEarly(String date);
+
+  /// M63 confirm button.
+  ///
+  /// In ar, this message translates to:
+  /// **'تمديد'**
+  String get issuerExtendConfirm;
+
+  /// M63 success toast.
+  ///
+  /// In ar, this message translates to:
+  /// **'مُدِّد موعد الإغلاق، وأُبلغ المتنافسون والمدعوون.'**
+  String get issuerExtendDone;
+
+  /// FEEDBACK_R1 §8.1: fixed note of the edit screen after publish.
+  ///
+  /// In ar, this message translates to:
+  /// **'القواعد (الأسعار والتحسين وما يراه المتنافسون) مقفلة بعد النشر حفاظاً على عدالة المنافسة. سيُبلَّغ المتنافسون والمدعوون بأي تعديل.'**
+  String get issuerEditLockedNote;
+
+  /// FEEDBACK_R1 §9.3: chip of a private Q&A thread.
+  ///
+  /// In ar, this message translates to:
+  /// **'خاص'**
+  String get qaVisibilityPrivate;
+
+  /// FEEDBACK_R1 §9.3: chip of a public Q&A thread.
+  ///
+  /// In ar, this message translates to:
+  /// **'منشور للجميع'**
+  String get qaVisibilityPublic;
+
+  /// Issuer reply visibility: public (default).
+  ///
+  /// In ar, this message translates to:
+  /// **'إجابة للجميع (يُنشر السؤال دون اسم السائل)'**
+  String get qaReplyPublic;
+
+  /// Issuer reply visibility: private.
+  ///
+  /// In ar, this message translates to:
+  /// **'إجابة خاصة للسائل'**
+  String get qaReplyPrivate;
+
+  /// Issuer action on a private thread.
+  ///
+  /// In ar, this message translates to:
+  /// **'نشر للجميع'**
+  String get qaPublishAction;
+
+  /// Toast after publishing a private thread.
+  ///
+  /// In ar, this message translates to:
+  /// **'نُشر السؤال وإجابته للجميع دون اسم السائل.'**
+  String get qaPublished;
+
+  /// FEEDBACK_R1 §9.3: note in the participant and invitee question composer.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرى طارح المنافسة سؤالك. لا يظهر لغيرك إلا إذا نشر الطارح الإجابة للجميع، ودون اسم منشأتك.'**
+  String get qaComposerNote;
+
+  /// Q&A closed state with its date.
+  ///
+  /// In ar, this message translates to:
+  /// **'أُغلقت غرفة الأسئلة في {date}.'**
+  String qaClosedOn(String date);
+
+  /// Q&A open state with its closing date.
+  ///
+  /// In ar, this message translates to:
+  /// **'غرفة الأسئلة مفتوحة حتى {date}.'**
+  String qaOpenUntil(String date);
+
+  /// FEEDBACK_R1 §9.1: an anonymous participant or invitee as other participants see them.
+  ///
+  /// In ar, this message translates to:
+  /// **'أحد المتنافسين'**
+  String get qaAuthorAParticipant;
+
+  /// Issuer view: a question from an invitee who has not joined.
+  ///
+  /// In ar, this message translates to:
+  /// **'مدعو: {name}'**
+  String qaAuthorInvitee(String name);
+
+  /// Issuer Q&A filter.
+  ///
+  /// In ar, this message translates to:
+  /// **'الكل'**
+  String get qaFilterAll;
+
+  /// Issuer Q&A filter with the count.
+  ///
+  /// In ar, this message translates to:
+  /// **'بلا إجابة ({count})'**
+  String qaFilterUnanswered(int count);
+
+  /// Pill on an unanswered question (issuer).
+  ///
+  /// In ar, this message translates to:
+  /// **'بلا إجابة'**
+  String get qaUnanswered;
+
+  /// M64 sheet title.
+  ///
+  /// In ar, this message translates to:
+  /// **'إعدادات غرفة الأسئلة'**
+  String get qaSettingsTitle;
+
+  /// M64 choice label.
+  ///
+  /// In ar, this message translates to:
+  /// **'تبقى غرفة الأسئلة مفتوحة حتى:'**
+  String get qaSettingsOpenUntil;
+
+  /// M64 option: follow the effective close.
+  ///
+  /// In ar, this message translates to:
+  /// **'إغلاق المنافسة (افتراضي)'**
+  String get qaSettingsFollowClose;
+
+  /// M64 option: a Riyadh date and time.
+  ///
+  /// In ar, this message translates to:
+  /// **'تاريخ محدد'**
+  String get qaSettingsCustomDate;
+
+  /// M64 hint (setting competitions.qa_max_days_after_close).
+  ///
+  /// In ar, this message translates to:
+  /// **'يمكن أن يمتد حتى 14 يوماً بعد إغلاق المنافسة.'**
+  String get qaSettingsMaxHint;
+
+  /// M64 success toast.
+  ///
+  /// In ar, this message translates to:
+  /// **'حُفظ موعد إغلاق غرفة الأسئلة.'**
+  String get qaSettingsSaved;
+
+  /// M64: a specific date without a value.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر التاريخ والوقت.'**
+  String get qaSettingsPickDate;
+
+  /// FEEDBACK_R1 §5.3: the visibility card of M36.
+  ///
+  /// In ar, this message translates to:
+  /// **'ما يراه المتنافسون أثناء المنافسة'**
+  String get issuerVisibilityTitle;
+
+  /// rank_visibility = full.
+  ///
+  /// In ar, this message translates to:
+  /// **'ترتيبهم الكامل'**
+  String get issuerVisibilityRankFull;
+
+  /// Hint of rank_visibility = full.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرى كل متنافس ترتيبه بين المتنافسين، مثل: الثاني من خمسة.'**
+  String get issuerVisibilityRankFullHint;
+
+  /// rank_visibility = leading_flag.
+  ///
+  /// In ar, this message translates to:
+  /// **'هل هم المتصدرون فقط'**
+  String get issuerVisibilityLeadingFlag;
+
+  /// Hint of rank_visibility = leading_flag.
+  ///
+  /// In ar, this message translates to:
+  /// **'يعرف كل متنافس إن كان عرضه هو المتصدر دون ترتيب.'**
+  String get issuerVisibilityLeadingFlagHint;
+
+  /// rank_visibility = none.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا شيء'**
+  String get issuerVisibilityNone;
+
+  /// Hint of rank_visibility = none.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرى كل متنافس عرضه فقط.'**
+  String get issuerVisibilityNoneHint;
+
+  /// show_prices switch (item Q0).
+  ///
+  /// In ar, this message translates to:
+  /// **'إظهار أسعار المتنافسين'**
+  String get issuerVisibilityShowPrices;
+
+  /// Hint of the show_prices switch.
+  ///
+  /// In ar, this message translates to:
+  /// **'يرى المتنافسون سعر العرض المتصدر، ومع الترتيب الكامل يرون قائمة الأسعار بأرقام مستعارة دون أسماء.'**
+  String get issuerVisibilityShowPricesHint;
+
+  /// R22: why the prices switch is disabled.
+  ///
+  /// In ar, this message translates to:
+  /// **'اختر إظهار الترتيب أو التصدر أولاً لعرض الأسعار.'**
+  String get issuerVisibilityPricesNeedRank;
+
+  /// FEEDBACK_R1 §5.3: the issuer's own view (blind until close).
+  ///
+  /// In ar, this message translates to:
+  /// **'ما تراه أنت: لا تظهر لك الأسعار ولا الترتيب قبل الإغلاق.'**
+  String get issuerVisibilityIssuerNote;
+
+  /// R3: must_beat switched from best to own when prices are hidden.
+  ///
+  /// In ar, this message translates to:
+  /// **'عُدّل شرط التحسين إلى «تحسين العرض الذاتي» لأن الأسعار مخفية.'**
+  String get issuerVisibilityMustBeatChanged;
+
+  /// Badge of the tier card when the visibility differs from the tier.
+  ///
+  /// In ar, this message translates to:
+  /// **'مخصّص'**
+  String get issuerVisibilityCustom;
+
+  /// Review step: show_prices on.
+  ///
+  /// In ar, this message translates to:
+  /// **'الأسعار ظاهرة'**
+  String get issuerVisibilityPricesShown;
+
+  /// Review step: show_prices off.
+  ///
+  /// In ar, this message translates to:
+  /// **'الأسعار مخفية'**
+  String get issuerVisibilityPricesHidden;
+
+  /// FEEDBACK_R1 §13.4: Account hub row and M62 sheet title.
+  ///
+  /// In ar, this message translates to:
+  /// **'المظهر'**
+  String get accountAppearanceTitle;
+
+  /// M62 option: follow the device setting.
+  ///
+  /// In ar, this message translates to:
+  /// **'حسب النظام'**
+  String get appearanceSystem;
+
+  /// M62 option: white background.
+  ///
+  /// In ar, this message translates to:
+  /// **'فاتح'**
+  String get appearanceLight;
+
+  /// M62 option: brand charcoal background.
+  ///
+  /// In ar, this message translates to:
+  /// **'داكن'**
+  String get appearanceDark;
+
+  /// M62 hint (per-device preference).
+  ///
+  /// In ar, this message translates to:
+  /// **'يُحفظ اختيارك على هذا الجهاز.'**
+  String get appearanceHint;
+
+  /// M58: the current plan's feature lines.
+  ///
+  /// In ar, this message translates to:
+  /// **'مزايا باقتكم'**
+  String get billingPlanFeaturesTitle;
+
+  /// M58: the platform feature lines when the plan's are unknown.
+  ///
+  /// In ar, this message translates to:
+  /// **'مزايا بافو'**
+  String get billingPlatformFeaturesTitle;
+
+  /// FEEDBACK_R1 §11.1 feature line 1.
+  ///
+  /// In ar, this message translates to:
+  /// **'حوكمة وشفافية في جميع مراحل التفاوض'**
+  String get billingFeatureGovernance;
+
+  /// FEEDBACK_R1 §11.1 feature line 2.
+  ///
+  /// In ar, this message translates to:
+  /// **'مزادات عكسية تقلل التكاليف وترفع الكفاءة'**
+  String get billingFeatureReverseAuctions;
+
+  /// FEEDBACK_R1 §11.1 feature line 3.
+  ///
+  /// In ar, this message translates to:
+  /// **'مزايدات تنافسية (تصاعدية) لبيع الأصول والفائض'**
+  String get billingFeatureForwardAuctions;
+
+  /// FEEDBACK_R1 §11.1 feature line 4.
+  ///
+  /// In ar, this message translates to:
+  /// **'إدارة وتقييم الموردين بذكاء وسهولة'**
+  String get billingFeatureSuppliers;
+
+  /// FEEDBACK_R1 §11.1 feature line 5.
+  ///
+  /// In ar, this message translates to:
+  /// **'تقارير فورية تدعم اتخاذ القرار'**
+  String get billingFeatureReports;
+
+  /// FEEDBACK_R1 §11.1 feature line 6.
+  ///
+  /// In ar, this message translates to:
+  /// **'تواصل مباشر مع جميع الموردين في آن واحد'**
+  String get billingFeatureCommunication;
+
+  /// FEEDBACK_R1 §15.3: M48 report section.
+  ///
+  /// In ar, this message translates to:
+  /// **'التقرير'**
+  String get issuerReportViewTitle;
+
+  /// M48 report view: summary list.
+  ///
+  /// In ar, this message translates to:
+  /// **'الملخص'**
+  String get issuerReportViewSummary;
+
+  /// M48 report view: bar chart.
+  ///
+  /// In ar, this message translates to:
+  /// **'الأعمدة'**
+  String get issuerReportViewBars;
+
+  /// M48 bar chart caption.
+  ///
+  /// In ar, this message translates to:
+  /// **'العروض النهائية، الأفضل أولاً (ر.س غير شامل الضريبة)'**
+  String get issuerReportBarsCaption;
+
+  /// M48 bar chart: one bar for screen readers.
+  ///
+  /// In ar, this message translates to:
+  /// **'{name}: {amount}'**
+  String issuerReportBarSemantics(String name, String amount);
+
+  /// M48 report without offers.
+  ///
+  /// In ar, this message translates to:
+  /// **'لا توجد عروض في التقرير.'**
+  String get issuerReportNoOffers;
 }
 
 class _AppLocalizationsDelegate

@@ -9,7 +9,6 @@ use App\Modules\Bidding\Broadcasting\OfferAcceptedBroadcast;
 use App\Modules\Bidding\Broadcasting\ParticipantLiveUpdated;
 use App\Modules\Bidding\Data\LastChange;
 use App\Modules\Bidding\Data\OfferAcceptedContext;
-use App\Modules\Bidding\Enums\LiveChangeKind;
 use App\Modules\Bidding\Enums\OfferStage;
 use App\Modules\Bidding\Models\Offer;
 use App\Modules\Competitions\Enums\RankVisibility;
@@ -34,7 +33,8 @@ final readonly class LiveBroadcaster
 
     public function offerAccepted(Offer $offer, Competition $competition, OfferAcceptedContext $context): void
     {
-        $change = LastChange::of(LiveChangeKind::Offer);
+        // FEEDBACK_R1 §6.1: each snapshot carries the signal for its own recipient.
+        $change = LastChange::offer($context, $offer->stage);
         $view = $this->projector->load($competition);
 
         event(new IssuerLiveUpdated($competition->public_id, $this->projector->issuerSnapshot($competition, $change, $view)));

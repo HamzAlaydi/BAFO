@@ -28,11 +28,11 @@ final class SchedulePreview extends Equatable {
     final finalWindow = finalWindowMinutes == null
         ? null
         : closesAt.subtract(Duration(minutes: finalWindowMinutes));
-    var cutoff =
-        finalWindow ??
-        closesAt.subtract(
-          const Duration(minutes: DraftRules.inviteCutoffMinutes),
-        );
+    // D-R1-05: the final window no longer cuts invitations; invitees can
+    // join until the close (minus the setting, 0 by default).
+    var cutoff = closesAt.subtract(
+      const Duration(minutes: DraftRules.inviteCutoffMinutes),
+    );
     if (cutoff.isBefore(opens)) cutoff = opens;
     final autoExtend = rules.autoExtend;
     final hardStop =
@@ -134,6 +134,18 @@ List<SetupCheck> setupChecklist(Competition competition) {
 /// W13 tabs: Q&A, live and the offers log from `scheduled`; evaluation and
 /// award from `closed`).
 extension IssuerSections on Competition {
+  /// Extend (M63) while scheduled or live, with the server's permission.
+  bool get canExtendNow =>
+      permissions.canExtend &&
+      (status == CompetitionStatus.scheduled ||
+          status == CompetitionStatus.live);
+
+  /// Edit after publish (FEEDBACK_R1.md §8.1): shown as a primary action.
+  bool get canEditPublished =>
+      permissions.canEdit &&
+      (status == CompetitionStatus.scheduled ||
+          status == CompetitionStatus.live);
+
   bool get isPublished => status != CompetitionStatus.draft;
 
   /// Q&A and the live monitor exist once published (cancelled ones keep a
@@ -167,8 +179,8 @@ extension IssuerSections on Competition {
 
   /// Actions that are web-only on mobile (SCREENS.md CD5) but open to this
   /// user now: shown as «متاح في لوحة التحكم على الويب.».
+  /// Extend is not here: it runs on mobile since FEEDBACK_R1.md §8.2 (M63).
   bool get hasWebOnlyActions =>
-      permissions.canExtend ||
       permissions.canStartBafo ||
       permissions.canAward ||
       permissions.canRevokeAward ||

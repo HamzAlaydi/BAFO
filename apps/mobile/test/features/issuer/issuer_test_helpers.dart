@@ -56,6 +56,8 @@ void registerIssuerFallbacks() {
   registerFallbackValue(<String, Object?>{});
   registerFallbackValue(CompetitionStatusGroup.all);
   registerFallbackValue(CloseReasonKind.cancel);
+  registerFallbackValue(<String>{});
+  registerFallbackValue(DateTime.utc(2026));
 }
 
 /// A deep copy of fixture data, so a test can change it.
@@ -119,7 +121,8 @@ Map<String, dynamic> withTierPresets(Map<String, dynamic> json) {
             'تُغلق المنافسة في موعدها دون تمديد.',
         'direction': direction,
         'format': 'live',
-        'rules': rules(rank: 'leading_flag', minParticipants: 1),
+        // FEEDBACK_R1.md §13.5: the simple tier moved from 1 to 2.
+        'rules': rules(rank: 'leading_flag', minParticipants: 2),
       },
       {
         'id': 'preset-$direction-standard',

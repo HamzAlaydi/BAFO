@@ -7,6 +7,9 @@ import type {
   Attachment,
   CloseReasonRequest,
   Comment,
+  CommentFilter,
+  CommentsPage,
+  CommentVisibility,
   Competition,
   CompetitionListQuery,
   CreateCompetitionRequest,
@@ -20,17 +23,21 @@ import type {
   InvitationsResult,
   InvitationStatus,
   InviteeInvitation,
+  InviteFromVendorsRequest,
+  InviteFromVendorsResult,
   IssuerCompetition,
   IssuerCompetitionListItem,
   LinkAttachmentRequest,
   ParticipantCompetitionListItem,
+  QaMeta,
+  QaWindow,
   Suggestion,
   SuggestionQuery,
   UpdateCompetitionRequest,
   UpdateInvitationRequest,
   UploadAttachmentRequest,
 } from '~/types/api/competitions'
-import { getData, getEnvelope, getPage, multipart, send, sendData, seg } from './http'
+import { getData, getEnvelope, getPage, multipart, pageFrom, send, sendData, seg } from './http'
 
 const base = (id: string) => `/competitions/${seg(id)}`
 
@@ -133,6 +140,21 @@ export function resendInvitation(id: string, invitationId: string): Promise<void
   return send('POST', `${base(id)}/invitations/${seg(invitationId)}/resend`)
 }
 
+/**
+ * Invites supplier-book entries by id, tag or category in one call (FEEDBACK_R1 §10.2). Duplicates
+ * and blocked suppliers are skipped, not rejected; 422 `no_vendors_matched` when nothing is left.
+ */
+export async function inviteFromVendors(id: string, body: InviteFromVendorsRequest): Promise<InviteFromVendorsResult> {
+  const response = await useApi()<ApiResponse<Invitation[]>>(`${base(id)}/invitations/from-vendors`, { method: 'POST', body })
+  const meta = (response.meta ?? {}) as { created?: unknown, skipped?: unknown }
+  const invitations = response.data ?? []
+  return {
+    invitations,
+    created: typeof meta.created === 'number' ? meta.created : invitations.length,
+    skipped: Array.isArray(meta.skipped) ? meta.skipped as InviteFromVendorsResult['skipped'] : [],
+  }
+}
+
 // ---------- Invitations (invitee) ----------
 
 /** Guest lookup from the e-mail link fragment (`website_url` honeypot always empty). */
@@ -193,14 +215,41 @@ export function deleteAttachment(id: string, attachmentId: string): Promise<void
 
 // ---------- Q&A ----------
 
-/** Top-level newest first, replies oldest first; paginated by top-level comment. */
-export function listComments(id: string, query: PageQuery = {}): Promise<Page<Comment>> {
-  return getPage<Comment>(`${base(id)}/comments`, { page: query.page, per_page: query.per_page })
+/**
+ * Top-level newest first, replies oldest first; paginated by top-level comment. `qa` is the room
+ * window from `meta.qa` (FEEDBACK_R1 §9.2; `null` from older servers). `filter` is issuer only.
+ */
+export async function listComments(id: string, query: PageQuery & { filter?: CommentFilter } = {}): Promise<CommentsPage> {
+  const response = await getEnvelope<Comment[]>(`${base(id)}/comments`, {
+    page: query.page,
+    per_page: query.per_page,
+    filter: query.filter && query.filter !== 'all' ? query.filter : undefined,
+  })
+  const page = pageFrom(response)
+  const qa = response.meta?.qa
+  return { ...page, qa: qa && typeof qa === 'object' ? qa as QaMeta : null }
 }
 
-/** `comments_closed` outside `scheduled`/`live`. */
-export function postComment(id: string, body: string, parentId?: string | null): Promise<Comment> {
-  return sendData<Comment>('POST', `${base(id)}/comments`, { body, parent_id: parentId ?? null })
+/**
+ * `comments_closed` (409, `details.closes_at`) once the room has closed. `visibility` is for issuer
+ * replies only (participants and invitees never send it).
+ */
+export function postComment(id: string, body: string, parentId?: string | null, visibility?: CommentVisibility): Promise<Comment> {
+  return sendData<Comment>('POST', `${base(id)}/comments`, {
+    body,
+    parent_id: parentId ?? null,
+    ...(visibility ? { visibility } : {}),
+  })
+}
+
+/** Issuer: publish a private question thread to everyone, or make it private again. */
+export function updateCommentVisibility(id: string, commentId: string, visibility: CommentVisibility): Promise<Comment> {
+  return sendData<Comment>('PATCH', `${base(id)}/comments/${seg(commentId)}`, { visibility })
+}
+
+/** `competitions.manage_all`: the Q&A closing date (`null` follows the close). 422 `qa_closes_at_invalid`. */
+export function updateQaWindow(id: string, closesAt: string | null): Promise<QaWindow> {
+  return sendData<QaWindow>('PUT', `${base(id)}/qa`, { closes_at: closesAt })
 }
 
 // ---------- Attachment upload with progress (issuer wizard, SCREENS W15 step 5) ----------

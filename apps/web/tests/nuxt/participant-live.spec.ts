@@ -369,3 +369,127 @@ describe('W19 offer submission (SCREENS S5)', () => {
     expect(wrapper.get('[data-testid="composer-disabled"]').text()).toBe(t('live.composer.no_permission'))
   })
 })
+
+describe('W19 live signals: sounds, vibration and the in-room toast (FEEDBACK_R1 §6)', () => {
+  class FakeAudioContext {
+    static started = 0
+    state = 'running'
+    currentTime = 0
+    destination = {}
+    resume() {
+      return Promise.resolve()
+    }
+
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }
+    }
+
+    createOscillator() {
+      return { type: 'sine', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start: () => void (FakeAudioContext.started += 1), stop() {} }
+    }
+  }
+
+  beforeEach(() => {
+    resetLiveSignalsForTests()
+    FakeAudioContext.started = 0
+    ;(window as unknown as { AudioContext: unknown }).AudioContext = FakeAudioContext
+    try {
+      window.localStorage.removeItem('bafo_live_feedback')
+    }
+    catch {
+      // ignore
+    }
+  })
+
+  afterEach(() => {
+    delete (window as unknown as { AudioContext?: unknown }).AudioContext
+  })
+
+  it('plays and shows a realtime signal once per applied version, never for an older one', async () => {
+    const { wrapper, push } = await mountRoom(participantCompetition())
+    window.dispatchEvent(new Event('pointerdown'))
+    expect(wrapper.find('[data-testid="live-signal-toast"]').exists()).toBe(false)
+
+    await push(participantSnapshot({ v: 11, is_leading: true, last_change: { kind: 'offer', reason: null, signal: 'became_leader' } }))
+    const toast = wrapper.get('[data-testid="live-signal-toast"]')
+    expect(toast.attributes('data-signal')).toBe('became_leader')
+    expect(toast.text()).toContain(t('live.signals.became_leader'))
+    const played = FakeAudioContext.started
+    expect(played).toBeGreaterThan(0)
+
+    // The same or an older version is dropped by the reducer: no second sound.
+    await push(participantSnapshot({ v: 11, is_leading: false, last_change: { kind: 'offer', reason: null, signal: 'lost_lead' } }))
+    await push(participantSnapshot({ v: 9, is_leading: false, last_change: { kind: 'offer', reason: null, signal: 'lost_lead' } }))
+    expect(FakeAudioContext.started).toBe(played)
+    expect(wrapper.get('[data-testid="live-signal-toast"]').attributes('data-signal')).toBe('became_leader')
+
+    // A newer lost_lead outranks became_leader inside the debounce window.
+    await push(participantSnapshot({ v: 12, is_leading: false, last_change: { kind: 'offer', reason: null, signal: 'lost_lead' } }))
+    expect(wrapper.get('[data-testid="live-signal-toast"]').attributes('data-signal')).toBe('lost_lead')
+    expect(wrapper.get('[data-testid="live-signal-toast"]').text()).toContain(t('live.signals.lost_lead'))
+    expect(wrapper.get('[data-testid="room-announcer-signal"]').text()).toBe(t('live.signals.became_leader'))
+    wrapper.unmount()
+  })
+
+  it('stays silent for REST snapshots (resync) even when they carry a signal', async () => {
+    const competition = participantCompetition()
+    const { wrapper } = await mountRoom(competition)
+    window.dispatchEvent(new Event('pointerdown'))
+    bidding.fetchLive.mockResolvedValue(participantSnapshot({ v: 20, last_change: { kind: 'offer', reason: null, signal: 'lost_lead' } }))
+    const channel = [...echo.channels.values()][0]!
+    channel.subscribed.forEach(callback => callback())
+    await flush()
+    expect(FakeAudioContext.started).toBe(0)
+    expect(wrapper.find('[data-testid="live-signal-toast"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('puts the receipt time on the signal toast of the participant’s own offer instead of a second toast', async () => {
+    const { wrapper } = await mountRoom(participantCompetition())
+    await wrapper.get('[data-testid="use-required"]').trigger('click')
+    await flush()
+    await wrapper.get('[data-testid="offer-composer"] form').trigger('submit')
+    await flush()
+    const accepted = { id: '01jboffer00000000000000002', seq: 58, amount_minor: 9_800_800, stage: 'live' as const, accepted_at: '2026-11-09T12:00:01.250Z', voided: false }
+    bidding.submitOffer.mockResolvedValue({ offer: accepted, live: participantSnapshot({ v: 11, is_leading: false, my_offer: accepted, last_change: { kind: 'offer', reason: null, signal: 'offer_not_leading' } }), replayed: false })
+    await wrapper.get('[data-testid="confirm-offer"]').trigger('click')
+    await flush()
+    const toast = wrapper.get('[data-testid="live-signal-toast"]')
+    expect(toast.attributes('data-signal')).toBe('offer_not_leading')
+    expect(toast.text()).toContain(t('offers.submitted', { time: t('offers.machine_time', { time: '15:00:01.250' }) }))
+    expect(useToast().toasts.value).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('still shows the signal of the participant’s own offer while a resync is buffering snapshots', async () => {
+    const { wrapper } = await mountRoom(participantCompetition())
+    // A reconnect starts a resync whose REST snapshot has not arrived yet: snapshots are buffered.
+    bidding.fetchLive.mockReturnValue(new Promise(() => {}))
+    ;[...echo.channels.values()][0]!.subscribed.forEach(callback => callback())
+    await flush()
+    await wrapper.get('[data-testid="use-required"]').trigger('click')
+    await flush()
+    await wrapper.get('[data-testid="offer-composer"] form').trigger('submit')
+    await flush()
+    const accepted = { id: '01jboffer00000000000000003', seq: 59, amount_minor: 9_800_800, stage: 'live' as const, accepted_at: '2026-11-09T12:00:02.000Z', voided: false }
+    bidding.submitOffer.mockResolvedValue({ offer: accepted, live: participantSnapshot({ v: 11, is_leading: true, my_offer: accepted, last_change: { kind: 'offer', reason: null, signal: 'became_leader' } }), replayed: false })
+    await wrapper.get('[data-testid="confirm-offer"]').trigger('click')
+    await flush()
+    expect(wrapper.get('[data-testid="live-signal-toast"]').attributes('data-signal')).toBe('became_leader')
+    expect(useToast().toasts.value).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('mutes sounds per device with «الأصوات والاهتزاز» but keeps the toast', async () => {
+    const { wrapper, push } = await mountRoom(participantCompetition())
+    window.dispatchEvent(new Event('pointerdown'))
+    const toggle = wrapper.get('[data-testid="live-feedback-toggle"]')
+    expect(toggle.text()).toContain(t('live.feedback.label'))
+    await toggle.trigger('click')
+    expect(window.localStorage.getItem('bafo_live_feedback')).toBe('off')
+    await push(participantSnapshot({ v: 11, last_change: { kind: 'offer', reason: null, signal: 'lost_lead' } }))
+    expect(FakeAudioContext.started).toBe(0)
+    expect(wrapper.get('[data-testid="live-signal-toast"]').text()).toContain(t('live.signals.lost_lead'))
+    wrapper.unmount()
+  })
+})

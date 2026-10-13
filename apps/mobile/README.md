@@ -51,7 +51,10 @@ flutter analyze                      # must be clean
 flutter test                         # unit, bloc and widget tests (fixtures from the real API)
 flutter build apk --debug
 dart run tool/generate_tokens.dart --check   # tokens.dart in sync with the brand JSON
+python3 tool/generate_live_sounds.py --check # assets/sounds/*.wav match the generator
 ```
+
+The live-room sounds (`assets/sounds/positive.wav`, `negative.wav`, `negative_soft.wav`, FEEDBACK_R1.md §6.3) are synthesised by `tool/generate_live_sounds.py` (standard library only, deterministic); `assets/sounds/LICENSE.md` explains why no third-party licence applies. They play through `audioplayers` with haptics (`lib/core/feedback/live_feedback_service.dart`), behind the per-device «الأصوات والاهتزاز» switch in the room header.
 
 `test/fixtures/api/` holds payloads captured from the running API on the demo seed (tokens redacted); `test/core/models/api_models_test.dart` parses every one. An opt-in end-to-end check runs against a live API:
 

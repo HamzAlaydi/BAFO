@@ -10,6 +10,7 @@ import 'package:bafo/core/session/session_cubit.dart';
 import 'package:bafo/core/theme/spacing.dart';
 import 'package:bafo/features/account/presentation/account_paths.dart';
 import 'package:bafo/features/account/presentation/account_widgets.dart';
+import 'package:bafo/features/account/presentation/appearance_sheet.dart';
 import 'package:bafo/features/auth/domain/auth_models.dart';
 import 'package:bafo/features/home/presentation/home_sections.dart';
 import 'package:bafo/widgets/widgets.dart';
@@ -173,6 +174,10 @@ class _AccountHubScreenState extends State<AccountHubScreen> {
             AccountSection(
               title: l10n.accountSectionApp,
               children: [
+                // M62 (FEEDBACK_R1.md §13.4), behind `dark_mode`.
+                if (flags.enabled(Feature.darkMode) &&
+                    maybeThemeCubit(context) != null)
+                  const AppearanceTile(),
                 if (settings)
                   AccountLinkTile(
                     key: const Key('account.settings'),

@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $annual_list_price_minor
  * @property bool $is_custom
  * @property bool $is_featured
+ * @property bool $is_contact_only
  * @property bool $is_active
  * @property int $sort_order
  * @property CarbonImmutable|null $created_at
@@ -55,6 +56,7 @@ class Plan extends Model
         'annual_list_price_minor',
         'is_custom',
         'is_featured',
+        'is_contact_only',
         'is_active',
         'sort_order',
     ];
@@ -95,6 +97,7 @@ class Plan extends Model
             'annual_list_price_minor' => MinorAmount::class,
             'is_custom' => 'boolean',
             'is_featured' => 'boolean',
+            'is_contact_only' => 'boolean',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];

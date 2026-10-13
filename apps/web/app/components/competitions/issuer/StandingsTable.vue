@@ -7,8 +7,9 @@ import type { TableColumn } from '~/types/ui'
 /**
  * Standings per participant (SCREENS W20 per-participant view, W22 `AwardCandidateTable`) from
  * `GET …/offers`, in the server's rank order: rank, alias and organisation (CR), current and first
- * amounts, the change ratio (server-signed "Improvement", neutral colour with the numeric arrow of the
- * direction), offers, last offer, contact and coverage. With `selectable`, participants with a current
+ * amounts (with the logo chevron of FEEDBACK_R1 §13.2: green for rank 1, red for the others), the
+ * change ratio (server-signed "Improvement", neutral colour with the numeric arrow of the direction),
+ * offers, last offer, contact and coverage. With `selectable`, participants with a current
  * offer get a radio (award) — rows the server rejected are marked. `UiTable` renders the rows in two
  * layouts, so each layout has its own radio group (one shared group would uncheck the visible radio).
  */
@@ -114,10 +115,17 @@ const asRow = (row: unknown) => row as ParticipantStandingRow
       </span>
     </template>
     <template #cell-current="{ row }">
-      <UiAmount
+      <span
         v-if="asRow(row).current_amount_minor !== null"
-        :minor="asRow(row).current_amount_minor"
-      />
+        class="inline-flex items-center gap-1.5"
+      >
+        <CompetitionsPriceChevron
+          :direction="direction"
+          :is-best="rankedRowIsBest(asRow(row).rank, asRow(row).current_amount_minor)"
+          size="sm"
+        />
+        <UiAmount :minor="asRow(row).current_amount_minor" />
+      </span>
       <span
         v-else-if="asRow(row).submitted"
         class="inline-flex items-center gap-1 text-fg-muted"

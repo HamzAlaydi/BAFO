@@ -19,7 +19,8 @@ const items = computed(() => {
     { key: 'published', at: s.published_at },
     { key: 'opens', at: s.opened_at ?? s.bidding_opens_at },
     { key: 'final_window', at: s.final_window_starts_at },
-    { key: 'invitation_cutoff', at: s.invitation_cutoff_at },
+    // FEEDBACK_R1 §7.2: a cutoff equal to the close is not a separate milestone (joining is open until the close).
+    { key: 'invitation_cutoff', at: s.invitation_cutoff_at && !joinsUntilClose(s.invitation_cutoff_at, effective) ? s.invitation_cutoff_at : null },
     { key: 'scheduled_close', at: s.scheduled_close_at },
   ]
   if (effective && effective !== s.scheduled_close_at) rows.push({ key: 'effective_close', at: effective })

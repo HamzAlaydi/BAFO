@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Modules\Competitions\Http\Controllers\AppV1;
 
+use App\Modules\Competitions\Actions\InviteFromVendors;
 use App\Modules\Competitions\Actions\InviteParticipants;
 use App\Modules\Competitions\Actions\RemoveInvitation;
 use App\Modules\Competitions\Actions\ResendInvitation;
 use App\Modules\Competitions\Actions\UpdateInvitation;
 use App\Modules\Competitions\Enums\InvitationStatus;
 use App\Modules\Competitions\Http\Controllers\Concerns\ActsForCaller;
+use App\Modules\Competitions\Http\Requests\InviteFromVendorsRequest;
 use App\Modules\Competitions\Http\Requests\StoreInvitationsRequest;
 use App\Modules\Competitions\Http\Requests\UpdateInvitationRequest;
 use App\Modules\Competitions\Models\Competition;
@@ -52,6 +54,29 @@ final class CompetitionInvitationController extends ApiController
         $invitations = $invite->handle($competition, $request->rows($competition->organization_id), $this->actor());
 
         return $this->created($this->presenter->issuerViews($invitations));
+    }
+
+    /**
+     * FEEDBACK_R1 §10.2: invite a supplier-book group (vendors, tags, categories) in one click.
+     * 201 `[Invitation]` with `meta: {created, skipped}`.
+     */
+    public function fromVendors(InviteFromVendorsRequest $request, Competition $competition, InviteFromVendors $invite): JsonResponse
+    {
+        $this->authorize('manage', $competition);
+
+        $result = $invite->handle(
+            $competition,
+            $request->vendorIds($competition),
+            $request->tagIds($competition),
+            $request->categoryIds(),
+            $request->sponsored(),
+            $this->actor(),
+        );
+
+        return $this->created($this->presenter->issuerViews($result['invitations']), [
+            'created' => $result['invitations']->count(),
+            'skipped' => $result['skipped'],
+        ]);
     }
 
     public function update(UpdateInvitationRequest $request, Competition $competition, Invitation $invitation, UpdateInvitation $update): JsonResponse

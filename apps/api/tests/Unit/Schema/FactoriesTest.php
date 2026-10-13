@@ -155,7 +155,7 @@ it('derives the published schedule of the lifecycle states (§7.2)', function ()
         ->and($live->reference_no)->toMatch('/^BAFO-T-\d{4}-\d{6}$/')
         ->and($live->effective_close_at?->equalTo($close))->toBeTrue()
         ->and($live->final_window_starts_at?->equalTo($close?->subMinutes(60)))->toBeTrue()
-        ->and($live->invitation_cutoff_at?->equalTo($live->final_window_starts_at))->toBeTrue()
+        ->and($live->invitation_cutoff_at?->equalTo($close))->toBeTrue() // FEEDBACK_R1 §7.2: join until close
         ->and($live->hard_stop_at?->equalTo($close?->addSeconds(10 * 180)))->toBeTrue()
         ->and($live->opened_at)->not->toBeNull()
         ->and($live->closed_at)->toBeNull();
@@ -166,7 +166,7 @@ it('derives the published schedule of the lifecycle states (§7.2)', function ()
         ->and($auction->organization()->firstOrFail()->auction_enabled)->toBeTrue()
         ->and($auction->opened_at)->toBeNull()
         ->and($auction->final_window_starts_at)->toBeNull()
-        ->and($auction->invitation_cutoff_at?->equalTo($auction->scheduled_close_at?->subMinutes(60)))->toBeTrue();
+        ->and($auction->invitation_cutoff_at?->equalTo($auction->scheduled_close_at))->toBeTrue();
 
     $sealed = Competition::factory()->sealed()->closed()->create();
 

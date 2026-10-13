@@ -23,6 +23,8 @@ return [
             'system' => 'النظام',
         ],
         'ops_surface' => [
+            'enterprise_leads' => 'العملاء المحتملون',
+            'competition_comments' => 'المنافسة: غرفة الأسئلة',
             'dashboard' => 'لوحة التحكم',
             'organizations' => 'المنشآت',
             'users' => 'المستخدمون',
@@ -86,6 +88,7 @@ return [
     ],
     'dashboard' => [
         'stats' => [
+            'new_leads' => 'طلبات عروض أسعار جديدة',
             'organizations' => 'المنشآت',
             'active_subscriptions' => 'الاشتراكات النشطة',
             'live_competitions' => 'المنافسات الجارية',
@@ -111,10 +114,12 @@ return [
             'competitions' => 'المنافسات',
             'bidding' => 'محرك العروض',
             'billing' => 'الفوترة',
-            'sponsorship' => 'رسوم المشاركة المغطّاة',
+            'sponsorship' => 'رعاية المشاركة',
             'platform' => 'الإصدار',
         ],
         'keys' => [
+            'competitions_qa_max_days_after_close' => 'أقصى مدة لغرفة الأسئلة بعد الإغلاق (أيام)',
+            'sales_leads_notify_email' => 'بريد استقبال طلبات عروض الأسعار',
             'app_min_version_ios' => 'أدنى إصدار مدعوم (iOS)',
             'app_min_version_android' => 'أدنى إصدار مدعوم (Android)',
             'app_latest_version_ios' => 'أحدث إصدار (iOS)',
@@ -198,6 +203,7 @@ return [
         ],
     ],
     'relations' => [
+        'comments' => 'غرفة الأسئلة',
         'members' => 'الأعضاء',
         'subscriptions' => 'الاشتراكات',
         'competitions' => 'المنافسات',
@@ -209,6 +215,39 @@ return [
         'awards' => 'الترسية',
     ],
     'resources' => [
+        'leads' => [
+            'label' => 'عميل محتمل',
+            'plural_label' => 'العملاء المحتملون',
+            'actions' => [
+                'change_status' => 'تغيير الحالة',
+            ],
+            'fields' => [
+                'received_at' => 'تاريخ الطلب',
+                'company_name' => 'الشركة',
+                'contact_name' => 'المسؤول',
+                'email' => 'البريد الإلكتروني',
+                'phone' => 'الجوال',
+                'erp_system' => 'نظام ERP',
+                'erp_other' => 'اسم النظام',
+                'procurement_value' => 'قيمة المشتريات',
+                'procurement_value_period' => 'الفترة',
+                'procurement_staff_count' => 'موظفو المشتريات',
+                'users_count' => 'المستخدمون',
+                'active_suppliers_count' => 'الموردون النشطون',
+                'approved_suppliers_count' => 'الموردون المعتمدون',
+                'budget' => 'ميزانية النظام الجديد',
+                'timeline' => 'الإطار الزمني',
+                'message' => 'الرسالة',
+                'status' => 'الحالة',
+                'admin_notes' => 'ملاحظات الفريق',
+                'locale' => 'اللغة',
+                'ip' => 'عنوان IP',
+                'section_contact' => 'بيانات التواصل',
+                'section_volume' => 'حجم المشتريات',
+                'section_systems' => 'الأنظمة والجدول الزمني',
+                'section_follow_up' => 'المتابعة',
+            ],
+        ],
         'organizations' => [
             'label' => 'منشأة',
             'plural_label' => 'المنشآت',
@@ -402,6 +441,9 @@ return [
         ],
     ],
     'fields' => [
+        'is_reply' => 'رد',
+        'is_issuer' => 'من طارح المنافسة',
+        'visibility' => 'الظهور',
         'accepted_at' => 'وقت القبول (توقيت الرياض)',
         'action' => 'الإجراء',
         'actor' => 'المنفّذ',

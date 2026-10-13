@@ -12,6 +12,7 @@ use App\Modules\Competitions\Enums\CompetitionSource;
 use App\Modules\Competitions\Enums\CompetitionStatus;
 use App\Modules\Competitions\Enums\Direction;
 use App\Modules\Competitions\Enums\Format;
+use App\Modules\Competitions\Enums\IssuerLiveVisibility;
 use App\Modules\Competitions\Enums\MustBeat;
 use App\Modules\Competitions\Enums\RankVisibility;
 use App\Modules\Competitions\Enums\ResultPublication;
@@ -97,7 +98,18 @@ final class CompetitionFactory extends Factory
             'result_publication' => ResultPublication::OutcomeOnly,
             'bidding_opens_at' => $opensAt,
             'scheduled_close_at' => $opensAt->addDays(2),
+            // FEEDBACK_R1 §4: the factory keeps the issuer's live view so the engine tests keep their
+            // assertions; new competitions created through the API default to blind_until_close.
+            'issuer_live_visibility' => IssuerLiveVisibility::Live,
         ];
+    }
+
+    /**
+     * The issuer sees no amounts, ranking or identities before the close (FEEDBACK_R1 §5.2).
+     */
+    public function blind(): self
+    {
+        return $this->state(['issuer_live_visibility' => IssuerLiveVisibility::BlindUntilClose]);
     }
 
     public function createdBy(User $user): self
@@ -274,7 +286,8 @@ final class CompetitionFactory extends Factory
             $hardStopAt = $attributes['auto_extend_enabled'] === true
                 ? $closeAt->addSeconds((int) $attributes['auto_extend_max'] * (int) $attributes['auto_extend_by_seconds'])
                 : null;
-            $cutoff = $finalWindowStartsAt ?? $closeAt->subMinutes(60);
+            // FEEDBACK_R1 §7.2 (D-R1-05): invitees can join until the close.
+            $cutoff = $closeAt;
 
             $opened = ! in_array($status, [CompetitionStatus::Scheduled, CompetitionStatus::Cancelled], true);
             $closed = $opened && $status !== CompetitionStatus::Live;

@@ -93,7 +93,7 @@ final class CompetitionPresetResource extends AdminResource
                     ->options(Display::options(ResultPublication::class)),
                 Toggle::make('rules.show_prices')->label(self::field('show_prices')),
                 TextInput::make('rules.final_window_minutes')->label(self::field('final_window_minutes'))->integer()->minValue(1),
-                TextInput::make('rules.min_participants')->label(self::field('min_participants'))->integer()->minValue(1)->default(2)->required(),
+                TextInput::make('rules.min_participants')->label(self::field('min_participants'))->integer()->minValue(2)->maxValue(50)->default(2)->required(), // R13 (FEEDBACK_R1 §13.5)
                 Fieldset::make(self::field('auto_extend'))->columns(4)->columnSpanFull()->schema([
                     Toggle::make('rules.auto_extend.enabled')->label(self::field('enabled'))->live(),
                     TextInput::make('rules.auto_extend.window_seconds')->label(self::field('window_seconds'))->integer()->minValue(1)

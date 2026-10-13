@@ -137,7 +137,7 @@ export const useCompetitionEditorStore = defineStore('competition-editor', () =>
   const appConfig = useAppConfigStore()
 
   /** Preset rules for a new draft or a preset switch, kept within the release scope (never applied to loaded records). */
-  function presetRules(chosen: Pick<Preset, 'rules'> | null, format: Format, keep: Pick<Rules, 'start_price_minor' | 'reserve_price_minor'> | null = null): Rules {
+  function presetRules(chosen: Pick<Preset, 'rules'> | null, format: Format, keep: (Pick<Rules, 'start_price_minor' | 'reserve_price_minor'> & Partial<Pick<Rules, 'issuer_live_visibility'>>) | null = null): Rules {
     return normalizeEditorRules(editorRulesWithinScope(editorRulesFromPreset(chosen, format, keep), appConfig.flags), format)
   }
 

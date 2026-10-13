@@ -13,18 +13,17 @@ use App\Modules\Notifications\Listeners\QueuedNotificationListener;
 use App\Modules\Notifications\Models\DeviceToken;
 use App\Modules\Notifications\NotificationsServiceProvider;
 use App\Modules\Notifications\Services\LogPushNotifier;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Events\CallQueuedListener;
-use Illuminate\Http\Request;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Support\Notifications\NotificationScenario as S;
 
 use function Pest\Laravel\artisan;
@@ -54,8 +53,8 @@ it('binds a queued, after-commit listener to every §10 event it reacts to', fun
     array_values(NotificationsServiceProvider::EVENT_LISTENERS),
 ));
 
-it('covers the 31 catalogue reactions of §10 plus the device clean-up', function () {
-    expect(NotificationsServiceProvider::EVENT_LISTENERS)->toHaveCount(31);
+it('covers the 31 catalogue reactions of §10, the Q&A thread publication (FEEDBACK_R1 §9.2) and the device clean-up', function () {
+    expect(NotificationsServiceProvider::EVENT_LISTENERS)->toHaveCount(32);
 
     Event::fake();
     Event::assertListening(NotificationSent::class, BroadcastNewNotification::class);
@@ -115,19 +114,18 @@ it('serves the mail logo publicly', function () {
         ->and($response->headers->get('Cache-Control'))->toContain('public');
 });
 
-it('registers the mail preview in the local environment only', function () {
+it('renders a catalogue mail preview through the real notification (FEEDBACK_R1 §12.3)', function () {
     $this->get('/dev/mail')->assertNotFound();
 
-    $controller = new MailPreviewController;
-    $arabic = $controller->show(Request::create('/dev/mail/award.won', 'GET', ['locale' => 'ar']), 'award.won');
-    $english = $controller->show(Request::create('/dev/mail/award.won', 'GET', ['locale' => 'en']), 'award.won');
+    $registry = app(MailPreviewRegistry::class);
+    $arabic = MailPreviewController::render($registry->make('award.won', 'ar'), 'ar');
+    app()->setLocale('en');
+    $english = MailPreviewController::render($registry->make('award.won', 'en'), 'en');
+    app()->setLocale('ar');
 
-    expect($arabic->getStatusCode())->toBe(200)
-        ->and($arabic->getContent())->toContain('dir="rtl"')->toContain('تمت ترسية')->toContain('رسالة طارح المنافسة:')
-        ->and($english->getContent())->toContain('dir="ltr"')->toContain('has been awarded to you')
-        ->and($controller->index(Request::create('/dev/mail'))->render())->toContain('/dev/mail/award.won?locale=en')->not->toContain('offer.received');
-
-    expect(fn () => $controller->show(Request::create('/dev/mail/offer.received'), 'offer.received'))->toThrow(NotFoundHttpException::class);
+    expect($arabic)->toContain('dir="rtl"')->toContain('تمت ترسية')->toContain('رسالة طارح المنافسة:')
+        ->and($english)->toContain('dir="ltr"')->toContain('has been awarded to you')
+        ->and($registry->has('offer.received'))->toBeFalse();
 });
 
 it('prunes devices not seen for 90 days and those of deleted users, weekly', function () {

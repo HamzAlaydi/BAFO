@@ -113,6 +113,7 @@ final class CompetitionCounts extends Equatable {
     this.offers = 0,
     this.comments = 0,
     this.attachments = 0,
+    this.unansweredQuestions = 0,
   });
 
   factory CompetitionCounts.fromJson(Json json) => CompetitionCounts(
@@ -123,6 +124,7 @@ final class CompetitionCounts extends Equatable {
     offers: json.intOrNull('offers') ?? 0,
     comments: json.intOrNull('comments') ?? 0,
     attachments: json.intOrNull('attachments') ?? 0,
+    unansweredQuestions: json.intOrNull('unanswered_questions') ?? 0,
   );
 
   final int invitations;
@@ -133,6 +135,9 @@ final class CompetitionCounts extends Equatable {
   final int comments;
   final int attachments;
 
+  /// Q&A questions without an issuer reply (FEEDBACK_R1.md §9.2).
+  final int unansweredQuestions;
+
   @override
   List<Object?> get props => [
     invitations,
@@ -142,6 +147,7 @@ final class CompetitionCounts extends Equatable {
     offers,
     comments,
     attachments,
+    unansweredQuestions,
   ];
 }
 
@@ -164,6 +170,7 @@ final class CompetitionPermissions extends Equatable {
     this.canJoin = false,
     this.canDecline = false,
     this.canSubmitOffer = false,
+    this.canManageQa = false,
   });
 
   factory CompetitionPermissions.fromJson(Json json) => CompetitionPermissions(
@@ -182,6 +189,7 @@ final class CompetitionPermissions extends Equatable {
     canJoin: json.flag('can_join'),
     canDecline: json.flag('can_decline'),
     canSubmitOffer: json.flag('can_submit_offer'),
+    canManageQa: json.flag('can_manage_qa'),
   );
 
   final bool canEdit;
@@ -200,6 +208,9 @@ final class CompetitionPermissions extends Equatable {
   final bool canDecline;
   final bool canSubmitOffer;
 
+  /// The Q&A closing date (`competitions.manage_all`: owner and admin).
+  final bool canManageQa;
+
   @override
   List<Object?> get props => [
     canEdit,
@@ -217,7 +228,23 @@ final class CompetitionPermissions extends Equatable {
     canJoin,
     canDecline,
     canSubmitOffer,
+    canManageQa,
   ];
+}
+
+/// `access.cta` (FEEDBACK_R1.md §7.1): what a `plan_required` invitee can
+/// do on the web. Mobile only explains it (no purchase link, SCREENS §3.2).
+enum AccessCta implements WireEnum {
+  startTrial('start_trial'),
+  subscribe('subscribe'),
+  unknown('unknown');
+
+  const AccessCta(this.wire);
+
+  @override
+  final String wire;
+
+  static AccessCta? parse(Object? raw) => parseWireOrNull(values, raw, unknown);
 }
 
 /// `access` of an invitee or participant (ARCHITECTURE.md §8.4). Render it;
@@ -228,6 +255,7 @@ final class ParticipationAccess extends Equatable {
     required this.coverage,
     this.sponsorName,
     this.joinDeadline,
+    this.cta,
   });
 
   factory ParticipationAccess.fromJson(Json json) => ParticipationAccess(
@@ -235,6 +263,7 @@ final class ParticipationAccess extends Equatable {
     coverage: Coverage.parse(json['coverage']),
     sponsorName: json.strOrNull('sponsor_name'),
     joinDeadline: json.dateOrNull('join_deadline'),
+    cta: AccessCta.parse(json['cta']),
   );
 
   final AccessState state;
@@ -244,11 +273,37 @@ final class ParticipationAccess extends Equatable {
   final String? sponsorName;
   final DateTime? joinDeadline;
 
+  /// Only with `plan_required`: start the trial or subscribe (on the web).
+  final AccessCta? cta;
+
   /// "Fees covered" badge: only for the covered participant (S2).
   bool get feesCovered => coverage == Coverage.sponsored;
 
   @override
-  List<Object?> get props => [state, coverage, sponsorName, joinDeadline];
+  List<Object?> get props => [state, coverage, sponsorName, joinDeadline, cta];
+}
+
+/// `qa` of a competition (FEEDBACK_R1.md §9.2): the Q&A room is open from
+/// publish until [effectiveClosesAt]. [closesAt] null means "follow the
+/// effective close".
+final class QaInfo extends Equatable {
+  const QaInfo({this.closesAt, this.effectiveClosesAt, this.open = false});
+
+  factory QaInfo.fromJson(Json json) => QaInfo(
+    closesAt: json.dateOrNull('closes_at'),
+    effectiveClosesAt: json.dateOrNull('effective_closes_at'),
+    open: json.flag('open'),
+  );
+
+  final DateTime? closesAt;
+  final DateTime? effectiveClosesAt;
+  final bool open;
+
+  /// The issuer chose a date instead of the close.
+  bool get hasCustomClose => closesAt != null;
+
+  @override
+  List<Object?> get props => [closesAt, effectiveClosesAt, open];
 }
 
 /// The viewer organisation's participation (participant projection).
@@ -498,6 +553,8 @@ final class Competition extends Equatable {
     this.serverTime,
     this.createdAt,
     this.updatedAt,
+    this.issuerView,
+    this.qa,
   });
 
   factory Competition.fromJson(Json json) {
@@ -559,6 +616,8 @@ final class Competition extends Equatable {
       serverTime: json.dateOrNull('server_time'),
       createdAt: json.dateOrNull('created_at'),
       updatedAt: json.dateOrNull('updated_at'),
+      issuerView: IssuerView.parse(json['issuer_view']),
+      qa: json.parse('qa', QaInfo.fromJson),
     );
   }
 
@@ -615,7 +674,18 @@ final class Competition extends Equatable {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  /// Issuer projection only (FEEDBACK_R1.md §5.2): `blind_until_close`
+  /// hides amounts, ranks and identities until the close.
+  final IssuerView? issuerView;
+
+  /// The Q&A room window (all projections after publish).
+  final QaInfo? qa;
+
   bool get isIssuerView => viewerRole == ViewerRole.issuer;
+
+  /// The issuer is blind (the competition's own field, or the live block's).
+  bool get issuerBlind =>
+      (issuerLive?.issuerView ?? issuerView) == IssuerView.blindUntilClose;
 
   bool get isParticipantView => viewerRole == ViewerRole.participant;
 
@@ -668,8 +738,18 @@ final class Competition extends Equatable {
     serverTime,
     createdAt,
     updatedAt,
+    issuerView,
+    qa,
   ];
 }
+
+/// Whether [joinDeadline] is the close itself (FEEDBACK_R1.md §7.2): the
+/// invitation cutoff now follows the effective close, so the label reads
+/// «يمكنك الانضمام حتى إغلاق المنافسة» instead of a separate deadline.
+bool joinsUntilClose(DateTime? joinDeadline, DateTime? effectiveCloseAt) =>
+    joinDeadline != null &&
+    effectiveCloseAt != null &&
+    joinDeadline.isAtSameMomentAs(effectiveCloseAt);
 
 /// A row of `GET /competitions` (API.md §2.6 `CompetitionListItem`): the
 /// issuer variant ([counts], [leadingAmountMinor]) or the participant variant

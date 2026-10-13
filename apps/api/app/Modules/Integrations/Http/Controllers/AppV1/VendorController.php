@@ -30,7 +30,8 @@ final class VendorController extends ApiController
     use ResolvesTenant;
 
     /**
-     * Filters: `q` (name, English name, e-mail, CR), `status`, `category_id`, `region_id`.
+     * Filters: `q` (name, English name, e-mail, CR, contact name, phone), `status`,
+     * `category_id` and `tag_id` (comma lists, any of: FEEDBACK_R1 §10.2), `region_id`.
      *
      * CONTRACT-GAP: without a `status` filter archived vendors are left out (DELETE archives).
      */
@@ -41,9 +42,13 @@ final class VendorController extends ApiController
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:200'],
             'status' => ['nullable', 'string', Rule::enum(VendorStatus::class)],
-            'category_id' => ['nullable', 'string', 'max:26'],
+            'category_id' => ['nullable', 'string', 'max:1000'],
+            'tag_id' => ['nullable', 'string', 'max:2000'],
             'region_id' => ['nullable', 'string', 'max:26'],
         ]);
+
+        $categories = self::ids($filters['category_id'] ?? null);
+        $tags = self::ids($filters['tag_id'] ?? null);
 
         $vendors = Vendor::query()
             ->with(VendorResource::RELATIONS)
@@ -56,10 +61,14 @@ final class VendorController extends ApiController
             ->when(isset($filters['q']) && trim((string) $filters['q']) !== '', static function (Builder $query) use ($filters): void {
                 $term = '%'.addcslashes(trim((string) $filters['q']), '%_\\').'%';
                 $query->where(static fn (Builder $q) => $q->whereLike('name', $term)->orWhereLike('name_en', $term)
-                    ->orWhereLike('email', $term)->orWhereLike('cr_number', $term));
+                    ->orWhereLike('email', $term)->orWhereLike('cr_number', $term)
+                    ->orWhereLike('contact_name', $term)->orWhereLike('phone', $term));
             })
-            ->when(isset($filters['category_id']), static fn (Builder $query) => $query->whereHas(
-                'categories', static fn (Builder $q) => $q->where('categories.public_id', strtolower((string) $filters['category_id'])),
+            ->when($categories !== [], static fn (Builder $query) => $query->whereHas(
+                'categories', static fn (Builder $q) => $q->whereIn('categories.public_id', $categories),
+            ))
+            ->when($tags !== [], static fn (Builder $query) => $query->whereHas(
+                'tags', static fn (Builder $q) => $q->whereIn('vendor_tags.public_id', $tags),
             ))
             ->when(isset($filters['region_id']), static fn (Builder $query) => $query->whereHas(
                 'region', static fn (Builder $q) => $q->where('public_id', strtolower((string) $filters['region_id'])),
@@ -69,6 +78,20 @@ final class VendorController extends ApiController
             ->paginate($this->perPage($request, 20, 100));
 
         return $this->paginated($vendors, VendorResource::class);
+    }
+
+    /**
+     * A comma list of public ids, lowercased.
+     *
+     * @return list<string>
+     */
+    private static function ids(mixed $value): array
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return [];
+        }
+
+        return array_values(array_filter(array_map(static fn (string $id): string => strtolower(trim($id)), explode(',', $value))));
     }
 
     public function store(StoreVendorRequest $request, CreateVendor $create): JsonResponse

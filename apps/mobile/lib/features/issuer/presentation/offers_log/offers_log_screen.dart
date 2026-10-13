@@ -1,4 +1,5 @@
 import 'package:bafo/core/l10n/l10n.dart';
+import 'package:bafo/core/models/competition_enums.dart';
 import 'package:bafo/core/realtime/competition_channel_hub.dart';
 import 'package:bafo/core/theme/spacing.dart';
 import 'package:bafo/core/time/bafo_date_format.dart';
@@ -131,6 +132,7 @@ class _Entries extends StatelessWidget {
           return OfferLogTile(
             entry: state.entries[position],
             currency: state.competition.currency,
+            direction: state.competition.direction,
           );
         },
       ),
@@ -140,10 +142,18 @@ class _Entries extends StatelessWidget {
 
 /// One accepted offer (issuer projection; sealed amounts are null).
 class OfferLogTile extends StatelessWidget {
-  const OfferLogTile({required this.entry, required this.currency, super.key});
+  const OfferLogTile({
+    required this.entry,
+    required this.currency,
+    this.direction,
+    super.key,
+  });
 
   final OfferLogEntry entry;
   final String currency;
+
+  /// For the price chevron (FEEDBACK_R1.md §13.2); none without it.
+  final Direction? direction;
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +181,14 @@ class OfferLogTile extends StatelessWidget {
               const SizedBox(width: BafoSpacing.sm),
               Expanded(
                 child: Text(
-                  participantLabel(l10n, entry.aliasNo, entry.organizationName),
+                  // Blind until close (FEEDBACK_R1.md §5.2): no bidder.
+                  entry.aliasNo == null
+                      ? l10n.issuerOfferBidderHidden
+                      : participantLabel(
+                          l10n,
+                          entry.aliasNo!,
+                          entry.organizationName,
+                        ),
                   style: theme.textTheme.titleSmall,
                 ),
               ),
@@ -190,21 +207,36 @@ class OfferLogTile extends StatelessWidget {
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                           const SizedBox(width: BafoSpacing.xs),
-                          Text(l10n.issuerOfferSealed),
+                          Flexible(
+                            child: Text(
+                              entry.isAnonymous
+                                  ? l10n.issuerBlindHidden
+                                  : l10n.issuerOfferSealed,
+                            ),
+                          ),
                         ],
                       )
-                    : Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: AmountText(
-                          amount,
-                          currency: currency,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            decoration: entry.voided
-                                ? TextDecoration.lineThrough
-                                : null,
+                    : Row(
+                        children: [
+                          AmountText(
+                            amount,
+                            currency: currency,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              decoration: entry.voided
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
                           ),
-                        ),
+                          if (direction != null && !entry.voided) ...[
+                            const SizedBox(width: BafoSpacing.xs),
+                            // §13.2: green when it improved the best offer.
+                            PriceChevron(
+                              direction: direction!,
+                              isBest: entry.improvedBest,
+                            ),
+                          ],
+                        ],
                       ),
               ),
             ],

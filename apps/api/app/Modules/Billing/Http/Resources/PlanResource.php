@@ -14,7 +14,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * API.md §2.10 `Plan`. Names, descriptions and features are in the request locale. The custom
  * plan has null seats and prices and adds `custom` (the per-seat prices and seat bounds from
- * the settings).
+ * the settings). A contact-only plan (FEEDBACK_R1 §11.2, `enterprise`) has null seats and prices
+ * and `is_contact_only = true`: clients show «اطلب عرض سعر» instead of a checkout.
  *
  * @mixin Plan
  */
@@ -28,6 +29,8 @@ final class PlanResource extends JsonResource
         $locale = app()->getLocale();
         $settings = app(BillingSettings::class);
 
+        $unpriced = $this->is_custom || $this->is_contact_only;
+
         $plan = [
             'id' => $this->public_id,
             'code' => $this->code,
@@ -37,13 +40,14 @@ final class PlanResource extends JsonResource
                 static fn (array $feature): string => $locale === 'en' ? $feature['en'] : $feature['ar'],
                 $this->features,
             ),
-            'seats' => $this->is_custom ? null : $this->seats,
-            'monthly_price_minor' => $this->is_custom ? null : $this->monthly_price_minor,
-            'annual_price_minor' => $this->is_custom ? null : $this->annual_price_minor,
-            'monthly_list_price_minor' => $this->is_custom ? null : $this->monthly_list_price_minor,
-            'annual_list_price_minor' => $this->is_custom ? null : $this->annual_list_price_minor,
+            'seats' => $unpriced ? null : $this->seats,
+            'monthly_price_minor' => $unpriced ? null : $this->monthly_price_minor,
+            'annual_price_minor' => $unpriced ? null : $this->annual_price_minor,
+            'monthly_list_price_minor' => $unpriced ? null : $this->monthly_list_price_minor,
+            'annual_list_price_minor' => $unpriced ? null : $this->annual_list_price_minor,
             'is_custom' => $this->is_custom,
             'is_featured' => $this->is_featured,
+            'is_contact_only' => $this->is_contact_only,
             'currency' => Money::CURRENCY,
             'vat_rate_bp' => $settings->vatRateBp(),
         ];

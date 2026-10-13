@@ -16,7 +16,10 @@ use App\Modules\Billing\Events\PaymentSucceeded;
 use App\Modules\Billing\Listeners\IssueInvoiceForPayment;
 use App\Modules\Billing\Listeners\ReleasePassForInvitation;
 use App\Modules\Billing\Listeners\SettleSponsorship;
+use App\Modules\Billing\Mail\EnterpriseLeadNotificationMail;
+use App\Modules\Billing\Mail\EnterpriseLeadReceivedMail;
 use App\Modules\Billing\Models\Coupon;
+use App\Modules\Billing\Models\EnterpriseLead;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Models\Subscription;
@@ -35,6 +38,7 @@ use App\Modules\Competitions\Events\InvitationDeclined;
 use App\Modules\Competitions\Events\InvitationRevoked;
 use App\Modules\Identity\Enums\Permission;
 use App\Modules\Identity\Models\User;
+use App\Modules\Notifications\Support\MailPreviewRegistry;
 use App\Support\Files\File;
 use App\Support\Files\FileAccessRegistry;
 use App\Support\Files\FilePurpose;
@@ -94,6 +98,14 @@ final class BillingServiceProvider extends ModuleServiceProvider
         /** @var array<string, mixed> $defaults */
         $defaults = config('bafo.billing.settings', []);
         $this->app->make(Settings::class)->defaults($defaults);
+
+        // FEEDBACK_R1 §12.3: the enterprise lead e-mails of /dev/mail-previews (an unsaved sample lead).
+        $this->callAfterResolving(MailPreviewRegistry::class, static function (MailPreviewRegistry $registry): void {
+            $registry->register('enterprise_lead.received', 'billing',
+                static fn (string $locale): EnterpriseLeadReceivedMail => new EnterpriseLeadReceivedMail(EnterpriseLead::factory()->make(['email' => 'procurement@example.sa']), $locale));
+            $registry->register('enterprise_lead.internal', 'billing',
+                static fn (string $locale): EnterpriseLeadNotificationMail => new EnterpriseLeadNotificationMail(EnterpriseLead::factory()->make(['email' => 'procurement@example.sa']), $locale));
+        });
 
         Gate::define(SponsorshipPolicy::VIEW, [SponsorshipPolicy::class, 'view']);
         Gate::define(SponsorshipPolicy::MANAGE, [SponsorshipPolicy::class, 'manage']);

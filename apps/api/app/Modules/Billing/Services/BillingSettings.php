@@ -78,6 +78,17 @@ final readonly class BillingSettings
         return $this->int('sponsorship.pass_price_'.$direction->value.'_minor', 20_000);
     }
 
+    /**
+     * FEEDBACK_R1 §11.2: the sales inbox for new enterprise leads (`sales.leads_notify_email`),
+     * or null when not set.
+     */
+    public function leadsNotifyEmail(): ?string
+    {
+        $value = $this->settings->get('sales.leads_notify_email', '');
+
+        return is_string($value) && filter_var(trim($value), FILTER_VALIDATE_EMAIL) !== false ? trim($value) : null;
+    }
+
     private function int(string $key, int $default): int
     {
         $value = $this->settings->get($key, $default);

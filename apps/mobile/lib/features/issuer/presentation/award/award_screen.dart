@@ -12,6 +12,7 @@ import 'package:bafo/features/competitions/domain/award.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
 import 'package:bafo/features/issuer/data/issuer_report_repository.dart';
 import 'package:bafo/features/issuer/presentation/award/award_cubits.dart';
+import 'package:bafo/features/issuer/presentation/award/report_views.dart';
 import 'package:bafo/features/issuer/presentation/widgets/issuer_widgets.dart';
 import 'package:bafo/features/live/data/live_repository.dart';
 import 'package:bafo/features/live/domain/live_models.dart';
@@ -53,6 +54,13 @@ class AwardScreen extends StatelessWidget {
           downloads: context.read<FileDownloadService>(),
           competitionId: competitionId,
         ),
+      ),
+      // FEEDBACK_R1.md §15.3: the summary list and the bar chart.
+      BlocProvider(
+        create: (context) => ReportDataCubit(
+          competitions: context.read<CompetitionsRepository>(),
+          competitionId: competitionId,
+        )..load(),
       ),
     ],
     child: const _AwardView(),
@@ -165,6 +173,7 @@ class _Loaded extends StatelessWidget {
         ],
         const SizedBox(height: BafoSpacing.lg),
         const _ReportSection(),
+        const ReportViews(),
         SectionHeader(title: l10n.issuerAwardStandings),
         if (state.standingsError != null)
           ErrorState(
@@ -180,6 +189,7 @@ class _Loaded extends StatelessWidget {
               child: StandingTile(
                 row: row,
                 currency: competition.currency,
+                direction: competition.direction,
                 awarded:
                     award?.status == 'issued' &&
                     award?.participantId == row.participantId,
@@ -344,12 +354,16 @@ class StandingTile extends StatelessWidget {
     required this.row,
     required this.currency,
     this.awarded = false,
+    this.direction = Direction.unknown,
     super.key,
   });
 
   final ParticipantStandingRow row;
   final String currency;
   final bool awarded;
+
+  /// For the price chevron (FEEDBACK_R1.md §13.2).
+  final Direction direction;
 
   @override
   Widget build(BuildContext context) {
@@ -380,12 +394,22 @@ class StandingTile extends StatelessWidget {
                 ),
                 const SizedBox(height: BafoSpacing.xxs),
                 if (current != null)
-                  AmountText(
-                    current,
-                    currency: currency,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      AmountText(
+                        current,
+                        currency: currency,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: BafoSpacing.xs),
+                      PriceChevron(
+                        direction: direction,
+                        isBest:
+                            row.isLeader ?? (rank == null ? null : rank == 1),
+                      ),
+                    ],
                   )
                 else
                   Text(

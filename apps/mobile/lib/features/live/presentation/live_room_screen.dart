@@ -15,6 +15,7 @@ import 'package:bafo/core/time/server_clock.dart';
 import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/live/data/clock_sync_repository.dart';
 import 'package:bafo/features/live/data/live_repository.dart';
+import 'package:bafo/features/live/domain/live_models.dart';
 import 'package:bafo/features/live/presentation/live_room_bloc.dart';
 import 'package:bafo/features/live/presentation/offer_submit_cubit.dart';
 import 'package:bafo/features/live/presentation/widgets/live_widgets.dart';
@@ -129,6 +130,7 @@ class _LiveRoomView extends StatefulWidget {
 
 class _LiveRoomViewState extends State<_LiveRoomView> {
   late final AppLifecycleListener _lifecycle;
+  StreamSubscription<LiveSignal>? _signals;
 
   /// False while another page (My offers, the rules) covers the room. The
   /// navigator turns tickers off below an opaque route; a sheet or dialog
@@ -145,6 +147,11 @@ class _LiveRoomViewState extends State<_LiveRoomView> {
       onHide: () => _setVisible(app: false),
       onShow: () => _setVisible(app: true),
     );
+    // FEEDBACK_R1.md §6: sound, haptics and the in-room toast for each
+    // applied snapshot's signal.
+    _signals = context.read<LiveRoomBloc>().signals.listen((signal) {
+      if (mounted) showLiveSignal(context, signal);
+    });
   }
 
   @override
@@ -166,6 +173,7 @@ class _LiveRoomViewState extends State<_LiveRoomView> {
 
   @override
   void dispose() {
+    unawaited(_signals?.cancel());
     _lifecycle.dispose();
     super.dispose();
   }
@@ -183,8 +191,15 @@ class _LiveRoomViewState extends State<_LiveRoomView> {
   /// same state and must not take the receipt with it).
   void _onSubmit(BuildContext context, OfferSubmitState state) {
     if (state is! OfferAccepted) return;
-    unawaited(HapticFeedback.mediumImpact());
     final offer = state.submission.offer;
+    // A live offer whose answer carries a signal gets the signal's sound,
+    // haptics and toast instead (FEEDBACK_R1.md §6.2).
+    final signalled =
+        state.submission.live.lastChange.signal != null &&
+        !state.submission.replayed &&
+        offer.stage != OfferStage.sealed &&
+        offer.stage != OfferStage.bafo;
+    if (!signalled) unawaited(HapticFeedback.mediumImpact());
     final room = context.read<LiveRoomBloc>().state;
     final currency = room is LiveRoomLoaded
         ? room.competition.currency
@@ -199,6 +214,7 @@ class _LiveRoomViewState extends State<_LiveRoomView> {
         case OfferStage.bafo:
           BafoToast.success(this.context, l10n.bafoSubmitted);
         default:
+          if (signalled) return;
           BafoToast.success(
             this.context,
             l10n.offersSubmitted(
@@ -232,6 +248,7 @@ class _LiveRoomViewState extends State<_LiveRoomView> {
             appBar: BafoAppBar(
               title: l10n.liveRoomTitle,
               actions: [
+                if (loaded != null) const LiveFeedbackToggle(),
                 if (loaded != null &&
                     loaded.competition.rulesSummary.isNotEmpty)
                   IconButton(
@@ -345,11 +362,19 @@ class _RoomContent extends StatelessWidget {
         ],
         if (leading != null) ...[
           const SizedBox(height: BafoSpacing.md),
-          _LeadingAmount(amountMinor: leading, currency: currency),
+          _LeadingAmount(
+            amountMinor: leading,
+            currency: currency,
+            direction: snapshot.direction,
+          ),
         ],
         if (ladder != null && ladder.isNotEmpty) ...[
           const SizedBox(height: BafoSpacing.md),
-          LadderList(ladder: ladder, currency: currency),
+          LadderList(
+            ladder: ladder,
+            currency: currency,
+            direction: snapshot.direction,
+          ),
         ],
         if (bafo != null &&
             snapshot.status == CompetitionStatus.bafoRound &&
@@ -367,6 +392,8 @@ class _RoomContent extends StatelessWidget {
             offer: myOffer,
             count: snapshot.myOffersCount,
             currency: currency,
+            direction: snapshot.direction,
+            isLeading: snapshot.isLeading,
             onHistory: () =>
                 context.push(ParticipantPaths.myOffers(competition.id)),
           ),
@@ -513,10 +540,17 @@ class _Header extends StatelessWidget {
 /// «العرض المتصدر: {amount}» when the competition shows prices; a polite,
 /// throttled live region with a short highlight on change.
 class _LeadingAmount extends StatelessWidget {
-  const _LeadingAmount({required this.amountMinor, required this.currency});
+  const _LeadingAmount({
+    required this.amountMinor,
+    required this.currency,
+    required this.direction,
+  });
 
   final int amountMinor;
   final String currency;
+
+  /// The leading price is the best one: the green chevron (§13.2).
+  final Direction direction;
 
   @override
   Widget build(BuildContext context) {
@@ -548,6 +582,8 @@ class _LeadingAmount extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: BafoSpacing.sm),
+              PriceChevron(direction: direction, isBest: true, size: 16),
             ],
           ),
         ),

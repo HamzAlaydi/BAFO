@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- * Landing header (W01): lockup, in-page section links (from `lg`), language switch, the theme menu
- * only while `dark_mode` is on, and the sign-in / create-account pair (or Dashboard with a session).
- * Section links are plain anchors so they work without JavaScript.
+ * Landing header (W01): lockup with the tagline «أفضل عرض نهائي» at the top (FEEDBACK_R1 §13.6: beside
+ * the logo from 768 px, on one line under it below that), in-page section links (from `lg`), language
+ * switch, the theme menu (light / dark / system) while `dark_mode` is on, and the sign-in /
+ * create-account pair (or Dashboard with a session). Section links are plain anchors so they work
+ * without JavaScript.
  */
 const props = withDefaults(defineProps<{
   darkMode?: boolean
@@ -30,9 +32,16 @@ const links = computed(() => [
     <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
       <NuxtLinkLocale
         to="/"
-        class="rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+        class="flex min-w-0 flex-col items-start gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring md:flex-row md:items-center md:gap-3"
+        data-testid="landing-brand"
       >
         <AppLogo size="sm" />
+        <span
+          class="text-[0.6875rem] leading-tight whitespace-nowrap md:border-s md:border-line md:ps-3 md:text-sm"
+          data-testid="landing-tagline"
+        >
+          <AppTagline />
+        </span>
       </NuxtLinkLocale>
 
       <nav

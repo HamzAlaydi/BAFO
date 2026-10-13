@@ -2,9 +2,9 @@
  * Competitions: projections by viewer role, lists, invitations, attachments, Q&A and home
  * (API.md §1.4, §1.5, §2.6, §2.7, §2.13 Home, §5 `competition.updated`).
  */
-import type { IssuerBafoRound, IssuerLiveSnapshot, ParticipantBafoRound, ParticipantLiveSnapshot } from './bidding'
+import type { IssuerBafoRound, IssuerLiveSnapshot, IssuerView, ParticipantBafoRound, ParticipantLiveSnapshot } from './bidding'
 import type { Category, CloseReason, Region } from './catalog'
-import type { ApiFile, Currency, IsoDateTime, OrganizationSummary, PageQuery, PlanRef, PriceBasis, Ulid } from './common'
+import type { ApiFile, Currency, IsoDateTime, OrganizationSummary, PagePagination, PageQuery, PlanRef, PriceBasis, Ulid } from './common'
 import type { SubscriptionStatus } from './identity'
 
 // ---------- Enums ----------
@@ -30,6 +30,8 @@ export type CompetitionSource = 'web' | 'ios' | 'android' | 'api'
 export type MustBeat = 'own' | 'best'
 export type RankVisibility = 'full' | 'leading_flag' | 'none'
 export type ResultPublication = 'none' | 'outcome_only' | 'outcome_and_amount'
+/** What the issuer sees during live (FEEDBACK_R1 §5.1); `live` needs `advanced_rules`. */
+export type IssuerLiveVisibility = 'blind_until_close' | 'live'
 export type AmountGranularity = 1 | 100
 
 export type InvitationStatus = 'draft' | 'sent' | 'viewed' | 'joined' | 'declined' | 'revoked' | 'expired'
@@ -70,6 +72,11 @@ export interface Rules {
   bafo_round: BafoRoundRules
   min_participants: number
   result_publication: ResultPublication
+  /**
+   * FEEDBACK_R1 §5.1: `blind_until_close` (default for new drafts, the only option in core) or `live`.
+   * Presets never carry it. Absent from older servers.
+   */
+  issuer_live_visibility?: IssuerLiveVisibility
 }
 
 /** Rules in participant and invitee projections: no reserve price. */
@@ -116,6 +123,15 @@ export interface CompetitionCounts {
   offers: number
   comments: number
   attachments: number
+  /** Issuer only (FEEDBACK_R1 §9.2). */
+  unanswered_questions?: number
+}
+
+/** Q&A room window (FEEDBACK_R1 §9.2): `closes_at` null follows the effective close. */
+export interface QaWindow {
+  closes_at: IsoDateTime | null
+  effective_closes_at: IsoDateTime | null
+  open: boolean
 }
 
 export interface CompetitionSponsorshipSummary {
@@ -168,13 +184,20 @@ export interface CompetitionPermissions {
   can_join: boolean
   can_decline: boolean
   can_submit_offer: boolean
+  /** Issuer: may set the Q&A closing date (`competitions.manage_all`, FEEDBACK_R1 §9.2). */
+  can_manage_qa?: boolean
 }
+
+/** The action a `plan_required` invitee is offered (FEEDBACK_R1 §7.1). */
+export type AccessCta = 'start_trial' | 'subscribe'
 
 export interface ParticipationAccess {
   state: AccessState
   coverage: Coverage
   sponsor_name: string | null
   join_deadline: IsoDateTime | null
+  /** Set only with `state = plan_required` (FEEDBACK_R1 §7.1). Absent from older servers. */
+  cta?: AccessCta | null
 }
 
 export interface Participation {
@@ -213,6 +236,8 @@ interface CompetitionBase {
   issuer: OrganizationSummary
   rules_summary: string[]
   server_time: IsoDateTime
+  /** Q&A window (FEEDBACK_R1 §9.2), on the issuer, participant and invitee projections. */
+  qa?: QaWindow
 }
 
 /** Issuer projection (`viewer_role = issuer`). */
@@ -224,8 +249,10 @@ export interface IssuerCompetition extends CompetitionBase {
   rules: Rules
   schedule: CompetitionSchedule
   counts: CompetitionCounts
-  /** `null` while sealed and not yet unlocked, or when there are no offers. */
+  /** `null` while sealed and not yet unlocked, while blind, or when there are no offers. */
   leading_amount_minor: number | null
+  /** FEEDBACK_R1 §5.2 (also in draft and scheduled). Absent from older servers (read as `full`). */
+  issuer_view?: IssuerView
   sponsorship: CompetitionSponsorshipSummary | null
   bafo_round: IssuerBafoRound | null
   award: AwardSummary | null
@@ -433,6 +460,20 @@ export interface InvitationInput {
 /** Machine codes in `details.item_codes` of a bulk-invitation 422. */
 export type InvitationItemCode = 'invitation_duplicate' | 'cannot_invite_own_organization' | 'vendor_blocked' | 'vendor_not_found'
 
+/** `POST …/invitations/from-vendors` (FEEDBACK_R1 §10.2): at least one list is non-empty. */
+export interface InviteFromVendorsRequest {
+  vendor_ids?: Ulid[]
+  tag_ids?: Ulid[]
+  category_ids?: Ulid[]
+  sponsored?: boolean
+}
+
+export interface InviteFromVendorsResult {
+  invitations: Invitation[]
+  created: number
+  skipped: Array<{ vendor_id: Ulid, email: string, code: InvitationItemCode | string }>
+}
+
 export interface UpdateInvitationRequest {
   name?: string | null
   sponsored?: boolean
@@ -446,6 +487,8 @@ export interface InvitationLookup {
     email_masked: string
     join_deadline: IsoDateTime | null
     sponsored: boolean
+    /** FEEDBACK_R1 §7.1, API.md §1.5: false when a covered pass is reserved for this invitation. Absent from older servers. */
+    requires_subscription?: boolean
   }
   competition: CompetitionTeaser
   next_step: 'register' | 'login'
@@ -485,24 +528,54 @@ export interface LinkAttachmentRequest {
 
 // ---------- Q&A ----------
 
+/**
+ * Author projection (FEEDBACK_R1 §9.1): the issuer sees aliases and names; other participants see
+ * `{kind: "participant"}` only («أحد المتنافسين»).
+ */
 export type CommentAuthor
   = | { kind: 'issuer', organization_name: string }
-    | { kind: 'participant', alias_no: number, organization_name?: string }
+    | { kind: 'participant', alias_no?: number, organization_name?: string }
+    | { kind: 'invitee', organization_name?: string }
     | { kind: 'me' }
+
+export type CommentVisibility = 'public' | 'private'
 
 export interface Comment {
   id: Ulid
   parent_id: Ulid | null
   body: string
+  /** A question is private (issuer + the asker's organisation) until answered publicly. Older servers: public. */
+  visibility?: CommentVisibility
+  /** First issuer reply to a top-level question. */
+  answered_at?: IsoDateTime | null
   author: CommentAuthor
   created_at: IsoDateTime
   replies: Comment[]
 }
 
+/** `meta.qa` of `GET …/comments` (FEEDBACK_R1 §9.2). */
+export interface QaMeta {
+  closes_at: IsoDateTime | null
+  effective_closes_at: IsoDateTime | null
+  open: boolean
+  can_post: boolean
+  /** Issuer only. */
+  unanswered_count?: number
+}
+
+export interface CommentsPage {
+  items: Comment[]
+  pagination: PagePagination
+  qa: QaMeta | null
+}
+
+export type CommentFilter = 'all' | 'unanswered'
+
 // ---------- Home (API.md §2.13) ----------
 
 export type HomeAlertCode
-  = | 'subscription_expiring'
+  = | 'invitations_waiting_plan'
+    | 'subscription_expiring'
     | 'subscription_expired'
     | 'plan_required'
     | 'trial_available'

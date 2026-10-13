@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ArrowRight, CircleCheck } from '@lucide/vue'
 
-/** Hero (RELEASE_SCOPE §6.1 row 1): the h1, the value proposition, both CTAs and the live demo card. */
+/**
+ * Hero (RELEASE_SCOPE §6.1 row 1): the tagline eyebrow «أفضل عرض نهائي» / "Best and Final Offer" in the
+ * current language (FEEDBACK_R1 §13.6), the h1, the value proposition, both CTAs and the live demo card.
+ */
 const { t } = useI18n()
 const points = ['trial', 'arabic_english', 'web_mobile'] as const
 </script>
@@ -16,9 +19,13 @@ const points = ['trial', 'arabic_english', 'web_mobile'] as const
 
     <div class="relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-16 lg:py-24">
       <div class="flex flex-col items-start gap-6">
-        <UiBadge tone="primary">
-          {{ t('landing.hero.eyebrow') }}
-        </UiBadge>
+        <p
+          class="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm shadow-xs"
+          data-testid="hero-tagline"
+        >
+          <AppBrandMark size-class="size-5" />
+          <AppTagline />
+        </p>
         <h1
           id="hero-title"
           class="text-4xl leading-[1.15] font-bold text-balance text-fg sm:text-5xl lg:text-[3.25rem]"

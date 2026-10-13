@@ -476,4 +476,116 @@ void main() {
     await hub.dispose();
     await realtime.dispose();
   });
+
+  group('live signals (FEEDBACK_R1.md §6)', () {
+    Map<String, dynamic> signalled(int v, String signal) => snap(v, {
+      'last_change': {'kind': 'offer', 'reason': null, 'signal': signal},
+    });
+
+    test('a socket snapshot emits its signal once per applied v', () {
+      run(farFromClose, connected: true, (async, bloc, states) {
+        final signals = <LiveSignal>[];
+        final subscription = bloc.signals.listen(signals.add);
+        bloc.add(const LiveRoomOpened());
+        async.flushMicrotasks();
+        expect(signals, isEmpty);
+
+        realtime
+          ..emit(channel, RealtimeEvents.liveUpdated, signalled(5, 'lost_lead'))
+          // Same v again and an older one: the gate drops both.
+          ..emit(channel, RealtimeEvents.liveUpdated, signalled(5, 'lost_lead'))
+          ..emit(
+            channel,
+            RealtimeEvents.liveUpdated,
+            signalled(4, 'became_leader'),
+          );
+        async.flushMicrotasks();
+        expect(signals, [LiveSignal.lostLead]);
+
+        realtime.emit(
+          channel,
+          RealtimeEvents.liveUpdated,
+          signalled(6, 'became_leader'),
+        );
+        // A snapshot without a signal plays nothing.
+        realtime.emit(channel, RealtimeEvents.liveUpdated, snap(7));
+        async.flushMicrotasks();
+        expect(signals, [LiveSignal.lostLead, LiveSignal.becameLeader]);
+        unawaited(subscription.cancel());
+      });
+    });
+
+    test('REST resyncs never emit a signal', () {
+      run(farFromClose, connected: true, (async, bloc, states) {
+        final signals = <LiveSignal>[];
+        final subscription = bloc.signals.listen(signals.add);
+        when(() => live.participantSnapshot(competition.id))
+            .thenAnswer((_) async => rest(signalled(4, 'became_leader')));
+        bloc.add(const LiveRoomOpened());
+        async.flushMicrotasks();
+        expect(loaded(bloc).snapshot.v, 4);
+
+        when(() => live.participantSnapshot(competition.id))
+            .thenAnswer((_) async => rest(signalled(8, 'lost_lead')));
+        hub.notifyResumed();
+        async.flushMicrotasks();
+        expect(loaded(bloc).snapshot.v, 8);
+        expect(signals, isEmpty);
+        unawaited(subscription.cancel());
+      });
+    });
+
+    test("the offer answer emits the bidder's signal; a replayed v does not", () {
+      run(farFromClose, connected: true, (async, bloc, states) {
+        final signals = <LiveSignal>[];
+        final subscription = bloc.signals.listen(signals.add);
+        bloc.add(const LiveRoomOpened());
+        async.flushMicrotasks();
+
+        final json = signalled(9, 'became_leader');
+        final submission = OfferSubmission(
+          offer: MyOffer.fromJson({
+            'id': 'offer-9',
+            'seq': 9,
+            'amount_minor': 100000,
+            'stage': 'live',
+            'accepted_at': '2026-09-29T17:47:12.914Z',
+          }),
+          live: ParticipantLiveSnapshot.fromJson(json),
+          liveJson: json,
+        );
+        bloc.add(LiveRoomOfferAccepted(submission));
+        async.flushMicrotasks();
+        expect(signals, [LiveSignal.becameLeader]);
+        expect(loaded(bloc).snapshot.v, 9);
+
+        // The same v from the socket (it raced the answer): no second sound.
+        realtime.emit(channel, RealtimeEvents.liveUpdated, json);
+        bloc.add(LiveRoomOfferAccepted(submission));
+        async.flushMicrotasks();
+        expect(signals, [LiveSignal.becameLeader]);
+        unawaited(subscription.cancel());
+      });
+    });
+
+    test('nothing is emitted while the room is in the background', () {
+      run(farFromClose, connected: true, (async, bloc, states) {
+        final signals = <LiveSignal>[];
+        final subscription = bloc.signals.listen(signals.add);
+        bloc.add(const LiveRoomOpened());
+        async.flushMicrotasks();
+        bloc.add(const LiveRoomPaused());
+        async.flushMicrotasks();
+        realtime.emit(
+          channel,
+          RealtimeEvents.liveUpdated,
+          signalled(5, 'lost_lead'),
+        );
+        async.flushMicrotasks();
+        expect(loaded(bloc).snapshot.v, 5);
+        expect(signals, isEmpty);
+        unawaited(subscription.cancel());
+      });
+    });
+  });
 }

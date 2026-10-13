@@ -45,21 +45,19 @@ final readonly class FeatureFlags
 
         return match ($feature) {
             Feature::TeamManagement,
-            Feature::VendorDirectory,
             Feature::IntegrationsApi,
             Feature::CsvImportExport,
             Feature::BafoRound,
             Feature::SealedFormat,
             Feature::AdvancedRules,
             Feature::FinalPricingWindow,
-            Feature::DarkMode,
             Feature::BillingInvoices,
             Feature::CustomPlanQuote,
-            Feature::Coupons,
-            Feature::ExtendCompetition => $full,
+            Feature::Coupons => $full,
 
-            // Billing's global switch (ARCHITECTURE §15.3, default true) still applies in `full`.
-            Feature::Sponsorship => $full && $this->settings->get('sponsorship.enabled', true) === true,
+            // FEEDBACK_R1 §3 / §14: sponsorship is core in both scopes; Billing's global switch
+            // (ARCHITECTURE §15.3, default true) decides.
+            Feature::Sponsorship => $this->settings->get('sponsorship.enabled', true) === true,
 
             // Reserved: not built (ARCHITECTURE §18); off in both scopes until they ship.
             Feature::DeletionApproval,
@@ -68,7 +66,12 @@ final readonly class FeatureFlags
             Feature::LoginAs,
             Feature::GoogleSignin => false,
 
-            // Core in both scopes.
+            // Core in both scopes (FEEDBACK_R1 §3 adds the simplified supplier book, dark mode,
+            // extend and the supplier import).
+            Feature::VendorDirectory,
+            Feature::DarkMode,
+            Feature::ExtendCompetition,
+            Feature::SupplierImport,
             Feature::QaComments,
             Feature::Attachments,
             Feature::CancelCompetition => true,

@@ -8,6 +8,7 @@ import type {
   BillingInterval,
   CouponValidation,
   CustomQuote,
+  EnterpriseLeadRequest,
   Invoice,
   Payment,
   Plan,
@@ -32,6 +33,11 @@ export function checkoutReturnUrl(origin: string, locale: AppLocale): string {
 
 export function fetchPlans(): Promise<Plan[]> {
   return getData<Plan[]>('/plans')
+}
+
+/** Guest RFQ for the enterprise plan (FEEDBACK_R1 §11.2): 201 `{id}`; `throttle:guest-forms`. */
+export function submitEnterpriseLead(body: EnterpriseLeadRequest): Promise<{ id: string }> {
+  return sendData<{ id: string }>('POST', '/enterprise-leads', body)
 }
 
 /** `seats_out_of_range` (422) outside the custom bounds. */

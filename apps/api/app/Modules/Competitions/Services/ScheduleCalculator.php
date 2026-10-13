@@ -32,8 +32,19 @@ final readonly class ScheduleCalculator
             ? $close->subMinutes($competition->final_window_minutes)
             : null;
 
-        $cutoff = $competition->final_window_starts_at ?? $close->subMinutes($this->settings->inviteCutoffMinutes());
-        $competition->invitation_cutoff_at = $cutoff->max($opens);
+        // FEEDBACK_R1 §7.2 (D-R1-05): the final window no longer cuts invitations; with the
+        // setting at 0 (default) invitees can join until the close.
+        $competition->invitation_cutoff_at = self::cutoffFor($close, $this->settings->inviteCutoffMinutes(), $opens);
+    }
+
+    /**
+     * `close − invite_cutoff_minutes`, never earlier than the opening.
+     */
+    public static function cutoffFor(CarbonImmutable $close, int $cutoffMinutes, ?CarbonImmutable $opens): CarbonImmutable
+    {
+        $cutoff = $close->subMinutes(max(0, $cutoffMinutes));
+
+        return $opens !== null ? $cutoff->max($opens) : $cutoff;
     }
 
     /**

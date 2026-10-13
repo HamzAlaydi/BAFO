@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Competitions\Models;
 
 use App\Modules\Competitions\Database\Factories\CommentFactory;
+use App\Modules\Competitions\Enums\CommentVisibility;
 use App\Modules\Identity\Models\Organization;
 use App\Modules\Identity\Models\User;
 use App\Support\Database\Concerns\HasPublicId;
@@ -27,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $author_participant_id
  * @property bool $is_issuer
  * @property string $body
+ * @property CommentVisibility $visibility
+ * @property CarbonImmutable|null $answered_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -46,6 +49,15 @@ class Comment extends Model
         'author_participant_id',
         'is_issuer',
         'body',
+        'visibility',
+        'answered_at',
+    ];
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'visibility' => 'public',
     ];
 
     /**
@@ -96,6 +108,11 @@ class Comment extends Model
         return $this->belongsTo(Participant::class, 'author_participant_id');
     }
 
+    public function isPublic(): bool
+    {
+        return $this->visibility === CommentVisibility::Public;
+    }
+
     protected static function newFactory(): CommentFactory
     {
         return CommentFactory::new();
@@ -108,6 +125,8 @@ class Comment extends Model
     {
         return [
             'is_issuer' => 'boolean',
+            'visibility' => CommentVisibility::class,
+            'answered_at' => 'immutable_datetime',
         ];
     }
 }

@@ -36,6 +36,7 @@ final class MorphMap
 
         // Integrations
         'vendor' => 'App\\Modules\\Integrations\\Models\\Vendor',
+        'vendor_tag' => 'App\\Modules\\Integrations\\Models\\VendorTag', // FEEDBACK_R1 §10
         'api_client' => 'App\\Modules\\Integrations\\Models\\ApiClient',
         'webhook_endpoint' => 'App\\Modules\\Integrations\\Models\\WebhookEndpoint',
 
@@ -58,6 +59,7 @@ final class MorphMap
         'coupon' => 'App\\Modules\\Billing\\Models\\Coupon',
         'competition_sponsorship' => 'App\\Modules\\Billing\\Models\\CompetitionSponsorship',
         'sponsored_pass' => 'App\\Modules\\Billing\\Models\\SponsoredPass',
+        'enterprise_lead' => 'App\\Modules\\Billing\\Models\\EnterpriseLead', // FEEDBACK_R1 §11.2
 
         // Admin
         'admin' => 'App\\Modules\\Admin\\Models\\Admin',

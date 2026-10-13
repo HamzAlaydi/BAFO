@@ -1,5 +1,6 @@
 import 'package:bafo/core/api/api_exception.dart';
 import 'package:bafo/core/models/competition_enums.dart';
+import 'package:bafo/core/models/lookups.dart';
 import 'package:bafo/features/competitions/data/competition_content_repositories.dart';
 import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
@@ -8,6 +9,7 @@ import 'package:bafo/features/invitations/data/invitations_repository.dart';
 import 'package:bafo/features/invitations/domain/invitation_models.dart';
 import 'package:bafo/features/issuer/domain/staged_invitee.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 /// The segments of M40.
@@ -31,6 +33,23 @@ final class InviteSearch<T> extends Equatable {
 
   @override
   List<Object?> get props => [items, query, loading, loaded, error];
+}
+
+/// A supplier-book group (FEEDBACK_R1.md §10.3): one of the issuer's tags
+/// or a platform category. The vendors list filters by it, and «دعوة الكل»
+/// invites the whole group in one call.
+final class VendorGroup extends Equatable {
+  const VendorGroup.tag({required this.id, required this.name}) : isTag = true;
+
+  const VendorGroup.category({required this.id, required this.name})
+    : isTag = false;
+
+  final bool isTag;
+  final String id;
+  final String name;
+
+  @override
+  List<Object?> get props => [isTag, id, name];
 }
 
 /// A row error of the all-or-nothing request, keyed by the staged row.
@@ -78,9 +97,29 @@ final class InviteReady extends InviteParticipantsState {
     this.rowErrors = const {},
     this.submitting = false,
     this.submitError,
+    this.vendorTags = const [],
+    this.vendorCategories = const [],
+    this.vendorGroup,
+    this.vendorTotal,
+    this.groupInviting = false,
+    this.groupError,
   });
 
   final Competition competition;
+
+  /// The issuer's tags (`GET /vendor-tags`).
+  final List<VendorTag> vendorTags;
+
+  /// Platform categories present in the supplier book.
+  final List<Category> vendorCategories;
+
+  /// The active group filter of the supplier book, if any.
+  final VendorGroup? vendorGroup;
+
+  /// `meta.pagination.total` of the filtered list («دعوة الكل ({n})»).
+  final int? vendorTotal;
+  final bool groupInviting;
+  final ApiException? groupError;
 
   /// Read-only; null when the mode is none.
   final Sponsorship? sponsorship;
@@ -125,9 +164,21 @@ final class InviteReady extends InviteParticipantsState {
     Map<String, InviteRowError>? rowErrors,
     bool? submitting,
     ApiException? Function()? submitError,
+    List<VendorTag>? vendorTags,
+    List<Category>? vendorCategories,
+    VendorGroup? Function()? vendorGroup,
+    int? Function()? vendorTotal,
+    bool? groupInviting,
+    ApiException? Function()? groupError,
   }) => InviteReady(
     competition: competition,
     sponsorship: sponsorship,
+    vendorTags: vendorTags ?? this.vendorTags,
+    vendorCategories: vendorCategories ?? this.vendorCategories,
+    vendorGroup: vendorGroup == null ? this.vendorGroup : vendorGroup(),
+    vendorTotal: vendorTotal == null ? this.vendorTotal : vendorTotal(),
+    groupInviting: groupInviting ?? this.groupInviting,
+    groupError: groupError == null ? this.groupError : groupError(),
     tab: tab ?? this.tab,
     suggestions: suggestions ?? this.suggestions,
     vendors: vendors ?? this.vendors,
@@ -150,7 +201,23 @@ final class InviteReady extends InviteParticipantsState {
     rowErrors,
     submitting,
     submitError,
+    vendorTags,
+    vendorCategories,
+    vendorGroup,
+    vendorTotal,
+    groupInviting,
+    groupError,
   ];
+}
+
+/// A supplier-book group was invited (`POST …/invitations/from-vendors`).
+final class InviteGroupSent extends InviteParticipantsState {
+  const InviteGroupSent(this.result);
+
+  final VendorInviteResult result;
+
+  @override
+  List<Object?> get props => [result];
 }
 
 /// The invitations were created (status `draft` on a draft, `sent`
@@ -220,6 +287,55 @@ class InviteParticipantsCubit extends Cubit<InviteParticipantsState> {
     emit(current.copyWith(tab: tab));
     if (tab == InviteTab.vendors && !current.vendors.loaded) {
       searchVendors('');
+      _loadTags();
+    }
+  }
+
+  /// `GET /vendor-tags` (best effort: the chips are a shortcut).
+  Future<void> _loadTags() async {
+    try {
+      final tags = await _vendors.tags();
+      final latest = _ready;
+      if (latest != null && !isClosed) emit(latest.copyWith(vendorTags: tags));
+    } on Object catch (error) {
+      // The list and the search still work without the chips.
+      debugPrint('Supplier tags unavailable: $error');
+    }
+  }
+
+  /// Filters the supplier book by a tag or category; null clears it.
+  void selectVendorGroup(VendorGroup? group) {
+    final current = _ready;
+    if (current == null || current.groupInviting) return;
+    emit(
+      current.copyWith(
+        vendorGroup: () => group,
+        vendorTotal: () => null,
+        groupError: () => null,
+      ),
+    );
+    searchVendors(current.vendors.query);
+  }
+
+  /// «دعوة الكل»: `POST …/invitations/from-vendors` for the active group.
+  /// Duplicates and blocked suppliers are skipped by the server.
+  Future<void> inviteGroup() async {
+    final current = _ready;
+    final group = current?.vendorGroup;
+    if (current == null || group == null || current.groupInviting) return;
+    emit(current.copyWith(groupInviting: true, groupError: () => null));
+    try {
+      final result = await _invitations.inviteFromVendors(
+        competitionId,
+        tagIds: group.isTag ? {group.id} : const {},
+        categoryIds: group.isTag ? const {} : {group.id},
+      );
+      if (!isClosed) emit(InviteGroupSent(result));
+    } on ApiException catch (error) {
+      final latest = _ready;
+      if (latest != null && !isClosed) {
+        emit(latest.copyWith(groupInviting: false, groupError: () => error));
+      }
     }
   }
 
@@ -279,13 +395,28 @@ class InviteParticipantsCubit extends Cubit<InviteParticipantsState> {
         ),
       ),
     );
+    final group = current.vendorGroup;
     try {
-      final page = await _vendors.search(query: query);
+      final page = await _vendors.search(
+        query: query,
+        tagIds: group != null && group.isTag ? {group.id} : const {},
+        categoryIds: group != null && !group.isTag ? {group.id} : const {},
+      );
       final latest = _ready;
-      if (latest == null || latest.vendors.query != query) return;
+      if (latest == null ||
+          latest.vendors.query != query ||
+          latest.vendorGroup != group) {
+        return;
+      }
+      // The specialties of the book, from the unfiltered list.
+      final categories = group == null && query.trim().isEmpty
+          ? _categoriesOf(page.items)
+          : latest.vendorCategories;
       emit(
         latest.copyWith(
           vendors: InviteSearch(items: page.items, query: query, loaded: true),
+          vendorCategories: categories,
+          vendorTotal: () => page.meta.total ?? page.items.length,
         ),
       );
     } on ApiException catch (error) {
@@ -302,6 +433,15 @@ class InviteParticipantsCubit extends Cubit<InviteParticipantsState> {
         ),
       );
     }
+  }
+
+  static List<Category> _categoriesOf(List<Vendor> vendors) {
+    final seen = <String>{};
+    return [
+      for (final vendor in vendors)
+        for (final category in vendor.categories)
+          if (seen.add(category.id)) category,
+    ];
   }
 
   void toggleSuggestion(Suggestion suggestion) => _toggle(

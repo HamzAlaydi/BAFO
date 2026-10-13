@@ -8,6 +8,9 @@ import type { CloseReasonRequest, IssuerCompetition } from '~/types/api/competit
  * `permissions` (S10): continue setup, publish and delete (draft); edit, invite, extend, cancel
  * (scheduled, live, BAFO round); evaluation and award (from closed). Destructive actions go through
  * named confirmations; nothing changes before the server answers (CD9).
+ *
+ * FEEDBACK_R1 §8: «تعديل المنافسة» is a prominent outline button (not in an overflow) while scheduled
+ * or live, and «تمديد» is available while scheduled or live (`extend_competition` is core).
  */
 const ctx = useCompetitionContext()
 const { t } = useI18n()
@@ -101,10 +104,11 @@ async function confirmDelete(): Promise<void> {
     <UiButton
       v-if="permissions.can_edit && (status === 'scheduled' || status === 'live')"
       :to="`${base}/edit`"
-      variant="secondary"
+      variant="outline"
       :icon="Pencil"
+      data-testid="action-edit"
     >
-      {{ t('competitions.issuer.actions.edit') }}
+      {{ t('competitions.issuer.actions.edit_competition') }}
     </UiButton>
     <UiButton
       v-if="permissions.can_invite && status !== 'draft' && !onParticipantsTab"
@@ -115,9 +119,10 @@ async function confirmDelete(): Promise<void> {
       {{ t('competitions.issuer.actions.invite') }}
     </UiButton>
     <UiButton
-      v-if="permissions.can_extend && status === 'live' && features.enabled('extend_competition')"
+      v-if="permissions.can_extend && (status === 'scheduled' || status === 'live') && features.enabled('extend_competition')"
       variant="secondary"
       :icon="CalendarPlus"
+      data-testid="action-extend"
       @click="extendOpen = true"
     >
       {{ t('competitions.issuer.actions.extend') }}

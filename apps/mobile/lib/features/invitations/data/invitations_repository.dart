@@ -1,6 +1,7 @@
 import 'package:bafo/core/api/api_client.dart';
 import 'package:bafo/core/api/json.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
+import 'package:bafo/features/competitions/domain/issuer_models.dart';
 import 'package:bafo/features/invitations/domain/invitation_models.dart';
 
 /// Invitations, both sides (API.md §1.4 issuer, §1.5 invitee). Every method
@@ -20,6 +21,18 @@ abstract interface class InvitationsRepository {
     String competitionId,
     List<InvitationInput> invitations,
   );
+
+  /// Issuer `POST …/invitations/from-vendors` (FEEDBACK_R1.md §10.2): a
+  /// whole tag or category group of the supplier book in one call.
+  /// Duplicates and blocked suppliers are skipped, not rejected. Errors:
+  /// 422 `no_vendors_matched`, `max_participants_exceeded`,
+  /// `invitation_cutoff_passed`, 409 `sponsorship_payment_required`.
+  Future<VendorInviteResult> inviteFromVendors(
+    String competitionId, {
+    Set<String> vendorIds = const {},
+    Set<String> tagIds = const {},
+    Set<String> categoryIds = const {},
+  });
 
   /// Issuer `PATCH …/invitations/{id}` (draft rows).
   Future<Invitation> update(
@@ -53,6 +66,33 @@ final class ApiInvitationsRepository implements InvitationsRepository {
   ApiInvitationsRepository(this._api);
 
   final ApiClient _api;
+
+  @override
+  Future<VendorInviteResult> inviteFromVendors(
+    String competitionId, {
+    Set<String> vendorIds = const {},
+    Set<String> tagIds = const {},
+    Set<String> categoryIds = const {},
+  }) async {
+    final response = await _api.post(
+      'competitions/$competitionId/invitations/from-vendors',
+      body: {
+        'vendor_ids': vendorIds.toList(),
+        'tag_ids': tagIds.toList(),
+        'category_ids': categoryIds.toList(),
+      },
+    );
+    final created = response.meta['created'];
+    final skipped = response.meta['skipped'];
+    return VendorInviteResult(
+      created: created is int ? created : response.dataList.length,
+      skipped: [
+        if (skipped is List)
+          for (final row in skipped.whereType<Json>())
+            SkippedVendor.fromJson(row),
+      ],
+    );
+  }
 
   @override
   Future<InvitationList> list(

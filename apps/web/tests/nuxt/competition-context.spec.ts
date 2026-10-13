@@ -96,7 +96,7 @@ describe('provideCompetition (SCREENS S4, ARCHITECTURE §9.4)', () => {
     const orgId = useAuthStore().organization!.id
     expect([...echo.channels.keys()]).toEqual([`competition.${ID}.participant.${orgId}`])
     const channel = echo.channels.get(`competition.${ID}.participant.${orgId}`)!
-    expect([...channel.listeners.keys()].sort()).toEqual(['.comment.created', '.competition.updated', '.live.updated'])
+    expect([...channel.listeners.keys()].sort()).toEqual(['.comment.created', '.competition.updated', '.live.updated', '.qa.changed'])
     unmount()
     expect(echo.left).toContain(`competition.${ID}.participant.${orgId}`)
   })

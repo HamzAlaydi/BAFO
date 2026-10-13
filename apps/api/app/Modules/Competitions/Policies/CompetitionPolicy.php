@@ -7,6 +7,7 @@ namespace App\Modules\Competitions\Policies;
 use App\Modules\Competitions\Data\Viewer;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Services\CompetitionPermissions;
+use App\Modules\Competitions\Services\QaRoom;
 use App\Modules\Competitions\Services\ViewerResolver;
 use App\Modules\Identity\Enums\Permission;
 use App\Modules\Identity\Models\User;
@@ -20,7 +21,10 @@ use Illuminate\Auth\Access\Response;
  */
 final readonly class CompetitionPolicy
 {
-    public function __construct(private ViewerResolver $viewers) {}
+    public function __construct(
+        private ViewerResolver $viewers,
+        private QaRoom $room,
+    ) {}
 
     public function create(User $user): Response
     {
@@ -58,7 +62,8 @@ final readonly class CompetitionPolicy
     }
 
     /**
-     * Issuer members and participants (Q&A).
+     * The Q&A room (FEEDBACK_R1 §9.1): issuer members, participants and invitees whose invitation
+     * is sent or viewed. Declined and expired invitees get 403, strangers 404.
      */
     public function discuss(User $user, Competition $competition): Response
     {
@@ -68,7 +73,16 @@ final readonly class CompetitionPolicy
             return Response::denyAsNotFound();
         }
 
-        return $viewer->isIssuer() || $viewer->isParticipant() ? Response::allow() : Response::deny();
+        return $this->room->canRead($competition, $viewer) ? Response::allow() : Response::deny();
+    }
+
+    /**
+     * The Q&A closing date (FEEDBACK_R1 §9.2): `competitions.manage_all`, the company owner or
+     * admin.
+     */
+    public function manageQa(User $user, Competition $competition): Response
+    {
+        return $this->issuer($competition, static fn (): bool => $user->hasPermission(Permission::CompetitionsManageAll));
     }
 
     /**

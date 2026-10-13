@@ -36,6 +36,8 @@ enum Feature: string
     case Attachments = 'attachments';
     case ExtendCompetition = 'extend_competition';
     case CancelCompetition = 'cancel_competition';
+    // FEEDBACK_R1 §3: the 23rd flag, appended last (vendor CSV/XLSX import into the supplier book).
+    case SupplierImport = 'supplier_import';
 
     /**
      * @return list<string>

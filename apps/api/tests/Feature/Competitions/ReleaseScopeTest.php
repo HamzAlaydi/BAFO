@@ -11,6 +11,7 @@ use App\Modules\Competitions\Enums\Format;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Models\Invitation;
 use App\Support\Features\ReleaseScope;
+use App\Support\Settings\Settings;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\Competitions\Fixtures;
 use Tests\Support\Identity\Accounts;
@@ -142,12 +143,12 @@ describe('POST /competitions in core', function (): void {
             ->assertJsonPath('data.rules.auto_extend.by_seconds', 60);
     });
 
-    it('takes the simple tier minimum of one participant from its preset', function (): void {
+    it('takes the simple tier minimum of two participants from its preset (FEEDBACK_R1 §13.5)', function (): void {
         $preset = CompetitionPreset::query()->where('code', 'tender_live_simple')->sole();
 
         $this->postJson('/api/app/v1/competitions', scopeCreateBody($this->category, $this->region, ['preset_code' => $preset->code], [...$preset->rules]))
             ->assertCreated()
-            ->assertJsonPath('data.rules.min_participants', 1);
+            ->assertJsonPath('data.rules.min_participants', 2);
     });
 
     it('requires a preset_code', function (): void {
@@ -284,7 +285,7 @@ describe('invitation rows', function (): void {
         $this->draft = Fixtures::draft($this->org, $this->owner);
     });
 
-    it('refuses vendor references and sponsored rows in core', function (array $row, string $path): void {
+    it('refuses ERP vendor references and per-row sponsorship in core (FEEDBACK_R1 §10.1, §14)', function (array $row, string $path): void {
         $this->releaseScope(ReleaseScope::Core);
 
         assertFieldRefused(
@@ -294,7 +295,6 @@ describe('invitation rows', function (): void {
 
         expect(Invitation::query()->where('competition_id', $this->draft->id)->count())->toBe(0);
     })->with([
-        'vendor_id' => [['vendor_id' => '01j00000000000000000000000'], 'invitations.1.vendor_id'],
         'vendor_external' => [['vendor_external' => ['system' => 'sap', 'id' => 'V-1']], 'invitations.1.vendor_external'],
         'sponsored' => [['email' => 'paid@example.sa', 'sponsored' => true], 'invitations.1.sponsored'],
     ]);
@@ -334,16 +334,17 @@ describe('invitation rows', function (): void {
 });
 
 describe('permissions projection', function (): void {
-    it('turns can_extend off in core', function (): void {
+    it('keeps can_extend on in core, while scheduled or live (FEEDBACK_R1 §8.2)', function (): void {
         $live = Competition::factory()->withoutFinalWindow()->live()->createdBy($this->owner)->create(['organization_id' => $this->org->id]);
-        $uri = '/api/app/v1/competitions/'.$live->public_id;
-
-        $this->getJson($uri)->assertOk()->assertJsonPath('data.permissions.can_extend', true);
+        $scheduled = Competition::factory()->scheduled()->createdBy($this->owner)->create(['organization_id' => $this->org->id]);
 
         $this->releaseScope(ReleaseScope::Core);
-        $this->getJson($uri)->assertOk()
-            ->assertJsonPath('data.permissions.can_extend', false)
-            ->assertJsonPath('data.permissions.can_cancel', true);
+
+        foreach ([$live, $scheduled] as $competition) {
+            $this->getJson('/api/app/v1/competitions/'.$competition->public_id)->assertOk()
+                ->assertJsonPath('data.permissions.can_extend', true)
+                ->assertJsonPath('data.permissions.can_cancel', true);
+        }
     });
 
     it('turns can_start_bafo off in core while a round in progress keeps rendering', function (): void {
@@ -364,15 +365,16 @@ describe('permissions projection', function (): void {
         $this->getJson($uri)->assertOk()->assertJsonPath('data.status', 'bafo_round');
     });
 
-    it('turns can_manage_sponsorship off in core', function (): void {
+    it('keeps can_manage_sponsorship on in core and follows the Billing switch (FEEDBACK_R1 §14)', function (): void {
         $uri = '/api/app/v1/competitions/'.Fixtures::draft($this->org, $this->owner)->public_id;
-
-        $this->getJson($uri)->assertOk()->assertJsonPath('data.permissions.can_manage_sponsorship', true);
 
         $this->releaseScope(ReleaseScope::Core);
         $this->getJson($uri)->assertOk()
-            ->assertJsonPath('data.permissions.can_manage_sponsorship', false)
+            ->assertJsonPath('data.permissions.can_manage_sponsorship', true)
             ->assertJsonPath('data.permissions.can_invite', true)
             ->assertJsonPath('data.permissions.can_publish', true);
+
+        app(Settings::class)->set('sponsorship.enabled', false, null);
+        $this->getJson($uri)->assertOk()->assertJsonPath('data.permissions.can_manage_sponsorship', false);
     });
 });

@@ -13,6 +13,7 @@ import 'package:bafo/features/competitions/data/competitions_repository.dart';
 import 'package:bafo/features/competitions/domain/competition.dart';
 import 'package:bafo/features/issuer/domain/issuer_checks.dart';
 import 'package:bafo/features/issuer/issuer_paths.dart';
+import 'package:bafo/features/issuer/presentation/detail/extend_sheet.dart';
 import 'package:bafo/features/issuer/presentation/detail/issuer_action_cubits.dart';
 import 'package:bafo/features/issuer/presentation/detail/issuer_competition_cubit.dart';
 import 'package:bafo/features/issuer/presentation/detail/publish_sheet.dart';
@@ -25,8 +26,8 @@ import 'package:material_ui/material_ui.dart';
 /// M38, the issuer's view of `/competitions/:id` (CD1): header, schedule,
 /// rules, counts, read-only sponsorship counters, documents, and the
 /// actions the competition's `permissions` allow (edit, invite, documents,
-/// publish, cancel, delete draft). Extend, BAFO, award, revoke and close
-/// without award are web-only (CD5). In the minimal `core` app
+/// publish, extend (M63, scheduled or live), cancel, delete draft). BAFO,
+/// award, revoke and close without award are web-only (CD5). In the minimal `core` app
 /// (RELEASE_SCOPE.md §4.1) the offers log and document management are web
 /// only too: the documents stay readable here.
 ///
@@ -143,6 +144,24 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
     }
   }
 
+  /// M63: the extend sheet, then the updated competition.
+  Future<void> _extend(Competition competition) async {
+    final l10n = context.l10n;
+    final cubit = _cubit;
+    final live = cubit.state is IssuerCompetitionLoaded
+        ? (cubit.state as IssuerCompetitionLoaded).live
+        : null;
+    final updated = await showExtendSheet(
+      context,
+      competition: competition,
+      effectiveCloseAt: live?.effectiveCloseAt,
+    );
+    if (updated == null || !mounted) return;
+    cubit.applyCompetition(updated);
+    BafoToast.success(context, l10n.issuerExtendDone);
+    unawaited(cubit.refresh());
+  }
+
   /// M45: confirm, then `DELETE /competitions/{id}`.
   Future<void> _delete() async {
     final l10n = context.l10n;
@@ -220,9 +239,18 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
                 Icons.attach_file_rounded,
                 l10n.issuerActionDocuments,
               ),
-            if (permissions.canExtend &&
+            // FEEDBACK_R1.md §8.2: extend runs here (M63). The web-only row
+            // stays for a build that keeps extend on the web.
+            if (competition.canExtendNow &&
                 flags.enabled(Feature.extendCompetition))
-              webOnly(Icons.more_time_rounded, l10n.issuerActionExtend),
+              _extendOnMobile
+                  ? item(
+                      _Action.extend,
+                      Icons.more_time_rounded,
+                      l10n.issuerActionExtend,
+                      mutation: true,
+                    )
+                  : webOnly(Icons.more_time_rounded, l10n.issuerActionExtend),
             if (permissions.canStartBafo && flags.enabled(Feature.bafoRound))
               webOnly(
                 Icons.workspace_premium_outlined,
@@ -267,6 +295,8 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
         await _push(IssuerPaths.invite(competition.id));
       case _Action.documents:
         await _push(IssuerPaths.attachments(competition.id));
+      case _Action.extend:
+        await _extend(competition);
       case _Action.cancel:
         await _cancel(competition);
       case _Action.delete:
@@ -281,6 +311,7 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
         p.canInvite ||
         p.canCancel ||
         p.canDelete ||
+        competition.canExtendNow ||
         competition.hasWebOnlyActions;
   }
 
@@ -340,6 +371,7 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
                 busy: busy,
                 onPush: _push,
                 onPublish: () => _publish(state.competition),
+                onExtend: () => _extend(state.competition),
               ),
             ),
           },
@@ -349,7 +381,11 @@ class _IssuerCompetitionViewState extends State<IssuerCompetitionView> {
   }
 }
 
-enum _Action { publish, edit, invite, documents, cancel, delete }
+enum _Action { publish, edit, invite, documents, extend, cancel, delete }
+
+/// Extend runs on mobile (FEEDBACK_R1.md §8.2); false brings back the old
+/// "available on the web" row.
+const bool _extendOnMobile = true;
 
 class _Loaded extends StatelessWidget {
   const _Loaded({
@@ -357,12 +393,14 @@ class _Loaded extends StatelessWidget {
     required this.busy,
     required this.onPush,
     required this.onPublish,
+    required this.onExtend,
   });
 
   final IssuerCompetitionLoaded state;
   final bool busy;
   final Future<void> Function(String location) onPush;
   final VoidCallback onPublish;
+  final VoidCallback onExtend;
 
   @override
   Widget build(BuildContext context) {
@@ -516,6 +554,44 @@ class _Loaded extends StatelessWidget {
             ],
           ),
         ] else ...[
+          // FEEDBACK_R1.md §8: edit and extend stay visible after publish
+          // (not only in the action sheet).
+          if (competition.canEditPublished ||
+              (competition.canExtendNow &&
+                  flags.enabled(Feature.extendCompetition))) ...[
+            const SizedBox(height: BafoSpacing.lg),
+            Row(
+              children: [
+                if (competition.canEditPublished)
+                  Expanded(
+                    child: BafoButton.outline(
+                      key: const Key('issuer.detail.edit'),
+                      label: l10n.issuerEditTitle,
+                      icon: Icons.edit_outlined,
+                      onPressed: busy
+                          ? null
+                          : () => onPush(IssuerPaths.edit(id)),
+                    ),
+                  ),
+                if (competition.canEditPublished &&
+                    competition.canExtendNow &&
+                    flags.enabled(Feature.extendCompetition))
+                  const SizedBox(width: BafoSpacing.sm),
+                if (competition.canExtendNow &&
+                    flags.enabled(Feature.extendCompetition))
+                  Expanded(
+                    child: BafoButton.outline(
+                      key: const Key('issuer.detail.extend'),
+                      label: l10n.issuerActionExtend,
+                      icon: Icons.more_time_rounded,
+                      onPressed: busy || issuerOffline(context)
+                          ? null
+                          : onExtend,
+                    ),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: BafoSpacing.lg),
           _LeadingOffer(state: state),
         ],
@@ -551,7 +627,12 @@ class _Loaded extends StatelessWidget {
                   key: const Key('issuer.nav.qa'),
                   icon: Icons.forum_outlined,
                   label: l10n.issuerNavQa,
-                  trailingText: counts == null ? null : '${counts.comments}',
+                  // Unanswered questions first (FEEDBACK_R1.md §9.2).
+                  trailingText: counts == null
+                      ? null
+                      : counts.unansweredQuestions > 0
+                      ? l10n.qaFilterUnanswered(counts.unansweredQuestions)
+                      : '${counts.comments}',
                   onTap: () => onPush(IssuerPaths.qa(id)),
                 ),
               if (competition.hasAwardSection)
@@ -576,9 +657,7 @@ class _Loaded extends StatelessWidget {
           // Core never offers extend or BAFO: the notice names the award
           // decisions only.
           WebOnlyNotice(
-            message:
-                flags.enabled(Feature.extendCompetition) ||
-                    flags.enabled(Feature.bafoRound)
+            message: flags.enabled(Feature.bafoRound)
                 ? l10n.issuerWebOnlyActions
                 : l10n.issuerWebOnlyAwardActions,
           ),
@@ -761,12 +840,18 @@ class _LeadingOffer extends StatelessWidget {
         competition.format == CompetitionFormat.sealed &&
         competition.schedule.offersOpenedAt == null &&
         amount == null;
+    // FEEDBACK_R1.md §5.4: blind until close.
+    final blind =
+        amount == null &&
+        ((state.live?.isBlind ?? false) || competition.issuerBlind);
     final offers = competition.counts?.offers ?? 0;
     return BafoCard(
       child: Row(
         children: [
           Icon(
-            sealedLocked
+            blind
+                ? Icons.visibility_off_outlined
+                : sealedLocked
                 ? Icons.lock_outline_rounded
                 : Icons.leaderboard_outlined,
             color: theme.colorScheme.onSurfaceVariant,
@@ -784,18 +869,31 @@ class _LeadingOffer extends StatelessWidget {
                 ),
                 const SizedBox(height: BafoSpacing.xxs),
                 if (amount != null)
-                  AmountText(
-                    amount,
-                    currency: competition.currency,
-                    style: theme.textTheme.titleLarge,
+                  Row(
+                    children: [
+                      AmountText(
+                        amount,
+                        currency: competition.currency,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                      const SizedBox(width: BafoSpacing.sm),
+                      PriceChevron(
+                        direction: competition.direction,
+                        isBest: true,
+                        size: 18,
+                      ),
+                    ],
                   )
                 else
                   Text(
-                    sealedLocked
+                    blind
+                        ? l10n.issuerBlindHidden
+                        : sealedLocked
                         ? l10n.issuerLiveSealedLock
                         : offers == 0
                         ? l10n.issuerLiveNoOffers
                         : l10n.issuerNoValue,
+                    key: blind ? const Key('issuer.leading.blind') : null,
                     style: theme.textTheme.bodyMedium,
                   ),
                 const SizedBox(height: BafoSpacing.xxs),
@@ -851,7 +949,9 @@ class _Timeline extends StatelessWidget {
       if (schedule.invitationCutoffAt != null)
         KeyValue(
           l10n.competitionsScheduleJoinDeadline,
-          date(schedule.invitationCutoffAt!),
+          joinsUntilClose(schedule.invitationCutoffAt, effectiveClose)
+              ? l10n.invitationsJoinUntilClose
+              : date(schedule.invitationCutoffAt!),
         ),
       if (schedule.scheduledCloseAt != null)
         KeyValue(

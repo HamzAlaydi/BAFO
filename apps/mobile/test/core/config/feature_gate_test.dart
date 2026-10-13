@@ -72,7 +72,7 @@ void main() {
       await pumpLocalized(
         tester,
         const FeatureGate(
-          feature: Feature.vendorDirectory,
+          feature: Feature.teamManagement,
           fallback: Text('no vendors'),
           child: Text('vendors'),
         ),
@@ -85,7 +85,7 @@ void main() {
       await pumpLocalized(
         tester,
         const FeatureGate(
-          feature: Feature.vendorDirectory,
+          feature: Feature.teamManagement,
           fallback: Text('no vendors'),
           child: Text('vendors'),
         ),

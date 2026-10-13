@@ -261,6 +261,7 @@ final class Vendor extends Equatable {
     this.linkedOrganization,
     this.source,
     this.externalRefs = const [],
+    this.tags = const [],
   });
 
   factory Vendor.fromJson(Json json) => Vendor(
@@ -282,6 +283,7 @@ final class Vendor extends Equatable {
     ),
     source: json.strOrNull('source'),
     externalRefs: json.list('external_refs', ExternalRef.fromJson),
+    tags: json.list('tags', VendorTagRef.fromJson),
   );
 
   final String id;
@@ -304,6 +306,9 @@ final class Vendor extends Equatable {
   final String? source;
   final List<ExternalRef> externalRefs;
 
+  /// The issuer's own tags («وسوم خاصة بكم», FEEDBACK_R1.md §10).
+  final List<VendorTagRef> tags;
+
   @override
   List<Object?> get props => [
     id,
@@ -321,6 +326,7 @@ final class Vendor extends Equatable {
     linkedOrganization,
     source,
     externalRefs,
+    tags,
   ];
 }
 
@@ -348,4 +354,223 @@ final class CompetitionReport extends Equatable {
 
   @override
   List<Object?> get props => [status, locale, generatedAt, file];
+}
+
+/// `{id, name}` of a supplier-book tag on a [Vendor].
+final class VendorTagRef extends Equatable {
+  const VendorTagRef({required this.id, required this.name});
+
+  factory VendorTagRef.fromJson(Json json) =>
+      VendorTagRef(id: json.str('id'), name: json.str('name'));
+
+  final String id;
+  final String name;
+
+  @override
+  List<Object?> get props => [id, name];
+}
+
+/// `VendorTag` (`GET /vendor-tags`, FEEDBACK_R1.md §10.2): one of the
+/// issuer's free tags with how many suppliers carry it.
+final class VendorTag extends Equatable {
+  const VendorTag({
+    required this.id,
+    required this.name,
+    this.vendorsCount = 0,
+  });
+
+  factory VendorTag.fromJson(Json json) => VendorTag(
+    id: json.str('id'),
+    name: json.str('name'),
+    vendorsCount: json.intOrNull('vendors_count') ?? 0,
+  );
+
+  final String id;
+  final String name;
+  final int vendorsCount;
+
+  @override
+  List<Object?> get props => [id, name, vendorsCount];
+}
+
+/// A row of `meta.skipped` of `POST …/invitations/from-vendors`.
+final class SkippedVendor extends Equatable {
+  const SkippedVendor({required this.code, this.vendorId, this.email});
+
+  factory SkippedVendor.fromJson(Json json) => SkippedVendor(
+    vendorId: json.strOrNull('vendor_id'),
+    email: json.strOrNull('email'),
+    code: json.strOrNull('code') ?? '',
+  );
+
+  final String? vendorId;
+  final String? email;
+
+  /// `invitation_duplicate`, `vendor_blocked` or
+  /// `cannot_invite_own_organization`.
+  final String code;
+
+  @override
+  List<Object?> get props => [vendorId, email, code];
+}
+
+/// The answer of `POST …/invitations/from-vendors`: «أُضيف {created}، وتم
+/// تجاوز {skipped}».
+final class VendorInviteResult extends Equatable {
+  const VendorInviteResult({required this.created, this.skipped = const []});
+
+  final int created;
+  final List<SkippedVendor> skipped;
+
+  @override
+  List<Object?> get props => [created, skipped];
+}
+
+/// A row of `final_ranking` in `GET …/report/data` (FEEDBACK_R1.md §15.1).
+final class ReportRankingRow extends Equatable {
+  const ReportRankingRow({
+    required this.participantId,
+    required this.aliasNo,
+    required this.offersCount,
+    this.organizationName,
+    this.rank,
+    this.amountMinor,
+    this.firstAmountMinor,
+    this.changeRatioBps,
+    this.reachedAt,
+    this.isBest = false,
+    this.awarded = false,
+  });
+
+  factory ReportRankingRow.fromJson(Json json) => ReportRankingRow(
+    participantId: json.str('participant_id'),
+    aliasNo: json.integer('alias_no'),
+    organizationName: json.objOrNull('organization')?.strOrNull('name'),
+    rank: json.intOrNull('rank'),
+    amountMinor: json.intOrNull('amount_minor'),
+    firstAmountMinor: json.intOrNull('first_amount_minor'),
+    changeRatioBps: json.intOrNull('change_ratio_bps'),
+    offersCount: json.intOrNull('offers_count') ?? 0,
+    reachedAt: json.dateOrNull('reached_at'),
+    isBest: json.flag('is_best'),
+    awarded: json.flag('awarded'),
+  );
+
+  final String participantId;
+  final int aliasNo;
+  final String? organizationName;
+  final int? rank;
+  final int? amountMinor;
+  final int? firstAmountMinor;
+
+  /// Server-signed (positive is better for the issuer).
+  final int? changeRatioBps;
+  final int offersCount;
+  final DateTime? reachedAt;
+  final bool isBest;
+  final bool awarded;
+
+  @override
+  List<Object?> get props => [
+    participantId,
+    aliasNo,
+    organizationName,
+    rank,
+    amountMinor,
+    firstAmountMinor,
+    changeRatioBps,
+    offersCount,
+    reachedAt,
+    isBest,
+    awarded,
+  ];
+}
+
+/// `summary` of `GET …/report/data`.
+final class ReportSummary extends Equatable {
+  const ReportSummary({
+    this.offersCount = 0,
+    this.participantsJoined = 0,
+    this.participantsWithOffers = 0,
+    this.improvementVsStartBps,
+    this.bestImprovementsCount = 0,
+    this.extensionCount = 0,
+  });
+
+  factory ReportSummary.fromJson(Json json) => ReportSummary(
+    offersCount: json.intOrNull('offers_count') ?? 0,
+    participantsJoined: json.intOrNull('participants_joined') ?? 0,
+    participantsWithOffers: json.intOrNull('participants_with_offers') ?? 0,
+    improvementVsStartBps: json.intOrNull('improvement_vs_start_bps'),
+    bestImprovementsCount: json.intOrNull('best_improvements_count') ?? 0,
+    extensionCount: json.intOrNull('extension_count') ?? 0,
+  );
+
+  final int offersCount;
+  final int participantsJoined;
+  final int participantsWithOffers;
+  final int? improvementVsStartBps;
+  final int bestImprovementsCount;
+  final int extensionCount;
+
+  @override
+  List<Object?> get props => [
+    offersCount,
+    participantsJoined,
+    participantsWithOffers,
+    improvementVsStartBps,
+    bestImprovementsCount,
+    extensionCount,
+  ];
+}
+
+/// `GET …/report/data` (issuer, after the first close): the numbers behind
+/// the report views. Mobile shows the summary list and the bar chart
+/// (M48); the timeline (`series`) is web and PDF only in this round.
+final class ReportData extends Equatable {
+  const ReportData({
+    required this.direction,
+    this.currency = 'SAR',
+    this.startPriceMinor,
+    this.finalRanking = const [],
+    this.summary = const ReportSummary(),
+  });
+
+  factory ReportData.fromJson(Json json) => ReportData(
+    direction: Direction.parse(json['direction']),
+    currency: json.strOrNull('currency') ?? 'SAR',
+    startPriceMinor: json.intOrNull('start_price_minor'),
+    finalRanking: json.list('final_ranking', ReportRankingRow.fromJson),
+    summary:
+        json.parse('summary', ReportSummary.fromJson) ?? const ReportSummary(),
+  );
+
+  final Direction direction;
+  final String currency;
+  final int? startPriceMinor;
+  final List<ReportRankingRow> finalRanking;
+  final ReportSummary summary;
+
+  /// Rows with an amount, best first: ascending for a tender, descending
+  /// for an auction (the order of the bar chart).
+  List<ReportRankingRow> get bestFirst {
+    final rows = [
+      for (final row in finalRanking)
+        if (row.amountMinor != null) row,
+    ];
+    rows.sort((a, b) {
+      final compare = a.amountMinor!.compareTo(b.amountMinor!);
+      return direction == Direction.auction ? -compare : compare;
+    });
+    return rows;
+  }
+
+  @override
+  List<Object?> get props => [
+    direction,
+    currency,
+    startPriceMinor,
+    finalRanking,
+    summary,
+  ];
 }

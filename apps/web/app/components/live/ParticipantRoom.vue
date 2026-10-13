@@ -14,6 +14,11 @@ import type { ParticipantCompetition } from '~/types/api/competitions'
  * the projection carries them) and the result. Offers go through the confirm step with one
  * idempotency key per intent; nothing changes before the server answers (CD9). Extensions, phase
  * changes and the close are announced through live regions (polite; the close is assertive).
+ *
+ * Live signals (FEEDBACK_R1 §6): «عرضك الآن العرض المتصدر», «تجاوزك متنافس آخر…» and the others play a
+ * synthesised sound, vibrate where supported and show the in-room toast, from the per-recipient
+ * `last_change.signal` of realtime snapshots and the offer response only. The header switch
+ * «الأصوات والاهتزاز» mutes sound and vibration on this device.
  */
 const ctx = useCompetitionContext()
 const store = useLiveRoomStore()
@@ -33,6 +38,7 @@ const closing = computed(() => timer.expired.value && countdown.value !== null &
 const accepting = computed(() => Boolean(snapshot.value?.accepting_offers) && !closing.value)
 const ended = computed(() => status.value === 'closed' || status.value === 'awarded' || status.value === 'not_awarded' || status.value === 'cancelled')
 const pollSeconds = computed(() => Math.round(pollIntervalMs(timer.remainingMs.value) / 1000))
+const running = computed(() => status.value === 'scheduled' || status.value === 'live' || status.value === 'bafo_round')
 const detailPath = computed(() => (competition.value ? `/dashboard/competitions/${competition.value.id}` : null))
 const rulesOpen = ref(false)
 
@@ -52,6 +58,13 @@ watch(() => competition.value?.id, (id) => {
 ctx.on('liveApplied', (applied) => {
   const id = competition.value?.id
   if (id && isParticipantSnapshot(applied)) store.syncWithSnapshot(id, applied)
+})
+
+// ---------- Live signals (FEEDBACK_R1 §6.2) ----------
+
+const signals = useLiveSignals('participant')
+ctx.on('liveSignal', (applied) => {
+  if (isParticipantSnapshot(applied)) signals.handle(applied.last_change.signal, applied.v)
 })
 
 // ---------- Announcements (S9) ----------
@@ -95,10 +108,17 @@ watch(snapshot, (next, previous) => {
 function onAccepted(response: SubmitOfferResult): void {
   const current = competition.value
   if (!current) return
-  ctx.applyLive(response.live)
+  const applied = ctx.applyLive(response.live)
+  // The bidder's own signal comes with the response. When the snapshot cannot be applied yet (a resync
+  // is buffering) it is still played now; when realtime delivered the same version first, the signal
+  // was handled then (one signal per version).
+  if (!applied && !response.replayed) signals.handle(response.live.last_change.signal, response.live.v)
   store.recordAccepted(current.id, response.offer)
   const time = t('offers.machine_time', { time: formatMachineTime(response.offer.accepted_at, { date: false }) ?? '' })
-  toast.success(response.offer.stage === 'bafo' ? t('offers.submitted_bafo', { time }) : t('offers.submitted', { time }))
+  const receipt = response.offer.stage === 'bafo' ? t('offers.submitted_bafo', { time }) : t('offers.submitted', { time })
+  // The signal toast of this offer («استُلم عرضك…») already says it was received: it carries the
+  // receipt time instead of a second toast (from the response, or from realtime when it came first).
+  if (!signals.attachDetail(response.live.v, receipt)) toast.success(receipt)
 }
 
 function onStale(): void {
@@ -158,6 +178,20 @@ const historyTo = computed(() => (detailPath.value ? { path: `${detailPath.value
       </div>
 
       <template v-else>
+        <div
+          v-if="running"
+          class="flex justify-end"
+        >
+          <LiveFeedbackToggle
+            :enabled="signals.enabled.value"
+            @toggle="signals.toggle"
+          />
+        </div>
+        <LiveSignalToast
+          :toast="signals.toast.value"
+          :direction="snapshot.direction"
+          @dismiss="signals.dismiss"
+        />
         <LiveConnectionBanner
           :state="ctx.connection.value"
           :poll-seconds="pollSeconds"
@@ -260,8 +294,11 @@ const historyTo = computed(() => (detailPath.value ? { path: `${detailPath.value
               :offer="snapshot.my_offer"
               :offers-count="snapshot.my_offers_count"
               :history-to="historyTo"
+              :direction="snapshot.direction"
+              :is-leading="snapshot.status === 'live' || snapshot.status === 'closed' ? snapshot.is_leading : null"
             />
             <LiveLadder
+              :direction="snapshot.direction"
               :leading-amount-minor="snapshot.leading_amount_minor"
               :ladder="snapshot.ladder"
             />
@@ -289,6 +326,14 @@ const historyTo = computed(() => (detailPath.value ? { path: `${detailPath.value
         data-testid="room-announcer-polite"
       >
         {{ politeMessage }}
+      </p>
+      <p
+        class="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="room-announcer-signal"
+      >
+        {{ signals.message.value }}
       </p>
       <p
         class="sr-only"

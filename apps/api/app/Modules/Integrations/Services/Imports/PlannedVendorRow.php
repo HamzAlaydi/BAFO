@@ -17,11 +17,13 @@ final class PlannedVendorRow
     /**
      * @param  array<string, mixed>  $attributes
      * @param  list<int>|null  $categoryIds
+     * @param  list<string>|null  $tagNames  FEEDBACK_R1 §10.4: tags to add (created when missing); null without a `tags` column
      */
     public function __construct(
         public readonly ?string $externalSystem,
         public readonly ?string $externalId,
         public readonly array $attributes,
         public readonly ?array $categoryIds,
+        public readonly ?array $tagNames = null,
     ) {}
 }

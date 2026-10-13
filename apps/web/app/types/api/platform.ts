@@ -9,8 +9,8 @@ export const LEGAL_DOCUMENT_CODES: readonly LegalDocumentCode[] = ['terms', 'pri
 export type ReleaseScope = 'core' | 'full'
 
 /**
- * The 22 feature flags of RELEASE_SCOPE.md §1.3, in catalogue order. Clients read `features.flags.<name>`
- * and never the scope itself.
+ * The 23 feature flags of RELEASE_SCOPE.md §1.3 (FEEDBACK_R1 §3 appends `supplier_import`), in
+ * catalogue order. Clients read `features.flags.<name>` and never the scope itself.
  */
 export const FEATURE_FLAGS = [
   'team_management',
@@ -35,6 +35,7 @@ export const FEATURE_FLAGS = [
   'attachments',
   'extend_competition',
   'cancel_competition',
+  'supplier_import',
 ] as const
 
 export type FeatureFlag = (typeof FEATURE_FLAGS)[number]

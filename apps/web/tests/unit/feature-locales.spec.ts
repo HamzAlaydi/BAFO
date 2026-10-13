@@ -47,7 +47,7 @@ const DYNAMIC_KEYS = [
   ...['issuer', 'participant'].flatMap(kind => ['one', 'two', 'three', 'four'].flatMap(step => each(`landing.how.${kind}.${step}`, ['title', 'body']))),
   ...['tender', 'auction'].flatMap(direction => each(`landing.modes.${direction}`, ['title', 'body', 'examples'])),
   ...each('landing.modes.formats', ['live', 'sealed']),
-  ...['choose', 'badge', 'unused'].flatMap(point => each(`landing.sponsored.points.${point}`, ['title', 'body'])),
+  ...['choose', 'choose_core', 'badge', 'unused'].flatMap(point => each(`landing.sponsored.points.${point}`, ['title', 'body'])),
   ...['api', 'webhooks', 'files'].flatMap(item => each(`landing.erp.items.${item}`, ['title', 'body'])),
   ...['clock', 'privacy', 'sealed', 'ledger', 'award', 'invoices'].flatMap(item => each(`landing.trust.items.${item}`, ['title', 'body'])),
   ...['what', 'tender_auction', 'sealed', 'identities', 'clock', 'sponsored', 'plans', 'erp', 'mobile'].flatMap(item => each(`landing.faq.items.${item}`, ['question', 'answer'])),

@@ -28,6 +28,7 @@ const { t } = useI18n()
 const toast = useToast()
 const auth = useAuthStore()
 const features = useFeatures()
+const couponVisible = useCouponFieldVisible()
 const locale = useAppLocale()
 const { message } = useErrorMessage()
 
@@ -151,6 +152,7 @@ async function payAndSend(): Promise<void> {
           :sponsored-selectable="selectedMode && features.enabled('sponsorship')"
           :category-id="competition.category?.id ?? null"
           :region-id="competition.region?.id ?? null"
+          @invited="created => emit('created', created)"
         />
         <UiAlert
           v-if="formError"
@@ -167,6 +169,7 @@ async function payAndSend(): Promise<void> {
           <div class="flex flex-col gap-4">
             <CompetitionsIssuerQuoteSummary :quote="quote" />
             <BillingCouponField
+              v-if="couponVisible"
               v-model:code="couponCode"
               :context="{ purpose: 'sponsorship', competition_id: competition.id }"
             />

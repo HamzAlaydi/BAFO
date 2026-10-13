@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 return [
     'errors' => [
+        // FEEDBACK_R1 §18.1.
+        'results_hidden_until_close' => 'تظهر النتائج بعد إغلاق المنافسة.',
         'offer_amount_invalid' => 'أدخل مبلغ العرض عدداً صحيحاً موجباً بالهللات.',
         'offer_amount_too_large' => 'مبلغ العرض أعلى من الحد الأقصى المسموح به في المنصة.',
         'offer_granularity' => 'يجب أن يكون مبلغ العرض من مضاعفات وحدة المبالغ المحددة في المنافسة.',
@@ -75,6 +77,17 @@ return [
     ],
 
     'report' => [
+        // FEEDBACK_R1 §15.3.
+        'charts' => [
+            'bars' => 'الترتيب النهائي',
+            'timeline' => 'العروض عبر الزمن',
+            'axes' => 'المحور الأفقي: من :from إلى :to. المحور الرأسي: من :min إلى :max.',
+            'start_line' => 'الخط المتقطع الأفقي: سعر البداية.',
+            'extension_lines' => 'الخطوط المتقطعة الرأسية: تمديدات وقت الإغلاق.',
+            'best' => 'أفضل سعر',
+            'best_price' => 'أفضل سعر',
+            'not_best_price' => 'ليس أفضل سعر',
+        ],
         'title' => 'تقرير نتائج المنافسة',
         'reference' => 'الرقم المرجعي',
         'issuer' => 'طارح المنافسة',
@@ -93,6 +106,7 @@ return [
         'no' => 'لا',
         'prices_excl_vat' => 'الأسعار لا تشمل ضريبة القيمة المضافة.',
         'sections' => [
+            'charts' => 'الرسوم البيانية',
             'rules' => 'ملخص القواعد',
             'timeline' => 'التسلسل الزمني',
             'participants' => 'المتنافسون',
@@ -163,6 +177,19 @@ return [
     ],
 
     'enums' => [
+        'issuer_view' => [
+            'full' => 'كاملة',
+            'sealed_until_close' => 'مغلقة حتى فتح العروض',
+            'blind_until_close' => 'مخفية حتى الإغلاق',
+        ],
+        'live_signal' => [
+            'became_leader' => 'عرضك الآن العرض المتصدر',
+            'kept_lead' => 'استُلم عرضك وما زال متصدراً',
+            'lost_lead' => 'تجاوزك متنافس آخر، ولم يعد عرضك متصدراً',
+            'offer_not_leading' => 'استُلم عرضك، لكنه ليس العرض المتصدر',
+            'best_improved' => 'تحسّن أفضل عرض',
+            'offer_no_improvement' => 'وصل عرض جديد لم يحسّن أفضل عرض',
+        ],
         'offer_stage' => [
             'initial' => 'أولي',
             'live' => 'مباشر',

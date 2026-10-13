@@ -8,6 +8,7 @@ use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Catalog\Enums\CloseReasonKind;
 use App\Modules\Catalog\Models\CloseReason;
+use App\Modules\Competitions\Models\Comment;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Competitions\Models\CompetitionAttachment;
 use App\Modules\Competitions\Models\Invitation;
@@ -22,6 +23,7 @@ use App\Modules\Integrations\Models\ExportJob;
 use App\Modules\Integrations\Models\ExternalRef;
 use App\Modules\Integrations\Models\ImportJob;
 use App\Modules\Integrations\Models\Vendor;
+use App\Modules\Integrations\Models\VendorTag;
 use App\Modules\Integrations\Models\WebhookDelivery;
 use App\Modules\Integrations\Models\WebhookEndpoint;
 use App\Modules\Integrations\Models\WebhookEvent;
@@ -92,6 +94,7 @@ function securityVictim(object $test): array
 
     $invitation = Invitation::query()->where('competition_id', $competition->id)->orderBy('id')->firstOrFail();
     $attachment = CompetitionAttachment::factory()->create(['competition_id' => $competition->id]);
+    $comment = Comment::factory()->byParticipant($s->participant(0))->create(['visibility' => 'private']);
 
     $awarded = Scenario::make($test, bidders: 1, attributes: $rules);
     $awarded->offer(0, 9_000_000, extra: ['confirm_outlier' => true])->assertCreated();
@@ -104,6 +107,7 @@ function securityVictim(object $test): array
     Storage::disk('private')->put($invoiceFile->path, '%PDF-1.4 invoice');
 
     $vendor = Vendor::factory()->create(['organization_id' => $organization->id]);
+    $tag = VendorTag::query()->create(['organization_id' => $organization->id, 'name' => 'كهرباء']);
     $externalRef = ExternalRef::factory()->create([
         'organization_id' => $organization->id,
         'refable_type' => 'vendor',
@@ -133,11 +137,13 @@ function securityVictim(object $test): array
             'competition' => $competition->public_id,
             'invitation' => $invitation->public_id,
             'attachment' => $attachment->public_id,
+            'comment' => $comment->public_id,
             'award' => $award->public_id,
             'payment' => $payment->public_id,
             'invoice' => $invoice->public_id,
             'file' => $invoiceFile->public_id,
             'vendor' => $vendor->public_id,
+            'tag' => $tag->public_id,
             'system' => $externalRef->system,
             'external_id' => $externalRef->value,
             'client' => $client->public_id,
@@ -256,6 +262,10 @@ function securitySweepBody(string $routeName): array
         'expires_in_days' => 30,
         'sort_order' => 3,
         'kind' => 'external_link',
+        // FEEDBACK_R1 §9.2, §10.2.
+        'visibility' => 'public',
+        'vendor_ids' => ['01j00000000000000000000000'],
+        'closes_at' => now()->addDay()->toIso8601ZuluString(),
     ];
 }
 

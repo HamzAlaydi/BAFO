@@ -146,15 +146,31 @@ describe('W14 invitee view', () => {
     wrapper.unmount()
   })
 
-  it('hides Join without permissions.can_join and explains plan_required', async () => {
+  it('hides Join without permissions.can_join and explains plan_required with the issuer and the trial (FEEDBACK_R1 §7.1)', async () => {
     const competition = inviteeCompetition({
-      access: { state: 'plan_required', coverage: 'none', sponsor_name: null, join_deadline: null },
+      access: { state: 'plan_required', coverage: 'none', sponsor_name: null, join_deadline: null, cta: 'start_trial' },
       permissions: { ...inviteeCompetition().permissions, can_join: false },
     })
     const { wrapper } = await mountView(CompetitionsParticipantInviteeView, competition)
     const card = wrapper.get('[data-testid="access-state-card"]')
-    expect(card.text()).toContain(t('invitations.access_card.plan_required'))
+    expect(card.text()).toContain(t('invitations.access_card.plan_required_title'))
+    expect(card.text()).toContain(t('invitations.access_card.plan_required_invited', { issuer: competition.issuer.name }))
+    expect(card.get('[data-testid="plan-cta"]').attributes('data-cta')).toBe('start_trial')
+    expect(card.find('[data-testid="plan-cta-trial"]').exists()).toBe(true)
     expect(card.find('[data-testid="join-open"]').exists()).toBe(false)
+    expect(card.find('[data-testid="decline-open"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers «اشترك الآن» to the plans page with the way back when the trial is used (cta subscribe)', async () => {
+    const competition = inviteeCompetition({
+      access: { state: 'plan_required', coverage: 'none', sponsor_name: null, join_deadline: null, cta: 'subscribe' },
+      permissions: { ...inviteeCompetition().permissions, can_join: false },
+    })
+    const { wrapper } = await mountView(CompetitionsParticipantInviteeView, competition)
+    const link = wrapper.get('[data-testid="plan-cta-subscribe"]')
+    expect(link.text()).toContain(t('invitations.plan_cta.subscribe'))
+    expect(decodeURIComponent(link.attributes('href') ?? '')).toContain(`return=/dashboard/competitions/${competition.id}`)
     wrapper.unmount()
   })
 
@@ -291,6 +307,56 @@ describe('W13 header meta (participant and invitee)', () => {
     const meta = wrapper.get('[data-testid="participant-header-meta"]')
     expect(meta.text()).toContain(t('live.countdown.closes'))
     expect(meta.text()).not.toContain(t('sponsorship.badge.fees_covered'))
+    wrapper.unmount()
+  })
+})
+
+describe('FEEDBACK_R1 on the participant and invitee side', () => {
+  const page = (items: unknown[], qa: Record<string, unknown> | null = null) => ({ items, pagination: { type: 'page', current_page: 1, per_page: 20, has_more: false, total: items.length, last_page: 1 }, qa })
+
+  it('lets an invitee ask before joining, says the question stays private, and shows the visibility of own questions (§9)', async () => {
+    competitions.listComments.mockResolvedValue(page([
+      comment('c1', { author: { kind: 'me' }, visibility: 'private' }),
+      comment('c2', { author: { kind: 'participant' }, visibility: 'public' }),
+    ], { closes_at: null, effective_closes_at: '2026-11-09T12:00:00.000Z', open: true, can_post: true }))
+    const { wrapper } = await mountView(CompetitionsParticipantQa, inviteeCompetition())
+    expect(wrapper.find('[data-testid="participant-qa"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain(t('qa.participant.ask_hint_private'))
+    const threads = wrapper.findAll('[data-testid="qa-thread"]')
+    expect(threads[0]!.find('[data-testid="qa-chip-private"]').exists()).toBe(true)
+    // Other askers are anonymous: «أحد المتنافسين», no alias, no name.
+    expect(threads[1]!.text()).toContain(t('qa.author.a_participant'))
+    expect(threads[1]!.find('[data-testid="qa-chip-public"]').exists()).toBe(false)
+    competitions.postComment.mockResolvedValue(comment('c3', { author: { kind: 'me' }, visibility: 'private' }))
+    await wrapper.get('[data-testid="participant-qa"] textarea').setValue('هل يمكن التوريد على دفعات؟')
+    await wrapper.get('[data-testid="participant-qa"] form').trigger('submit')
+    await flush()
+    expect(competitions.postComment).toHaveBeenCalledWith(COMPETITION_ID, 'هل يمكن التوريد على دفعات؟', null)
+    wrapper.unmount()
+  })
+
+  it('tells the date once the Q&A room has closed (§9.1)', async () => {
+    competitions.listComments.mockResolvedValue(page([], { closes_at: '2026-11-01T12:00:00.000Z', effective_closes_at: '2026-11-01T12:00:00.000Z', open: false, can_post: false }))
+    const { wrapper } = await mountView(CompetitionsParticipantQa, participantCompetition({ permissions: { ...participantCompetition().permissions, can_comment: true } }))
+    const closed = wrapper.get('[data-testid="qa-closed"]')
+    const prefix = t('qa.closed_at', { date: 'X' }).split('X')[0]!.trim()
+    expect(closed.text()).toContain(prefix)
+    expect(wrapper.find('[data-testid="qa-ask"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reads «يمكنك الانضمام حتى إغلاق المنافسة» when the deadline is the close, and shows the timing sentence in the join dialog (§7.2, §8.1)', async () => {
+    const competition = inviteeCompetition()
+    const close = competition.schedule.effective_close_at ?? competition.schedule.scheduled_close_at
+    const atClose = inviteeCompetition({
+      schedule: { ...competition.schedule, effective_close_at: close },
+      access: { ...competition.access, join_deadline: close },
+    })
+    const { wrapper } = await mountView(CompetitionsParticipantInviteeView, atClose)
+    expect(wrapper.get('[data-testid="join-deadline"]').text()).toContain(t('invitations.join_deadline_until_close'))
+    await wrapper.get('[data-testid="join-open"]').trigger('click')
+    await flush()
+    expect(wrapper.get('[data-testid="timing-changes"]').text()).toBe(t('invitations.join.timing_changes'))
     wrapper.unmount()
   })
 })

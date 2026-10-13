@@ -1,3 +1,4 @@
+@props(['footerReason' => null])
 <x-mail::layout>
 {{-- Header --}}
 <x-slot:header>
@@ -21,7 +22,7 @@
 {{-- Footer --}}
 <x-slot:footer>
 <x-mail::footer>
-{{ __('notifications.mail.footer_reason') }}
+{{ $footerReason ?? __('notifications.mail.footer_reason') }}
 
 © {{ date('Y') }} {{ __('notifications.mail.brand') }}. {{ __('notifications.mail.rights') }}
 </x-mail::footer>

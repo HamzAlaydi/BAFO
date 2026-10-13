@@ -107,7 +107,7 @@ it('validates the vendor fields', function () {
 
     test()->postJson('/api/app/v1/vendors', [
         'email' => 'not-an-email',
-        'phone' => '0551234567',
+        'phone' => '12345', // FEEDBACK_R1 §10.4: local forms such as 0551234567 are normalised, not refused
         'cr_number' => '12345',
         'vat_number' => '123456789012345',
         'region_id' => strtolower((string) Str::ulid()),

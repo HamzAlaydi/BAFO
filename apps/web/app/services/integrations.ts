@@ -17,6 +17,7 @@ import type {
   Vendor,
   VendorInput,
   VendorListQuery,
+  VendorTag,
   WebhookDelivery,
   WebhookEndpoint,
   WebhookEndpointInput,
@@ -30,6 +31,43 @@ import { getData, getPage, multipart, send, sendData, seg } from './http'
 
 export function listVendors(query: VendorListQuery = {}): Promise<Page<Vendor>> {
   return getPage<Vendor>('/vendors', { ...query, q: query.q?.trim(), per_page: query.per_page ?? 20 })
+}
+
+// ---------- Supplier book tags (FEEDBACK_R1 §10.2) ----------
+
+/** Sorted by name, at most 200. */
+export function listVendorTags(): Promise<VendorTag[]> {
+  return getData<VendorTag[]>('/vendor-tags')
+}
+
+/** 422 on `name` when taken (case-insensitive); 422 `vendor_tag_limit_reached` past 200. */
+export function createVendorTag(name: string): Promise<VendorTag> {
+  return sendData<VendorTag>('POST', '/vendor-tags', { name })
+}
+
+export function renameVendorTag(id: string, name: string): Promise<VendorTag> {
+  return sendData<VendorTag>('PATCH', `/vendor-tags/${seg(id)}`, { name })
+}
+
+/** Detaches the tag from its vendors. */
+export function deleteVendorTag(id: string): Promise<void> {
+  return send('DELETE', `/vendor-tags/${seg(id)}`)
+}
+
+// ---------- Supplier import (FEEDBACK_R1 §10.4, flag `supplier_import`) ----------
+
+/** API path of the supplier-book import template for `useFileDownload()`. */
+export function vendorImportTemplatePath(format: ExportFormat): string {
+  return `/vendors/imports/template?format=${seg(format)}`
+}
+
+/** 202 `ImportJob`; poll `fetchVendorImportJob` every 2 s (`useJobPoll`). */
+export function createVendorImportJob(file: Blob, mode: 'validate' | 'commit'): Promise<ImportJob> {
+  return sendData<ImportJob>('POST', '/vendors/imports', multipart({ file, mode }))
+}
+
+export function fetchVendorImportJob(id: string): Promise<ImportJob> {
+  return getData<ImportJob>(`/vendors/imports/${seg(id)}`)
 }
 
 /** `vendor_email_taken` / `external_ref_conflict` (409, `details.existing_id`). */

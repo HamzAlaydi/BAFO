@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { LadderEntry } from '~/types/api/bidding'
+import type { Direction } from '~/types/api/competitions'
 
 /**
  * `Ladder` and the leading amount (SCREENS W19): rendered **only** from what the participant
  * projection carries (`leading_amount_minor` when `show_prices`; `ladder` when full rank and prices
- * are visible). Other participants appear by alias only; the viewer's row reads «أنتم». Amounts are
- * neutral: nothing is coloured by whether a price is higher or lower (S2). A new leading amount is
- * announced politely, at most once every 10 s (S9).
+ * are visible). Other participants appear by alias only; the viewer's row reads «أنتم». The logo
+ * chevron marks the best price (green, pointing the winning way) and every other price (red, the other
+ * way), FEEDBACK_R1 §13.2; the amounts themselves stay neutral. A new leading amount is announced
+ * politely, at most once every 10 s (S9).
  */
 const props = defineProps<{
+  direction: Direction
   leadingAmountMinor: number | null
   ladder: LadderEntry[] | null
 }>()
@@ -49,11 +52,17 @@ watch(() => props.leadingAmountMinor, (amount, previous) => {
           tag="span"
         >
           <template #amount>
-            <UiAmount
-              :minor="leadingAmountMinor"
-              size="lg"
-              class="text-fg"
-            />
+            <span class="inline-flex items-center gap-1.5">
+              <CompetitionsPriceChevron
+                :direction="direction"
+                :is-best="true"
+              />
+              <UiAmount
+                :minor="leadingAmountMinor"
+                size="lg"
+                class="text-fg"
+              />
+            </span>
           </template>
         </i18n-t>
       </p>
@@ -82,10 +91,17 @@ watch(() => props.leadingAmountMinor, (amount, previous) => {
                 {{ entry.is_me ? t('live.market.you') : t('live.market.alias', { alias: entry.alias_no }) }}
               </span>
             </span>
-            <UiAmount
-              :minor="entry.amount_minor"
-              size="sm"
-            />
+            <span class="inline-flex items-center gap-1.5">
+              <CompetitionsPriceChevron
+                :direction="direction"
+                :is-best="index === 0"
+                size="sm"
+              />
+              <UiAmount
+                :minor="entry.amount_minor"
+                size="sm"
+              />
+            </span>
           </li>
         </ol>
       </div>

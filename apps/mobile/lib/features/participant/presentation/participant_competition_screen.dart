@@ -269,9 +269,23 @@ class _Loaded extends StatelessWidget {
             competition: competition,
             onJoin: onJoin,
             onDecline: onDecline,
-            onAccessInfo: onAccessInfo,
           ),
           const SizedBox(height: BafoSpacing.md),
+          // FEEDBACK_R1.md §9.1: invitees (sent or viewed) read and ask in
+          // the Q&A room before joining.
+          if (context.flags.enabled(Feature.qaComments) &&
+              (competition.access?.state == AccessState.joinRequired ||
+                  competition.access?.state == AccessState.planRequired)) ...[
+            BafoButton.outline(
+              key: const Key('invitee-open-qa'),
+              label: l10n.competitionsParticipantQa,
+              icon: Icons.forum_outlined,
+              expand: true,
+              onPressed: () =>
+                  context.push(ParticipantPaths.qa(competition.id)),
+            ),
+            const SizedBox(height: BafoSpacing.md),
+          ],
         ],
         if (participant) ...[
           _StandingSummary(competition: competition, live: live),
@@ -394,7 +408,13 @@ class _Loaded extends StatelessWidget {
           competition.access?.joinDeadline ?? schedule.invitationCutoffAt;
       if (competition.access?.state == AccessState.joinRequired &&
           deadline != null) {
-        return _JoinDeadline(deadline: deadline);
+        return _JoinDeadline(
+          deadline: deadline,
+          untilClose: joinsUntilClose(
+            deadline,
+            live?.effectiveCloseAt ?? schedule.effectiveCloseAt,
+          ),
+        );
       }
     }
     final closeAt = live?.effectiveCloseAt ?? schedule.effectiveCloseAt;
@@ -422,11 +442,14 @@ class _Loaded extends StatelessWidget {
   }
 }
 
-/// M17: «الانضمام قبل …» as a date (Riyadh time) with the time left.
+/// M17: «الانضمام قبل …» as a date (Riyadh time) with the time left, or
+/// «يمكنك الانضمام حتى إغلاق المنافسة» when the deadline is the close
+/// (FEEDBACK_R1.md §7.2).
 class _JoinDeadline extends StatelessWidget {
-  const _JoinDeadline({required this.deadline});
+  const _JoinDeadline({required this.deadline, this.untilClose = false});
 
   final DateTime deadline;
+  final bool untilClose;
 
   @override
   Widget build(BuildContext context) {
@@ -436,9 +459,12 @@ class _JoinDeadline extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          l10n.invitationsJoinBy(
-            BafoDateFormat.deadline(deadline, context.languageCode, l10n),
-          ),
+          untilClose
+              ? l10n.invitationsJoinUntilClose
+              : l10n.invitationsJoinBy(
+                  BafoDateFormat.deadline(deadline, context.languageCode, l10n),
+                ),
+          key: untilClose ? const Key('invitee-join-until-close') : null,
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: BafoSpacing.xs),
@@ -514,13 +540,11 @@ class _AccessStateCard extends StatelessWidget {
     required this.competition,
     required this.onJoin,
     required this.onDecline,
-    required this.onAccessInfo,
   });
 
   final Competition competition;
   final VoidCallback onJoin;
   final VoidCallback onDecline;
-  final VoidCallback onAccessInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -549,10 +573,14 @@ class _AccessStateCard extends StatelessWidget {
         l10n.invitationsOwnPlan,
         style: theme.textTheme.bodyMedium,
       ),
+      // FEEDBACK_R1.md §7.1: information only — no link or purchase button
+      // on mobile (SCREENS.md §3.2).
       AccessState.planRequired => InfoNotice(
+        key: const Key('invitee-plan-required'),
         tone: StatusTone.warning,
         icon: Icons.workspace_premium_outlined,
-        message: l10n.invitationsPlanRequiredBody,
+        title: l10n.invitationsPlanRequiredTitle,
+        message: l10n.invitationsPlanRequiredInfo,
       ),
       _ => InfoNotice(
         tone: StatusTone.neutral,
@@ -601,13 +629,7 @@ class _AccessStateCard extends StatelessWidget {
           ],
           const SizedBox(height: BafoSpacing.md),
           body,
-          if (state == AccessState.planRequired) ...[
-            const SizedBox(height: BafoSpacing.sm),
-            InfoNotice(message: l10n.billingManagedOnWeb),
-          ],
-          if (permissions.canJoin ||
-              permissions.canDecline ||
-              state == AccessState.planRequired) ...[
+          if (permissions.canJoin || permissions.canDecline) ...[
             const SizedBox(height: BafoSpacing.lg),
             Row(
               children: [
@@ -618,17 +640,10 @@ class _AccessStateCard extends StatelessWidget {
                       label: l10n.invitationsJoinAction,
                       onPressed: offline ? null : onJoin,
                     ),
-                  )
-                else if (state == AccessState.planRequired)
-                  Expanded(
-                    child: BafoButton.tonal(
-                      label: l10n.invitationsPlanRequiredMore,
-                      icon: Icons.info_outline_rounded,
-                      onPressed: onAccessInfo,
-                    ),
                   ),
                 if (permissions.canDecline) ...[
-                  const SizedBox(width: BafoSpacing.sm),
+                  if (permissions.canJoin)
+                    const SizedBox(width: BafoSpacing.sm),
                   Expanded(
                     child: BafoButton.outline(
                       key: const Key('invitee-decline'),
@@ -746,14 +761,19 @@ class _StandingSummary extends StatelessWidget {
                   ),
                 ),
               ),
-              if (myOffer != null)
+              if (myOffer != null) ...[
                 Ltr(
                   child: MoneyText(
                     Money(myOffer.amountMinor, currency: competition.currency),
                     style: theme.textTheme.titleMedium,
                   ),
-                )
-              else
+                ),
+                const SizedBox(width: BafoSpacing.xs),
+                PriceChevron(
+                  direction: competition.direction,
+                  isBest: snapshot?.isLeading,
+                ),
+              ] else
                 Text('—', style: theme.textTheme.titleMedium),
             ],
           ),
@@ -855,8 +875,12 @@ class _ScheduleCard extends StatelessWidget {
         value == null ? null : BafoDateFormat.deadline(value, language, l10n);
     final opens = date(live?.biddingOpensAt ?? schedule.biddingOpensAt);
     final finalWindow = date(schedule.finalWindowStartsAt);
-    final closes = date(live?.effectiveCloseAt ?? schedule.effectiveCloseAt);
-    final joinBy = date(schedule.invitationCutoffAt);
+    final effectiveClose = live?.effectiveCloseAt ?? schedule.effectiveCloseAt;
+    final closes = date(effectiveClose);
+    // FEEDBACK_R1.md §7.2: joining stays open until the close.
+    final joinBy = joinsUntilClose(schedule.invitationCutoffAt, effectiveClose)
+        ? l10n.invitationsJoinUntilClose
+        : date(schedule.invitationCutoffAt);
     return BafoCard(
       child: KeyValueList(
         items: [

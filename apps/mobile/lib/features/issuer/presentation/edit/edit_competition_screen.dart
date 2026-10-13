@@ -110,13 +110,17 @@ class _Form extends StatelessWidget {
             padding: BafoSpacing.pagePadding,
             children: [
               if (scope != EditScope.draft) ...[
-                InfoNotice(message: l10n.issuerEditNotifyNote),
-                const SizedBox(height: BafoSpacing.sm),
-                WebOnlyNotice(
-                  message: scope == EditScope.live
-                      ? l10n.issuerEditLiveScope
-                      : l10n.issuerEditRulesFixed,
+                // FEEDBACK_R1.md §8.1: rules stay locked after publish;
+                // participants and invitees hear about every change.
+                InfoNotice(
+                  key: const Key('edit.lockedNote'),
+                  icon: Icons.lock_clock_outlined,
+                  message: l10n.issuerEditLockedNote,
                 ),
+                if (scope == EditScope.live) ...[
+                  const SizedBox(height: BafoSpacing.sm),
+                  WebOnlyNotice(message: l10n.issuerEditLiveScope),
+                ],
               ] else
                 WebOnlyNotice(message: l10n.issuerEditTypeOnWeb),
               const SizedBox(height: BafoSpacing.xl),

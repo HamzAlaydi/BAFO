@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $ip
  * @property string|null $user_agent
  * @property bool $outlier_confirmed
+ * @property bool $improved_best
  * @property string|null $prev_hash
  * @property string $hash
  * @property CarbonImmutable|null $created_at
@@ -73,6 +74,7 @@ class Offer extends Model
         'ip',
         'user_agent',
         'outlier_confirmed',
+        'improved_best',
         'prev_hash',
         'hash',
         'created_at',
@@ -170,6 +172,7 @@ class Offer extends Model
             'accepted_at' => 'immutable_datetime',
             'channel' => Channel::class,
             'outlier_confirmed' => 'boolean',
+            'improved_best' => 'boolean',
         ];
     }
 }

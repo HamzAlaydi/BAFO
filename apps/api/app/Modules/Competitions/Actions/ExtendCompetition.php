@@ -20,9 +20,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Manual extension by the issuer, or admin extension (ARCHITECTURE §7.17). Only while live.
- * The new close must be at least `competitions.min_extend_minutes` after the current close and
- * within `competitions.max_duration_days` of the opening (422 `extend_invalid`).
+ * Manual extension by the issuer, or admin extension (ARCHITECTURE §7.17), while scheduled or
+ * live (FEEDBACK_R1 §8.2). The new close must be at least `competitions.min_extend_minutes` after
+ * the current close and within `competitions.max_duration_days` of the opening (422
+ * `extend_invalid`). While scheduled, `scheduled_close_at` moves as well.
  */
 final readonly class ExtendCompetition
 {
@@ -38,7 +39,8 @@ final readonly class ExtendCompetition
             $locked = Competition::query()->whereKey($competition->id)->lockForUpdate()->firstOrFail();
             $now = $this->clock->now();
 
-            if ($locked->status !== CompetitionStatus::Live || $locked->effective_close_at === null) {
+            // FEEDBACK_R1 §8.2: while scheduled or live.
+            if (! in_array($locked->status, [CompetitionStatus::Scheduled, CompetitionStatus::Live], true) || $locked->effective_close_at === null) {
                 throw StateMachine::invalid($locked->status);
             }
 
@@ -68,12 +70,15 @@ final readonly class ExtendCompetition
                 $locked->hard_stop_at = $shift($locked->hard_stop_at);
             }
 
-            if ($locked->phaseAt($now) === Phase::Initial && $locked->final_window_starts_at !== null) {
+            if (($locked->status === CompetitionStatus::Scheduled || $locked->phaseAt($now) === Phase::Initial)
+                && $locked->final_window_starts_at !== null) {
                 $locked->final_window_starts_at = $shift($locked->final_window_starts_at);
             }
 
-            if ($locked->invitation_cutoff_at !== null && $now->lessThan($locked->invitation_cutoff_at)) {
-                $locked->invitation_cutoff_at = $shift($locked->invitation_cutoff_at);
+            // While scheduled the published close moves too (§8.2); the invitation cutoff follows
+            // the new close in CompetitionTiming (§7.2).
+            if ($locked->status === CompetitionStatus::Scheduled) {
+                $locked->scheduled_close_at = $newCloseAt;
             }
 
             $kind = $actor->isAdmin() ? ExtensionKind::Admin : ExtensionKind::Manual;

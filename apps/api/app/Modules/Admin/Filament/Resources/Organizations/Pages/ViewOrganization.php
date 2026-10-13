@@ -93,15 +93,17 @@ final class ViewOrganization extends ViewRecord
                         Toggle::make('api_enabled')->label(Lang::get('fields.api_enabled'))
                             ->visible(static fn (): bool => OrganizationResource::showsAdvancedFeatures()),
                         Toggle::make('auction_enabled')->label(Lang::get('fields.auction_enabled')),
-                        Toggle::make('sponsorship_enabled')->label(Lang::get('fields.sponsorship_enabled'))
-                            ->visible(static fn (): bool => OrganizationResource::showsAdvancedFeatures()),
+                        // FEEDBACK_R1 §16: the sponsorship switch is core.
+                        Toggle::make('sponsorship_enabled')->label(Lang::get('fields.sponsorship_enabled')),
                     ])
                     ->action(function (array $data): void {
-                        $features = ['auction_enabled' => (bool) $data['auction_enabled']];
+                        $features = [
+                            'auction_enabled' => (bool) $data['auction_enabled'],
+                            'sponsorship_enabled' => (bool) ($data['sponsorship_enabled'] ?? false),
+                        ];
 
                         if (OrganizationResource::showsAdvancedFeatures()) {
                             $features['api_enabled'] = (bool) ($data['api_enabled'] ?? false);
-                            $features['sponsorship_enabled'] = (bool) ($data['sponsorship_enabled'] ?? false);
                         }
 
                         ModuleAction::run(

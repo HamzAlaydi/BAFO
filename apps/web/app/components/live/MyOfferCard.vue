@@ -2,16 +2,20 @@
 import type { RouteLocationNamedI18n } from 'vue-router'
 import { History } from '@lucide/vue'
 import type { OwnOffer } from '~/types/api/bidding'
+import type { Direction } from '~/types/api/competitions'
 
 /**
  * `MyOfferCard` (SCREENS W19): the participant's current offer from the snapshot, with the server
  * receipt time in Riyadh time and milliseconds, the stage, and the number of offers; a link to the
- * offer history (W21) when the page exists.
+ * offer history (W21) when the page exists. The logo chevron follows `is_leading` (FEEDBACK_R1 §13.2;
+ * nothing when the viewer may not know).
  */
 const props = defineProps<{
   offer: OwnOffer | null
   offersCount: number
   historyTo?: RouteLocationNamedI18n | null
+  direction?: Direction
+  isLeading?: boolean | null
 }>()
 
 const { t } = useI18n()
@@ -29,11 +33,19 @@ const receivedAt = computed(() => formatMachineTime(props.offer?.accepted_at, { 
     >
       <template v-if="offer">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <UiAmount
-            :minor="offer.amount_minor"
-            size="xl"
-            class="text-fg"
-          />
+          <span class="inline-flex items-center gap-2">
+            <CompetitionsPriceChevron
+              v-if="direction"
+              :direction="direction"
+              :is-best="isLeading ?? null"
+              size="lg"
+            />
+            <UiAmount
+              :minor="offer.amount_minor"
+              size="xl"
+              class="text-fg"
+            />
+          </span>
           <UiBadge
             tone="neutral"
             size="sm"

@@ -67,6 +67,11 @@ final readonly class BiddingEngineService implements BiddingEngine
         return $this->projector->issuerLeadingAmount($c);
     }
 
+    public function issuerView(Competition $c): string
+    {
+        return $this->projector->issuerView($c)->value;
+    }
+
     public function participantsWithOffersCount(Competition $c): int
     {
         return $this->liveStates->read($c)->participants_with_offers;

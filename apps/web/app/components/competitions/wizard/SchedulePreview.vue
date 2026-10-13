@@ -31,8 +31,15 @@ const items = computed(() => {
     { key: 'opens', label: t('competitions.setup.schedule.timeline.opens'), value: p.opensOnPublish ? null : iso(p.opensAtMs), note: p.opensOnPublish ? t('competitions.setup.schedule.opens_on_publish') : undefined },
   ]
   if (p.finalWindowStartsAtMs !== null) rows.push({ key: 'final_window', label: t('competitions.setup.schedule.timeline.final_window'), value: iso(p.finalWindowStartsAtMs) })
-  if (p.invitationCutoffAtMs !== null) rows.push({ key: 'cutoff', label: t('competitions.setup.schedule.timeline.invitation_cutoff'), value: iso(p.invitationCutoffAtMs), note: t('competitions.setup.schedule.timeline.invitation_cutoff_note') })
-  rows.push({ key: 'close', label: t('competitions.setup.schedule.timeline.close'), value: iso(p.closeAtMs), note: p.closeAtMs === null ? t('competitions.setup.schedule.not_set') : undefined })
+  // Joining until the close (FEEDBACK_R1 §7.2): a separate cutoff row only when a setting moves it earlier.
+  const joinsUntilClose = p.invitationCutoffAtMs !== null && p.invitationCutoffAtMs === p.closeAtMs
+  if (p.invitationCutoffAtMs !== null && !joinsUntilClose) rows.push({ key: 'cutoff', label: t('competitions.setup.schedule.timeline.invitation_cutoff'), value: iso(p.invitationCutoffAtMs), note: t('competitions.setup.schedule.timeline.invitation_cutoff_note') })
+  rows.push({
+    key: 'close',
+    label: t('competitions.setup.schedule.timeline.close'),
+    value: iso(p.closeAtMs),
+    note: p.closeAtMs === null ? t('competitions.setup.schedule.not_set') : (joinsUntilClose ? t('competitions.setup.schedule.timeline.join_until_close_note') : undefined),
+  })
   if (p.hardStopAtMs !== null) rows.push({ key: 'hard_stop', label: t('competitions.setup.schedule.timeline.latest_close'), value: iso(p.hardStopAtMs) })
   return rows
 })

@@ -56,7 +56,7 @@ it('publishes a draft to scheduled with the derived times, a reference and sent 
         ->and($competition->effective_close_at?->equalTo($close))->toBeTrue()
         ->and($competition->hard_stop_at?->equalTo($close?->addSeconds(10 * 180)))->toBeTrue()
         ->and($competition->final_window_starts_at?->equalTo($close?->subMinutes(60)))->toBeTrue()
-        ->and($competition->invitation_cutoff_at?->equalTo($competition->final_window_starts_at))->toBeTrue()
+        ->and($competition->invitation_cutoff_at?->equalTo($close))->toBeTrue() // FEEDBACK_R1 §7.2
         ->and($first->refresh()->status)->toBe(InvitationStatus::Sent)
         ->and($first->token_hash)->toHaveLength(64)
         ->and($second->refresh()->sent_at)->not->toBeNull()

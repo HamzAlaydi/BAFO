@@ -23,6 +23,8 @@ return [
             'system' => 'System',
         ],
         'ops_surface' => [
+            'enterprise_leads' => 'Leads',
+            'competition_comments' => 'Competition: Q&A room',
             'dashboard' => 'Dashboard',
             'organizations' => 'Organisations',
             'users' => 'Users',
@@ -86,6 +88,7 @@ return [
     ],
     'dashboard' => [
         'stats' => [
+            'new_leads' => 'New quote requests',
             'organizations' => 'Organisations',
             'active_subscriptions' => 'Active subscriptions',
             'live_competitions' => 'Live competitions',
@@ -111,10 +114,12 @@ return [
             'competitions' => 'Competitions',
             'bidding' => 'Offer engine',
             'billing' => 'Billing',
-            'sponsorship' => 'Fees covered',
+            'sponsorship' => 'Participation sponsorship',
             'platform' => 'Release',
         ],
         'keys' => [
+            'competitions_qa_max_days_after_close' => 'Longest Q&A room after closing (days)',
+            'sales_leads_notify_email' => 'Inbox for quote requests',
             'app_min_version_ios' => 'Minimum supported version (iOS)',
             'app_min_version_android' => 'Minimum supported version (Android)',
             'app_latest_version_ios' => 'Latest version (iOS)',
@@ -198,6 +203,7 @@ return [
         ],
     ],
     'relations' => [
+        'comments' => 'Q&A room',
         'members' => 'Members',
         'subscriptions' => 'Subscriptions',
         'competitions' => 'Competitions',
@@ -209,6 +215,39 @@ return [
         'awards' => 'Awards',
     ],
     'resources' => [
+        'leads' => [
+            'label' => 'Lead',
+            'plural_label' => 'Leads',
+            'actions' => [
+                'change_status' => 'Change status',
+            ],
+            'fields' => [
+                'received_at' => 'Received',
+                'company_name' => 'Company',
+                'contact_name' => 'Contact',
+                'email' => 'E-mail',
+                'phone' => 'Mobile',
+                'erp_system' => 'ERP',
+                'erp_other' => 'System name',
+                'procurement_value' => 'Procurement value',
+                'procurement_value_period' => 'Period',
+                'procurement_staff_count' => 'Procurement staff',
+                'users_count' => 'Users',
+                'active_suppliers_count' => 'Active suppliers',
+                'approved_suppliers_count' => 'Approved suppliers',
+                'budget' => 'Budget for the new system',
+                'timeline' => 'Timeline',
+                'message' => 'Message',
+                'status' => 'Status',
+                'admin_notes' => 'Team notes',
+                'locale' => 'Language',
+                'ip' => 'IP address',
+                'section_contact' => 'Contact details',
+                'section_volume' => 'Procurement volume',
+                'section_systems' => 'Systems and timeline',
+                'section_follow_up' => 'Follow-up',
+            ],
+        ],
         'organizations' => [
             'label' => 'Organisation',
             'plural_label' => 'Organisations',
@@ -402,6 +441,9 @@ return [
         ],
     ],
     'fields' => [
+        'is_reply' => 'Reply',
+        'is_issuer' => 'From the issuer',
+        'visibility' => 'Visibility',
         'accepted_at' => 'Accepted at (Riyadh time)',
         'action' => 'Action',
         'actor' => 'Actor',

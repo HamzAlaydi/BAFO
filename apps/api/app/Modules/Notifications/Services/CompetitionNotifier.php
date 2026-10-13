@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Notifications\Services;
 
+use App\Modules\Billing\Contracts\AccessPolicy;
 use App\Modules\Billing\Enums\EntitlementSource;
 use App\Modules\Billing\Enums\PassStatus;
 use App\Modules\Billing\Models\SponsoredPass;
 use App\Modules\Catalog\Models\CloseReason;
+use App\Modules\Competitions\Enums\CompetitionStatus;
 use App\Modules\Competitions\Enums\ExtensionKind;
 use App\Modules\Competitions\Enums\InvitationStatus;
 use App\Modules\Competitions\Enums\ResultPublication;
@@ -17,6 +19,7 @@ use App\Modules\Competitions\Models\CompetitionAttachment;
 use App\Modules\Competitions\Models\CompetitionExtension;
 use App\Modules\Competitions\Models\Invitation;
 use App\Modules\Competitions\Models\Participant;
+use App\Modules\Identity\Models\Organization;
 use App\Modules\Identity\Models\User;
 use App\Modules\Notifications\Data\Delivery;
 use App\Modules\Notifications\Data\NotificationPayload;
@@ -46,6 +49,7 @@ final readonly class CompetitionNotifier
         private CompetitionAudience $audience,
         private Recipients $recipients,
         private LiveHeartbeats $heartbeats,
+        private AccessPolicy $accessPolicy,
     ) {}
 
     /**
@@ -59,19 +63,26 @@ final readonly class CompetitionNotifier
         }
 
         $competition = $invitation->competition;
+        $sponsored = $this->isSponsored($invitation);
+        $organization = Organization::query()->find($invitation->organization_id);
 
         return $this->dispatcher->send(
             NotificationType::CompetitionInvited,
             $this->payload($competition, NotificationRoutes::competition($competition), [
                 'issuer_name' => $competition->organization->name,
-                'sponsored' => $this->isSponsored($invitation),
+                'sponsored' => $sponsored,
+                // FEEDBACK_R1 §7.1: computed at send time; adds «يتطلب الانضمام اشتراكاً فعّالاً».
+                'requires_plan' => ! $sponsored && ($organization === null || ! $this->accessPolicy->canIssue($organization)),
             ]),
             Delivery::toEach($this->recipients->members($invitation->organization_id)),
         );
     }
 
     /**
-     * `competition.updated`: participant users, at most once per 10 minutes per competition.
+     * `competition.updated`: participant users and, since FEEDBACK_R1 §8.1, the users of invitee
+     * organizations whose invitation is still open; at most once per 10 minutes per competition,
+     * except a schedule change, which always notifies. A schedule change while scheduled is also
+     * e-mailed (never to the issuer team, which is not notified at all).
      *
      * @param  list<string>  $fields
      */
@@ -81,11 +92,13 @@ final readonly class CompetitionNotifier
             return 0;
         }
 
+        $schedule = in_array('schedule', $fields, true);
+        $mail = $schedule && $competition->status === CompetitionStatus::Scheduled;
         $deliveries = [];
 
-        foreach ($this->audience->participantUsers($competition) as $recipient) {
-            if ($this->allow('competition.updated', $competition, $recipient->user, 'competition_updated')) {
-                $deliveries[] = new Delivery($recipient->user);
+        foreach ($this->participantsAndInvitees($competition) as $user) {
+            if ($schedule || $this->allow('competition.updated', $competition, $user, 'competition_updated')) {
+                $deliveries[] = new Delivery($user, $mail ? [] : [DeliveryChannel::Mail]);
             }
         }
 
@@ -152,9 +165,11 @@ final readonly class CompetitionNotifier
     }
 
     /**
-     * `competition.extended`: participant users and the issuer team. Manual and admin extensions
-     * always notify. Anti-sniping (auto) extensions notify each user at most once per 2 minutes,
-     * and push only to participants who are not on the live screen.
+     * `competition.extended`: participant users, the users of invitee organizations whose
+     * invitation is still open (FEEDBACK_R1 §8.1) and the issuer team. Manual and admin
+     * extensions always notify, and are e-mailed to participants and invitees. Anti-sniping (auto)
+     * extensions notify each user at most once per 2 minutes, never by mail, and push only to
+     * participants who are not on the live screen.
      */
     public function extended(Competition $competition, CompetitionExtension $extension): int
     {
@@ -165,13 +180,23 @@ final readonly class CompetitionNotifier
             if (! $auto) {
                 $deliveries[] = new Delivery($recipient->user);
             } elseif ($this->allow('competition.extended', $competition, $recipient->user, 'competition_extended_auto')) {
-                $deliveries[] = new Delivery($recipient->user, $this->isWatching($recipient) ? [DeliveryChannel::Push] : []);
+                $deliveries[] = new Delivery($recipient->user, $this->isWatching($recipient)
+                    ? [DeliveryChannel::Push, DeliveryChannel::Mail]
+                    : [DeliveryChannel::Mail]);
+            }
+        }
+
+        foreach ($this->audience->inviteeUsers($competition) as $user) {
+            if (! $auto) {
+                $deliveries[] = new Delivery($user);
+            } elseif ($this->allow('competition.extended', $competition, $user, 'competition_extended_auto')) {
+                $deliveries[] = new Delivery($user, [DeliveryChannel::Mail]);
             }
         }
 
         foreach ($this->audience->issuerTeam($competition) as $user) {
             if (! $auto || $this->allow('competition.extended', $competition, $user, 'competition_extended_auto')) {
-                $deliveries[] = new Delivery($user);
+                $deliveries[] = new Delivery($user, [DeliveryChannel::Mail]);
             }
         }
 
@@ -242,10 +267,12 @@ final readonly class CompetitionNotifier
     }
 
     /**
-     * `comment.created`:
-     * - a participant question → the issuer team;
-     * - an issuer reply → the users of the organization that asked;
-     * - an issuer post → every participant user.
+     * `comment.created` (FEEDBACK_R1 §9.2), with `params.kind`:
+     *
+     *   question        a participant's or invitee's question (or follow-up)  → the issuer team
+     *   announcement    an issuer top-level post                              → participant and invitee users
+     *   answer_public   an issuer reply in a public thread                    → participant and invitee users
+     *   answer_private  an issuer reply in a private thread                   → the asker organization's users
      *
      * The author is never notified. At most one push per 5 minutes per competition per user;
      * in-app always.
@@ -253,21 +280,36 @@ final readonly class CompetitionNotifier
     public function commentPosted(Comment $comment): int
     {
         $competition = $comment->competition;
-        $parent = $comment->parent;
+        $thread = $comment->parent ?? $comment;
 
-        $users = match (true) {
-            ! $comment->is_issuer => $this->audience->issuerTeam($competition)->all(),
-            $parent !== null && ! $parent->is_issuer => $this->recipients->members($parent->author_organization_id)->all(),
-            default => array_map(
-                static fn (ParticipantRecipient $recipient): User => $recipient->user,
-                $this->audience->participantUsers($competition),
-            ),
+        [$users, $kind] = match (true) {
+            ! $comment->is_issuer => [$this->audience->issuerTeam($competition)->all(), 'question'],
+            $comment->parent_id === null => [$this->participantsAndInvitees($competition), 'announcement'],
+            $comment->isPublic() => [$this->participantsAndInvitees($competition), 'answer_public'],
+            default => [$this->recipients->members($thread->author_organization_id)->all(), 'answer_private'],
         };
 
+        return $this->sendComment($competition, $users, $kind, $comment->author_user_id);
+    }
+
+    /**
+     * A thread the issuer made public (FEEDBACK_R1 §9.2): `comment.created` with kind
+     * `answer_public` to every participant and invitee user.
+     */
+    public function commentThreadPublished(Comment $thread, ?int $actorUserId): int
+    {
+        return $this->sendComment($thread->competition, $this->participantsAndInvitees($thread->competition), 'answer_public', $actorUserId);
+    }
+
+    /**
+     * @param  iterable<User>  $users
+     */
+    private function sendComment(Competition $competition, iterable $users, string $kind, ?int $authorUserId): int
+    {
         $deliveries = [];
 
         foreach ($users as $user) {
-            if ($user->getKey() === $comment->author_user_id) {
+            if ($user->getKey() === $authorUserId) {
                 continue;
             }
 
@@ -277,7 +319,7 @@ final readonly class CompetitionNotifier
 
         return $this->dispatcher->send(
             NotificationType::CommentCreated,
-            $this->payload($competition, NotificationRoutes::competitionQa($competition)),
+            $this->payload($competition, NotificationRoutes::competitionQa($competition), ['kind' => $kind]),
             $deliveries,
         );
     }
@@ -309,6 +351,19 @@ final readonly class CompetitionNotifier
             ]),
             Delivery::toEach($this->audience->issuerTeam($competition)),
         );
+    }
+
+    /**
+     * Participant users, then the users of invitee organizations with an open invitation.
+     *
+     * @return list<User>
+     */
+    private function participantsAndInvitees(Competition $competition): array
+    {
+        return [
+            ...array_map(static fn (ParticipantRecipient $recipient): User => $recipient->user, $this->audience->participantUsers($competition)),
+            ...$this->audience->inviteeUsers($competition),
+        ];
     }
 
     /**

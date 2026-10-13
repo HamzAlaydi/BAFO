@@ -6,13 +6,16 @@ import 'package:bafo/core/theme/semantic_colors.dart';
 import 'package:bafo/core/theme/spacing.dart';
 import 'package:bafo/core/time/server_clock.dart';
 import 'package:bafo/features/competitions/domain/competition_status_visual.dart';
+import 'package:bafo/widgets/brand_chevron.dart';
 import 'package:bafo/widgets/status_pill.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Tender ↓ / auction ↑ with the rule («مناقصة · الأقل سعراً يفوز»). Both use
-/// the same neutral container: the glyph shows the direction, colour never
-/// does (SCREENS.md S2). The vertical arrows are never mirrored.
+/// Tender / auction with the rule («مناقصة · الأقل سعراً يفوز»), led by the
+/// logo chevron (FEEDBACK_R1.md §13.1): green down for a tender, red up for
+/// an auction. The container stays neutral and the text always names the
+/// direction, so colour is never the only signal. Chevrons are never
+/// mirrored.
 class DirectionChip extends StatelessWidget {
   const DirectionChip({required this.direction, this.showRule = true, super.key});
 
@@ -29,13 +32,13 @@ class DirectionChip extends StatelessWidget {
     final text = showRule && known
         ? '$label · ${l10n.competitionsDirectionRule(direction.wire)}'
         : label;
+    final chevron = directionChevron(direction);
     return StatusPill(
       label: text,
-      icon: switch (direction) {
-        Direction.tender => Icons.south_rounded,
-        Direction.auction => Icons.north_rounded,
-        Direction.unknown => Icons.swap_vert_rounded,
-      },
+      icon: chevron == null ? Icons.swap_vert_rounded : null,
+      leading: chevron == null
+          ? null
+          : BrandChevron(shape: chevron.shape, tone: chevron.tone, size: 14),
     );
   }
 }

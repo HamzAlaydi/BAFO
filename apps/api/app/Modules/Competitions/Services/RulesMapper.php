@@ -36,6 +36,7 @@ final class RulesMapper
         'bafo_duration_minutes' => 'rules.bafo_round.duration_minutes',
         'min_participants' => 'rules.min_participants',
         'result_publication' => 'rules.result_publication',
+        'issuer_live_visibility' => 'rules.issuer_live_visibility',
     ];
 
     /**
@@ -61,6 +62,8 @@ final class RulesMapper
         'bafo_duration_minutes' => null,
         'min_participants' => 2,
         'result_publication' => 'outcome_only',
+        // FEEDBACK_R1 §5.1: new competitions keep the issuer blind until the close.
+        'issuer_live_visibility' => 'blind_until_close',
     ];
 
     /**
@@ -74,7 +77,8 @@ final class RulesMapper
         $columns = [];
 
         foreach (['start_price_minor', 'reserve_price_minor', 'min_step_minor', 'min_step_bps', 'amount_granularity_minor',
-            'must_beat', 'rank_visibility', 'show_prices', 'final_window_minutes', 'min_participants', 'result_publication'] as $key) {
+            'must_beat', 'rank_visibility', 'show_prices', 'final_window_minutes', 'min_participants', 'result_publication',
+            'issuer_live_visibility'] as $key) {
             if (array_key_exists($key, $rules)) {
                 $columns[$key] = $rules[$key];
             }
@@ -156,6 +160,8 @@ final class RulesMapper
             ],
             'min_participants' => $competition->min_participants,
             'result_publication' => $competition->result_publication->value,
+            // FEEDBACK_R1 §5.2: not secret; participants and invitees see it too.
+            'issuer_live_visibility' => $competition->issuer_live_visibility->value,
         ];
     }
 

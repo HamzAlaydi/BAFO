@@ -99,6 +99,15 @@ class HomeAlertCard extends StatelessWidget {
       StatusTone tone,
       IconData icon,
     ) = switch (alert.code) {
+      // FEEDBACK_R1.md §7.1: information only (no purchase link on mobile).
+      HomeAlertCode.invitationsWaitingPlan => (
+        alert.count == null
+            ? l10n.homeAlertInvitationsWaitingPlanGeneric
+            : l10n.homeAlertInvitationsWaitingPlan(alert.count!),
+        l10n.invitationsPlanRequiredInfo,
+        StatusTone.warning,
+        Icons.mark_email_unread_outlined,
+      ),
       HomeAlertCode.subscriptionExpiring => (
         days == null
             ? l10n.homeAlertSubscriptionExpiringSoon

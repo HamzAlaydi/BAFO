@@ -193,7 +193,7 @@
     "overview": "Overview",
     "my_competitions": "My competitions",
     "participating": "Participating",
-    "vendors": "Vendors",
+    "vendors": "Supplier book",
     "team": "Team",
     "organization": "Organisation",
     "organization_link": "Organisation page: {name}",
@@ -313,7 +313,7 @@
     "already_participating": "Your organisation already takes part in this competition through another invitation.",
     "terms_not_accepted": "You must accept the competition terms.",
     "not_a_participant": "This page is available to joined participants only.",
-    "comments_closed": "Questions are closed.",
+    "comments_closed": "The Q&A room is closed.",
     "report_not_available": "The report is not available before the competition closes.",
     "results_not_available": "Results are not available before the close.",
     "offer_amount_invalid": "Enter a valid amount greater than zero.",
@@ -365,7 +365,12 @@
     "vendor_email_taken": "A vendor with this e-mail already exists.",
     "webhook_url_invalid": "The URL must use https and point to a public address.",
     "feature_disabled": "This feature is not available in this release.",
-    "feature_disabled_field": "This option is not available in this release."
+    "feature_disabled_field": "This option is not available in this release.",
+    "qa_closes_at_invalid": "Choose a time after now and within the allowed period.",
+    "results_hidden_until_close": "Results are available after the competition closes.",
+    "no_vendors_matched": "No matching suppliers left to invite.",
+    "vendor_tag_limit_reached": "You reached the tag limit.",
+    "plan_contact_only": "This plan is quote-based; request a quote from the enterprise page."
   },
   "auth": {
     "session_expired": "Your session has expired. Please sign in again.",
@@ -545,8 +550,10 @@
         "renew": "Renew",
         "view_plans": "View plans",
         "start_trial": "Start trial",
-        "complete_profile": "Complete"
-      }
+        "complete_profile": "Complete",
+        "view_invitations": "View invitations"
+      },
+      "invitations_waiting_plan": "You have {count} invitation waiting for a subscription | You have {count} invitations waiting for a subscription"
     }
   },
   "competitions": {
@@ -715,7 +722,8 @@
         "live_room": "Live room",
         "offers": "Offers log",
         "award": "Evaluation and award",
-        "my_offers": "My offers"
+        "my_offers": "My offers",
+        "report": "Report"
       },
       "countdown": {
         "opens": "Opens in",
@@ -736,11 +744,12 @@
         "extend": "Extend closing",
         "cancel": "Cancel competition",
         "delete": "Delete draft",
-        "award": "Evaluation and award"
+        "award": "Evaluation and award",
+        "edit_competition": "Edit competition"
       },
       "extend": {
         "title": "Extend the closing time",
-        "description": "Every participant is told the new time and the reason.",
+        "description": "Every participant and invitee is told the new time and the reason.",
         "current": "Current closing time:",
         "new_close": "New closing time",
         "new_close_hint": "At least 5 minutes after the current closing time, Riyadh time.",
@@ -749,7 +758,21 @@
         "reason_short": "Write a reason of at least {min} characters.",
         "min_error": "The earliest allowed time is {time}.",
         "confirm": "Extend closing",
-        "done": "Closing extended. Participants have been notified."
+        "done": "Closing extended; participants and invitees were notified.",
+        "reason_other_required": "Write the reason for the extension.",
+        "picks": {
+          "label": "Extend by",
+          "custom": "Custom",
+          "thirty_minutes": "+30 minutes",
+          "one_hour": "+1 hour",
+          "one_day": "+1 day"
+        },
+        "reason_chips": {
+          "label": "Quick reason",
+          "participants_asked": "Participants asked for more time",
+          "documents_updated": "Documents updated",
+          "other": "Other"
+        }
       },
       "cancel": {
         "title": "Cancel the competition",
@@ -858,7 +881,14 @@
         "live_fields": "While offers are open, only the title and description can change.",
         "rules_fixed": "Rules are fixed after publishing",
         "refused": "Fields that cannot change now: {fields}",
-        "saved": "Changes saved."
+        "saved": "Changes saved.",
+        "rules_locked_notice": "Rules (prices, improvement and what participants see) are locked after publishing to keep the competition fair. Participants and invitees are notified of any change.",
+        "extend_title": "Closing time",
+        "extend_body": "You can extend the closing time before and during the competition; participants and invitees are notified of the new time.",
+        "extend_action": "Extend closing",
+        "documents_title": "Documents",
+        "documents_hint_scheduled": "Add or remove documents before offers open.",
+        "documents_hint_live": "While offers are open, new documents are added as addenda and published documents cannot be removed."
       },
       "export": {
         "offer_log": "Export offers log",
@@ -993,7 +1023,8 @@
           "invitation_cutoff": "Joining closes",
           "close": "Close",
           "latest_close": "Latest possible close",
-          "invitation_cutoff_note": "Invitees cannot join after this time."
+          "invitation_cutoff_note": "Invitees cannot join after this time.",
+          "join_until_close_note": "Invitees can join until this time."
         },
         "issues": {
           "close_required": "Set the closing time before publishing.",
@@ -1018,7 +1049,9 @@
         "opens_at_field_hint": "Riyadh time. Example: next Sunday 9:00 AM.",
         "relative_close": "Closes {relative}: {deadline}",
         "join_deadline_title": "Joining deadline",
-        "join_deadline_hint": "Joining closes {minutes} minutes before the closing time. An invitee who has not joined by then cannot submit an offer, so send invitations early. The time is shown in the timeline."
+        "join_deadline_hint": "Joining closes {minutes} minutes before the closing time. An invitee who has not joined by then cannot submit an offer, so send invitations early. The time is shown in the timeline.",
+        "join_anytime_title": "Joining until closing",
+        "join_anytime_hint": "Invitees can join at any time until the competition closes, even after it has started, and this follows every extension."
       },
       "documents": {
         "intro": "“Before joining” documents are shown with the invitation. “After joining” documents are only for participants who joined."
@@ -1069,8 +1102,63 @@
       "participants": {
         "documents_title": "Optional documents",
         "documents_hint": "Specifications and terms sent with the invitation or shown after joining.",
-        "fees_title": "Participation fees"
+        "fees_title": "Cover participation fees"
       }
+    },
+    "report": {
+      "title": "Result report",
+      "views": {
+        "label": "Report view",
+        "summary": "Summary table",
+        "bars": "Bar chart",
+        "timeline": "Timeline"
+      },
+      "summary": {
+        "offers": "Offers received",
+        "with_offers": "Participants with offers",
+        "joined": "Joined",
+        "improvement": "Improvement on the start price",
+        "best_improvements": "Best offer improvements",
+        "extensions": "Extensions"
+      },
+      "table": {
+        "caption": "Final ranking",
+        "rank": "Rank",
+        "participant": "Participant",
+        "final_amount": "Final offer",
+        "first_amount": "First offer",
+        "improvement": "Improvement",
+        "offers": "Offers",
+        "reached_at": "Final offer time"
+      },
+      "awarded": "Awarded",
+      "empty": "No offers in this competition",
+      "show_data": "Show the data as a table",
+      "axis_unit": "Amounts in {currency}",
+      "bars": {
+        "title": "Final offers",
+        "order": {
+          "tender": "Best first: the lowest offer leads",
+          "auction": "Best first: the highest offer leads"
+        },
+        "bar_label": "Participant {alias} · {name}: {amount}, {best}"
+      },
+      "timeline": {
+        "title": "Offers over the competition",
+        "subtitle": "From opening to closing, Riyadh time",
+        "legend": "Participants in the chart",
+        "aria": "Line chart of each participant's offers over time",
+        "point_label": "{who}, {time}: {amount}",
+        "start_price": {
+          "tender": "Ceiling price",
+          "auction": "Opening price"
+        },
+        "time": "Time",
+        "amount": "Amount",
+        "truncated": "Many offers: the chart shows each participant's first and last offers and every offer that improved the best offer."
+      },
+      "not_available_title": "The report is available after closing",
+      "not_available_body": "Prices, rankings and charts appear once the competition closes."
     }
   },
   "invitations": {
@@ -1087,7 +1175,8 @@
       "register_cta": "Create your company account and join",
       "login_cta": "Sign in to join",
       "continue_signed_in": "Continue to join",
-      "claim_in_dashboard": "We kept your invitation. You can finish joining from the dashboard."
+      "claim_in_dashboard": "We kept your invitation. You can finish joining from the dashboard.",
+      "requires_subscription": "To accept this invitation your company needs an active BAFO subscription. You can start a free trial after creating your account."
     },
     "decline": {
       "open": "Decline the invitation",
@@ -1123,7 +1212,9 @@
         "cancelled": "This competition was cancelled.",
         "closed": "This competition is closed to new participants.",
         "generic": "Joining this competition is no longer possible."
-      }
+      },
+      "plan_required_title": "Joining requires an active subscription",
+      "plan_required_invited": "{issuer} invited you to this competition. To accept the invitation and enter the competition, your company needs an active BAFO subscription. Start the free trial or subscribe, then join before the competition closes."
     },
     "join": {
       "open": "Join the competition",
@@ -1132,7 +1223,8 @@
       "terms_link": "General competition terms",
       "accept": "I accept the competition terms",
       "confirm": "Confirm and join",
-      "joined": "You joined the competition"
+      "joined": "You joined the competition",
+      "timing_changes": "Changes to the competition timing may occur, so please follow your notifications."
     },
     "claim": {
       "title": "Link the invitation",
@@ -1169,7 +1261,7 @@
       "current_title": "Invitees",
       "rows_rejected": "No invitation was added. Fix the highlighted rows and try again.",
       "empty_title": "No invitations yet",
-      "empty_body": "Invite participants from suggestions, by e-mail or from your vendor directory.",
+      "empty_body": "Invite participants from suggestions, by e-mail or from your supplier book.",
       "empty_draft_body": "Invitations are kept with the draft and sent when you publish.",
       "filter_label": "Filter by invitation status",
       "filter_all": "All",
@@ -1238,8 +1330,8 @@
         "label": "Ways to add invitees",
         "tabs": {
           "suggestions": "Suggestions",
-          "email": "By e-mail",
-          "vendors": "Vendor directory"
+          "email": "E-mail",
+          "vendors": "Supplier book"
         },
         "search_organizations": "Search by organisation name",
         "category": "Category",
@@ -1256,9 +1348,9 @@
         "emails_hint": "Paste a list separated by commas, spaces or new lines. Example: a{'@'}co.sa, b{'@'}co.sa",
         "invalid_email": "(invalid address)",
         "invalid_count": "{count} invalid address | {count} invalid addresses",
-        "add_emails": "Add {count} address | Add {count} addresses",
-        "search_vendors": "Search your vendor directory",
-        "no_vendors": "No matching vendors in your directory",
+        "add_emails": "Add {count} e-mail | Add {count} e-mails",
+        "search_vendors": "Search your supplier book",
+        "no_vendors": "No matching suppliers in your book",
         "vendor_blocked": "Blocked",
         "duplicates_skipped": "Skipped {count} duplicate | Skipped {count} duplicates",
         "max_rows": "You can add up to {max} invitees at a time.",
@@ -1266,9 +1358,20 @@
         "name_label": "Recipient name (optional)",
         "cover_fees": "Cover fees",
         "remove_row": "Remove {label}",
-        "add_emails_reason": "Enter at least one valid e-mail address."
+        "add_emails_reason": "Enter at least one valid e-mail address.",
+        "groups_title": "Groups from your supplier book",
+        "group_tag": "Tag",
+        "group_specialty": "Specialty",
+        "invite_all": "Invite all",
+        "invite_all_count": "Invite all ({count})"
       },
       "add_reason": "Add at least one invitee with a valid e-mail address."
+    },
+    "join_deadline_until_close": "You can join until the competition closes",
+    "plan_cta": {
+      "start_trial": "Start the free trial",
+      "subscribe": "Subscribe now",
+      "ask_owner": "Ask your company's account owner to subscribe."
     }
   },
   "sponsorship": {
@@ -1357,7 +1460,10 @@
         "credit": "Credit",
         "expires": "Payment hold ends at",
         "pay": "Pay {amount}"
-      }
+      },
+      "cover_switch": "Cover participation fees for invitees",
+      "cover_switch_hint": "You pay the participation fee of each invitee without an active subscription ({price} excl. VAT each). Invitees with their own subscription are not charged. Unused passes are returned to you as credit after closing.",
+      "selected_kept": "Fees are currently covered for invitees chosen earlier."
     }
   },
   "organization": {
@@ -1586,6 +1692,10 @@
         "issued_competition": "Issued competition",
         "participation": "Ongoing participation"
       }
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Choose how BAFO looks on this device: light, dark or following your system setting."
     }
   },
   "notifications": {
@@ -1782,6 +1892,10 @@
         "choose": {
           "title": "Cover everyone or a selection",
           "body": "Choose which invitees you cover, and set a maximum number of passes."
+        },
+        "choose_core": {
+          "title": "Cover every invitee with one switch",
+          "body": "Turn on “Cover participation fees for invitees” when you create the competition or after publishing it, and each invitee without an active subscription is covered."
         },
         "badge": {
           "title": "The “Fees covered” badge",
@@ -2153,7 +2267,35 @@
       "feed": {
         "title": "Latest offers",
         "all": "Full offers log"
+      },
+      "blind": {
+        "title": "Offers are hidden until closing",
+        "body": "To keep the competition fair, prices, rankings and bidder identities stay hidden until closing. You see activity signals here; full results are revealed at closing.",
+        "counters": {
+          "offers": "Offers received",
+          "with_offers": "Participants with offers",
+          "joined": "Joined",
+          "online": "Online now",
+          "best_improvements": "Best offer improvements"
+        },
+        "activity_title": "Offer activity",
+        "activity_empty": "No offers yet",
+        "improved": "The best offer improved",
+        "not_improved": "New offer, best offer not improved"
       }
+    },
+    "signals": {
+      "became_leader": "Your offer is now the leading offer",
+      "kept_lead": "Offer received. You are still leading",
+      "lost_lead": "Another participant took the lead from you",
+      "offer_not_leading": "Offer received, but it is not the leading offer",
+      "best_improved": "The best offer improved",
+      "offer_no_improvement": "A new offer arrived without improving the best offer"
+    },
+    "feedback": {
+      "label": "Sounds and vibration",
+      "on_hint": "Sounds and vibration are on for this device. Press to mute them.",
+      "off_hint": "Sounds and vibration are muted on this device. Press to turn them on."
     }
   },
   "offers": {
@@ -2287,7 +2429,13 @@
       "improvement": "Improvement",
       "contact": "Contact",
       "cr": "CR"
-    }
+    },
+    "price_chevron": {
+      "best": "Best price",
+      "other": "Not the best price"
+    },
+    "hidden_bidder": "Participant (hidden until closing)",
+    "hidden_until_close": "Hidden until closing"
   },
   "bafo": {
     "rule": {
@@ -2445,7 +2593,7 @@
       "reply_label": "Follow-up to your question",
       "reply_submit": "Send",
       "reply_posted": "Your follow-up was sent.",
-      "closed_body": "Questions are accepted only while the competition is scheduled or open. You can still read earlier questions and answers.",
+      "closed_body": "New questions are not accepted now. You can still read earlier questions and answers.",
       "author": {
         "me": "You",
         "participant": "Participant {alias}"
@@ -2457,7 +2605,10 @@
         "body": "Ask a question and the issuer will answer it."
       },
       "load_more": "Load older questions",
-      "new_messages": "No new messages | 1 new message | {count} new messages"
+      "new_messages": "No new messages | 1 new message | {count} new messages",
+      "ask_hint_private": "The issuer sees your question. Others see it only if the issuer publishes the answer to everyone, and never with your company's name.",
+      "private_until_answered": "Your question stays private until the issuer publishes the answer to everyone.",
+      "open_until": "The Q&A room is open until {date}."
     },
     "closed": "Questions are closed",
     "empty": {
@@ -2465,20 +2616,59 @@
     },
     "issuer": {
       "empty_body": "Participants’ questions and your announcements appear here.",
-      "composer_label": "Post an announcement to every participant",
-      "composer_hint": "Every participant can read it. Up to 2000 characters.",
+      "composer_label": "Post an announcement to every participant and invitee",
+      "composer_hint": "Every participant and invitee sees it. Up to 2000 characters.",
       "publish": "Post announcement",
-      "published": "Announcement posted."
+      "published": "Announcement posted.",
+      "filter": {
+        "label": "Filter questions",
+        "unanswered": "Unanswered",
+        "unanswered_count": "Unanswered ({count})",
+        "all": "All"
+      },
+      "no_unanswered": "No unanswered questions",
+      "unanswered_badge": "Unanswered",
+      "answer": "Answer",
+      "answer_visibility": "Who sees the answer",
+      "answer_public": "Answer everyone (the question is published without the asker's name)",
+      "answer_public_hint": "Every participant and invitee sees the question and the answer; the asker shows as “A participant”.",
+      "answer_private": "Private answer to the asker",
+      "answer_private_hint": "The thread stays between you and the asker's company.",
+      "answered_public": "The answer was published to everyone.",
+      "answered_private": "The answer was sent to the asker.",
+      "publish_thread": "Publish to everyone",
+      "thread_published": "The question and its answers were published without the asker's name.",
+      "privacy_note": "Questions stay private until you answer them for everyone; the asker's name is never shown to others."
     },
     "author": {
-      "you": "You"
+      "you": "You",
+      "a_participant": "A participant",
+      "invitee": "Invitee"
     },
     "threads_label": "Questions",
     "reply": "Reply",
     "reply_label": "Your reply",
     "send_reply": "Send reply",
     "load_older": "Load older",
-    "new_messages": "{count} new message | {count} new messages"
+    "new_messages": "{count} new message | {count} new messages",
+    "closed_at": "The Q&A room closed on {date}.",
+    "visibility": {
+      "private": "Private",
+      "public": "Published to everyone"
+    },
+    "settings": {
+      "title": "Q&A room",
+      "description": "Participants and invitees can ask questions from publishing until the time you choose.",
+      "open_until": "The Q&A room stays open until:",
+      "until_close": "The competition closes (default)",
+      "until_date": "A set date",
+      "date_label": "Q&A closing time",
+      "date_hint": "Riyadh time, after now and up to {max}.",
+      "follows_close": "Closes with the competition and follows any extension:",
+      "after_now": "Choose a time after now.",
+      "max_error": "Choose a time after now and before {max}.",
+      "saved": "Q&A closing time saved."
+    }
   },
   "billing": {
     "title": "Subscription and billing",
@@ -2617,7 +2807,9 @@
         "seats_decrease": "Remove a seat",
         "seats_increase": "Add a seat",
         "quote_loading": "Calculating the price…"
-      }
+      },
+      "contact_price": "Priced to your needs",
+      "request_quote": "Request a quote"
     },
     "coupon": {
       "label": "Coupon or voucher code",
@@ -3198,9 +3390,9 @@
     }
   },
   "vendors": {
-    "title": "Vendors",
+    "title": "Supplier book",
     "subtitle": "Your organisation's directory of the companies you invite to competitions, with their references in your systems.",
-    "caption": "Vendor directory",
+    "caption": "Supplier book",
     "linked": "On BAFO",
     "refs_count": "No external references | {count} external reference | {count} external references",
     "categories_more": "+{count} more",
@@ -3223,7 +3415,9 @@
       "status": "Status",
       "source": "Source",
       "notes": "Notes",
-      "actions": "Actions"
+      "actions": "Actions",
+      "specialties": "Specialties (platform categories)",
+      "tags": "Your own tags"
     },
     "statuses": {
       "active": "Active",
@@ -3254,15 +3448,17 @@
       "restore": "Restore"
     },
     "drawer": {
-      "create_title": "Add vendor",
-      "edit_title": "Edit vendor",
-      "description": "These details are used to invite the vendor to your competitions.",
-      "submit_create": "Add vendor",
+      "create_title": "Add supplier",
+      "edit_title": "Edit supplier",
+      "description": "These details are used to invite the supplier to your competitions.",
+      "submit_create": "Add supplier",
       "submit_edit": "Save changes",
       "sections": {
-        "identity": "Vendor details",
+        "identity": "Supplier details",
         "contact": "Contact",
-        "classification": "Region and categories"
+        "classification": "Region and categories",
+        "specialties": "Specialties and tags",
+        "more": "More details"
       }
     },
     "refs": {
@@ -3304,6 +3500,67 @@
     "no_results": {
       "title": "No matching vendors",
       "body": "Try other search words or filters."
+    },
+    "book": {
+      "title": "Supplier book",
+      "subtitle": "Organise your suppliers by specialty and your own tags, and invite a whole group to a competition in one click.",
+      "caption": "Suppliers in your book",
+      "add": "Add supplier",
+      "search": "Search by name, contact, e-mail or phone",
+      "filters_label": "Filter the supplier book",
+      "select_column": "Select",
+      "select_row": "Select {name}",
+      "select_page": "Select the suppliers on this page",
+      "selected": "{count} supplier selected | {count} suppliers selected",
+      "invite_selected": "Invite to a competition…",
+      "invite_group": "Invite this group to a competition…",
+      "clear_selection": "Clear selection",
+      "empty_title": "Your supplier book is empty",
+      "empty_body": "Add your suppliers by hand or import them from a CSV or Excel file, then group them by specialty and tags to invite them quickly.",
+      "contact_column": "Contact",
+      "groups_column": "Specialties and tags"
+    },
+    "tags": {
+      "manage": "Manage tags",
+      "manage_short": "Manage",
+      "manage_title": "Your tags",
+      "manage_body": "Group suppliers your own way, such as “Electrical” or “Approved suppliers”.",
+      "new_label": "New tag",
+      "add": "Add tag",
+      "placeholder": "Type a tag and press Enter",
+      "hint": "Pick an existing tag or type a new one and press Enter.",
+      "new_badge": "(new)",
+      "remove": "Remove tag {name}",
+      "rename": "Rename {name}",
+      "rename_label": "New name for tag {name}",
+      "delete": "Delete tag {name}",
+      "delete_title": "Delete tag",
+      "delete_body": "The tag “{name}” is removed from every supplier; the suppliers stay in the book.",
+      "delete_confirm": "Delete tag",
+      "deleted": "Tag “{name}” deleted.",
+      "empty": "No tags yet",
+      "rail_empty": "Add tags when you edit a supplier, or from “Manage”.",
+      "count": "{count} supplier | {count} suppliers",
+      "max_per_vendor": "A supplier can have at most {max} tags.",
+      "max_new": "You can create at most {max} new tags per save."
+    },
+    "invite": {
+      "title": "Invite to a competition",
+      "description": "Choose the competition to invite the suppliers to.",
+      "description_count": "Choose the competition to invite {count} supplier to. | Choose the competition to invite {count} suppliers to.",
+      "competition_label": "Competition",
+      "hint": "Suppliers already invited and blocked suppliers are skipped automatically.",
+      "confirm": "Invite",
+      "done_title": "Invitations added",
+      "result": "{created} added, {skipped} skipped",
+      "no_competitions": "No draft, scheduled or live competitions",
+      "create_competition": "Create a competition"
+    },
+    "import": {
+      "title": "Import suppliers",
+      "description": "Add your suppliers in one go from a CSV or Excel file, from your system or any list you own.",
+      "template_body": "Fill in the template: name and e-mail are required; you can add the phone, contact name, specialties and tags (separated by semicolons), CR number, city and notes. An existing supplier is updated when its e-mail matches.",
+      "back_to_book": "Back to the supplier book"
     }
   },
   "rules": {
@@ -3333,7 +3590,7 @@
     },
     "advanced": {
       "title": "Advanced settings",
-      "hint": "Optional. Auto-extend, the minimum improvement and what participants see.",
+      "hint": "Optional. The improvement rule, the minimum improvement and auto-extend.",
       "errors_inside": "{count} errors inside | 1 error inside | {count} errors inside"
     },
     "sealed_note": "In a sealed competition each participant submits one sealed offer, revisable until closing. No standing or prices are shown.",
@@ -3354,7 +3611,7 @@
         "auction": "Minimum increment"
       },
       "hint": "How much each new offer must improve by.",
-      "none": "None",
+      "none": "No minimum",
       "amount": "Amount",
       "percent": "Percentage",
       "amount_label": "Improvement amount",
@@ -3429,7 +3686,8 @@
       "min_participants_range": "From {min} to {max}.",
       "start_price_required": "An opening price is required before publishing an auction.",
       "whole_number": "Enter a whole number.",
-      "percent_format": "Enter a percentage with at most 2 decimals."
+      "percent_format": "Enter a percentage with at most 2 decimals.",
+      "prices_need_rank": "To show prices, choose to show the rank or the leading status."
     },
     "preview": {
       "title": "Rules summary",
@@ -3481,7 +3739,9 @@
       "result_outcome_and_amount": "The outcome is published with the awarded amount.",
       "granularity_riyals": "Amounts in whole riyals.",
       "granularity_halalas": "Amounts with halalas.",
-      "server_time": "Offers are timed on receipt by the BAFO server. Prices exclude VAT."
+      "server_time": "Offers are timed on receipt by the BAFO server. Prices exclude VAT.",
+      "issuer_blind": "You will not see prices, rankings or bidder identities before closing; you will see activity signals only.",
+      "timing_changes": "Changes to the competition timing may occur, so please follow your notifications."
     },
     "tiers": {
       "legend": "Rules preset",
@@ -3497,6 +3757,111 @@
       "customised_note": "Some rules differ from the preset.",
       "none": "There are no presets for this type. The default rules apply and you can adjust them."
     },
-    "price_example": "Example: 125,000.00"
+    "price_example": "Example: 125,000.00",
+    "participants_see": {
+      "title": "What participants see during the competition",
+      "rank_legend": "Participant standing",
+      "options": {
+        "full": {
+          "title": "Their full rank",
+          "hint": "Each participant sees their rank, e.g. 2nd of 5."
+        },
+        "leading_flag": {
+          "title": "Only whether they are leading",
+          "hint": "Each participant only knows whether their offer is leading."
+        },
+        "none": {
+          "title": "Nothing",
+          "hint": "Each participant sees only their own offer."
+        }
+      },
+      "prices_label": "Show competitors' prices",
+      "prices_hint": "Participants see the leading price; with full rank they also see the price list under alias numbers, without names.",
+      "prices_need_rank": "Choose to show the rank or the leading status first to show prices.",
+      "must_beat_changed": "The improvement rule changed to “beat your own offer” because prices are hidden.",
+      "best_needs_rank": "Needs the rank or the leading status to be shown, because it reveals the leading price.",
+      "issuer_label": "What you see during the competition",
+      "issuer_blind": "What you see: prices and rankings stay hidden from you until closing.",
+      "issuer_live_hint": "You will see prices, rankings and bidder identities live during the competition.",
+      "issuer_options": {
+        "blind_until_close": "Hidden until closing (recommended)",
+        "live": "Live during the competition"
+      },
+      "locked_after_publish": "These settings are locked after publishing to keep the competition fair."
+    }
+  },
+  "enterprise": {
+    "meta": {
+      "title": "BAFO for enterprise and semi-government entities",
+      "description": "Request a quote for BAFO's enterprise and semi-government plan: custom settings and features, staff training, dedicated support and ERP integration."
+    },
+    "hero": {
+      "eyebrow": "Enterprise and semi-government",
+      "title": "BAFO for enterprise and semi-government entities",
+      "subtitle": "Custom settings and features, staff training and dedicated support. Priced to your needs: tell us about your procurement and we will prepare a quote.",
+      "features_label": "What the enterprise plan includes"
+    },
+    "features": {
+      "custom": "Custom settings and extra features for your needs",
+      "training": "Training for your procurement team",
+      "support": "Dedicated technical support and account manager",
+      "users": "As many users as you need",
+      "erp": "ERP integration"
+    },
+    "form": {
+      "title": "Request a quote",
+      "subtitle": "Every field is optional except the e-mail; the more you tell us, the more precise the quote.",
+      "optional": "{label} (optional)",
+      "groups": {
+        "contact": "Contact details",
+        "size": "Procurement size",
+        "systems": "Systems and timeline"
+      },
+      "fields": {
+        "company_name": "Organisation name",
+        "contact_name": "Contact person",
+        "email": "E-mail",
+        "phone": "Mobile number",
+        "procurement_staff_count": "Procurement staff",
+        "users_count": "Expected users",
+        "procurement_value": "Procurement value",
+        "active_suppliers_count": "Active suppliers",
+        "approved_suppliers_count": "Approved suppliers",
+        "budget": "Budget for the new system",
+        "erp_system": "ERP in use",
+        "erp_other": "System name",
+        "timeline": "Timeline",
+        "message": "Your message"
+      },
+      "period": {
+        "label": "Period",
+        "annual": "Annual",
+        "monthly": "Monthly"
+      },
+      "budget_hint": "In SAR, excluding VAT.",
+      "erp_options": {
+        "sap": "SAP",
+        "oracle": "Oracle",
+        "microsoft_dynamics": "Microsoft Dynamics",
+        "odoo": "Odoo",
+        "other": "Other",
+        "none": "None"
+      },
+      "timeline_options": {
+        "asap": "Immediately",
+        "within_3_months": "Within 3 months",
+        "within_6_months": "Within 6 months",
+        "within_12_months": "Within 12 months",
+        "exploring": "Exploring options"
+      },
+      "message_hint": "Tell us about your needs or any feature that matters to you, up to 5000 characters.",
+      "count_invalid": "Enter a whole number from 0 to 100000.",
+      "message_too_long": "The message is longer than {max} characters.",
+      "privacy": "We use these details only to contact you about your request.",
+      "submit": "Send request",
+      "sent_title": "Thank you. We will contact you within two business days.",
+      "sent_body": "We sent a confirmation with a summary of your request to your e-mail.",
+      "back_home": "Back to the home page"
+    }
   }
 }

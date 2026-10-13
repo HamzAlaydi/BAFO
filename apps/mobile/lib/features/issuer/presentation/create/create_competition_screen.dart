@@ -272,21 +272,38 @@ class _WizardState extends State<_Wizard> {
         onTouched: cubit.touch,
         fieldKeys: _fieldKeys,
       ),
-      CreateStep.schedule => DraftFormFields(
-        key: const ValueKey('schedule'),
-        section: DraftFormSection.schedule,
-        initial: state.form,
-        form: state.form,
-        lookups: state.lookups,
-        problems: state.problems,
-        serverErrors: state.serverErrors,
-        granularityMinor: preset?.rules.amountGranularityMinor ?? 100,
-        publishAt: clock.now(),
-        rulesForPreview: preset?.rules,
-        showReserve: showReserve,
-        onChanged: cubit.update,
-        onTouched: cubit.touch,
-        fieldKeys: _fieldKeys,
+      CreateStep.schedule => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DraftFormFields(
+            key: const ValueKey('schedule'),
+            section: DraftFormSection.schedule,
+            initial: state.form,
+            form: state.form,
+            lookups: state.lookups,
+            problems: state.problems,
+            serverErrors: state.serverErrors,
+            granularityMinor: preset?.rules.amountGranularityMinor ?? 100,
+            publishAt: clock.now(),
+            rulesForPreview: preset == null
+                ? null
+                : state.form.visibilityRules(preset),
+            showReserve: showReserve,
+            onChanged: cubit.update,
+            onTouched: cubit.touch,
+            fieldKeys: _fieldKeys,
+          ),
+          // FEEDBACK_R1.md §5.3 (items 11 and Q0), pre-filled by the tier.
+          if (preset != null) ...[
+            const SizedBox(height: BafoSpacing.xl),
+            ParticipantVisibilityCard(
+              form: state.form,
+              preset: preset,
+              onRank: cubit.setRankVisibility,
+              onShowPrices: cubit.setShowPrices,
+            ),
+          ],
+        ],
       ),
       CreateStep.review => _ReviewStep(state: state, showReserve: showReserve),
     };
@@ -461,7 +478,10 @@ class _TypeStep extends StatelessWidget {
       icon: tierIcon(preset.tier),
       title: preset.name,
       subtitle: preset.description,
-      badge: preset.tier == PresetTier.standard
+      // §5.3: a tier whose visibility was changed on M36 reads «مخصّص».
+      badge: form.presetCode == preset.code && form.visibilityCustomised(preset)
+          ? l10n.issuerVisibilityCustom
+          : preset.tier == PresetTier.standard
           ? l10n.issuerPresetTierRecommended
           : null,
       chips: chips
@@ -488,6 +508,16 @@ class _TypeStep extends StatelessWidget {
             icon: direction == Direction.tender
                 ? Icons.south_rounded
                 : Icons.north_rounded,
+            // The logo chevrons (FEEDBACK_R1.md §13.1).
+            leading: BrandChevron(
+              shape: direction == Direction.tender
+                  ? ChevronShape.down
+                  : ChevronShape.up,
+              tone: direction == Direction.tender
+                  ? ChevronTone.green
+                  : ChevronTone.red,
+              size: 24,
+            ),
             title: l10n.competitionsDirectionLabel(direction.wire),
             subtitle:
                 '${l10n.competitionsDirectionRule(direction.wire)} · '
@@ -643,11 +673,15 @@ class ChoiceCard extends StatelessWidget {
     this.chips = const [],
     this.enabled = true,
     this.disabledReason,
+    this.leading,
     super.key,
   });
 
   final bool selected;
   final IconData icon;
+
+  /// Replaces [icon] (e.g. a brand chevron).
+  final Widget? leading;
   final String title;
   final String? subtitle;
 
@@ -694,7 +728,7 @@ class ChoiceCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Direction glyphs are never mirrored (S1).
-                  Icon(icon, color: scheme.onSurface),
+                  leading ?? Icon(icon, color: scheme.onSurface),
                   const SizedBox(width: BafoSpacing.md),
                   Expanded(
                     child: Column(
@@ -876,6 +910,19 @@ class _ReviewStep extends StatelessWidget {
                   l10n.competitionsScheduleClosesAt,
                   date(form.scheduledCloseAt),
                 ),
+                if (preset != null)
+                  KeyValue(
+                    l10n.issuerVisibilityTitle,
+                    [
+                      rankVisibilityLabel(
+                        l10n,
+                        form.effectiveRankVisibility(preset),
+                      ),
+                      form.effectiveShowPrices(preset)
+                          ? l10n.issuerVisibilityPricesShown
+                          : l10n.issuerVisibilityPricesHidden,
+                    ].join(' · '),
+                  ),
               ],
             ),
           ],
@@ -922,6 +969,132 @@ class _ReviewCard extends StatelessWidget {
           ),
           const SizedBox(height: BafoSpacing.sm),
           ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// The M36 label of a rank visibility (FEEDBACK_R1.md §5.3).
+String rankVisibilityLabel(AppLocalizations l10n, RankVisibility value) =>
+    switch (value) {
+      RankVisibility.full => l10n.issuerVisibilityRankFull,
+      RankVisibility.none => l10n.issuerVisibilityNone,
+      RankVisibility.leadingFlag ||
+      RankVisibility.unknown => l10n.issuerVisibilityLeadingFlag,
+    };
+
+/// «ما يراه المتنافسون أثناء المنافسة» (FEEDBACK_R1.md §5.3): three radio
+/// choices for the rank, the prices switch (disabled with its reason while
+/// the rank is hidden, R22), the must-beat note (R3) and what the issuer
+/// sees (blind until close).
+class ParticipantVisibilityCard extends StatelessWidget {
+  const ParticipantVisibilityCard({
+    required this.form,
+    required this.preset,
+    required this.onRank,
+    required this.onShowPrices,
+    super.key,
+  });
+
+  final CompetitionDraftForm form;
+  final Preset preset;
+  final ValueChanged<RankVisibility> onRank;
+  final ValueChanged<bool> onShowPrices;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final rank = form.effectiveRankVisibility(preset);
+    final prices = form.effectiveShowPrices(preset);
+    final pricesAllowed = rank != RankVisibility.none;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return BafoCard(
+      key: const Key('create.visibility'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              l10n.issuerVisibilityTitle,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(height: BafoSpacing.sm),
+          RadioGroup<RankVisibility>(
+            groupValue: rank,
+            onChanged: (value) {
+              if (value != null) onRank(value);
+            },
+            child: Column(
+              children: [
+                for (final (value, title, hint) in [
+                  (
+                    RankVisibility.full,
+                    l10n.issuerVisibilityRankFull,
+                    l10n.issuerVisibilityRankFullHint,
+                  ),
+                  (
+                    RankVisibility.leadingFlag,
+                    l10n.issuerVisibilityLeadingFlag,
+                    l10n.issuerVisibilityLeadingFlagHint,
+                  ),
+                  (
+                    RankVisibility.none,
+                    l10n.issuerVisibilityNone,
+                    l10n.issuerVisibilityNoneHint,
+                  ),
+                ])
+                  RadioListTile<RankVisibility>(
+                    key: ValueKey('create.visibility.${value.wire}'),
+                    value: value,
+                    contentPadding: EdgeInsetsDirectional.zero,
+                    title: Text(title),
+                    subtitle: Text(hint),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(),
+          SwitchListTile(
+            key: const Key('create.visibility.prices'),
+            contentPadding: EdgeInsetsDirectional.zero,
+            value: prices,
+            onChanged: pricesAllowed ? onShowPrices : null,
+            title: Text(l10n.issuerVisibilityShowPrices),
+            subtitle: Text(
+              pricesAllowed
+                  ? l10n.issuerVisibilityShowPricesHint
+                  : l10n.issuerVisibilityPricesNeedRank,
+            ),
+          ),
+          if (form.mustBeatSwitched(preset)) ...[
+            const SizedBox(height: BafoSpacing.sm),
+            InfoNotice(
+              key: const Key('create.visibility.mustBeat'),
+              tone: StatusTone.info,
+              message: l10n.issuerVisibilityMustBeatChanged,
+            ),
+          ],
+          const SizedBox(height: BafoSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.visibility_off_outlined,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: BafoSpacing.sm),
+              Expanded(
+                child: Text(l10n.issuerVisibilityIssuerNote, style: muted),
+              ),
+            ],
+          ),
         ],
       ),
     );

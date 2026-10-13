@@ -8,7 +8,7 @@ use Tests\Support\Billing\Billing;
 
 beforeEach(fn () => Billing::plans());
 
-it('lists the active plans for guests, custom last, in the request locale', function () {
+it('lists the active plans for guests, custom then enterprise last, in the request locale', function () {
     Plan::query()->where('code', 'plus')->update(['is_active' => false]);
 
     $response = $this->getJson('/api/app/v1/plans', ['Accept-Language' => 'en'])
@@ -17,7 +17,7 @@ it('lists the active plans for guests, custom last, in the request locale', func
             'annual_price_minor', 'monthly_list_price_minor', 'annual_list_price_minor', 'is_custom', 'is_featured', 'currency', 'vat_rate_bp']],
             'meta' => ['server_time']]);
 
-    expect($response->json('data.*.code'))->toBe(['single', 'pro', 'custom'])
+    expect($response->json('data.*.code'))->toBe(['single', 'pro', 'custom', 'enterprise'])
         ->and($response->json('data.1'))->toMatchArray([
             'name' => 'Pro', 'seats' => 3, 'monthly_price_minor' => 150_000, 'annual_price_minor' => 1_500_000,
             'monthly_list_price_minor' => 300_000, 'is_featured' => true, 'currency' => 'SAR', 'vat_rate_bp' => 1500,

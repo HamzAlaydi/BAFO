@@ -42,6 +42,25 @@ export function makeCustomPlan(overrides: Partial<Plan> = {}): Plan {
   })
 }
 
+/** FEEDBACK_R1 §11.2: the contact-only enterprise plan (no prices or seats; «اطلب عرض سعر»). */
+export function makeEnterprisePlan(overrides: Partial<Plan> = {}): Plan {
+  return makePlan({
+    id: '01j9plan0000000000000enter',
+    code: 'enterprise',
+    name: 'الشركات الكبرى والجهات شبه الحكومية',
+    description: 'إعدادات وميزات مخصّصة، وتدريب لفريقكم، ودعم فني مخصّص. السعر حسب احتياجكم.',
+    features: ['إعدادات مخصّصة وميزات إضافية حسب احتياجكم', 'تدريب فريق المشتريات على المنصة'],
+    seats: null,
+    monthly_price_minor: null,
+    annual_price_minor: null,
+    monthly_list_price_minor: null,
+    annual_list_price_minor: null,
+    is_featured: false,
+    is_contact_only: true,
+    ...overrides,
+  })
+}
+
 export function makeCustomQuote(overrides: Partial<CustomQuote> = {}): CustomQuote {
   const seats = overrides.seats ?? 6
   return {

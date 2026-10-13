@@ -11,8 +11,10 @@ import type { CompetitionTeaser } from '~/types/api/competitions'
  * `embedded`: inside the competition detail (W14 invitee view), whose header already shows the
  * issuer, reference, title, chips, category, region, the fees-covered badge and the join countdown,
  * only the rest is shown.
+ *
+ * A join deadline equal to the close reads «يمكنك الانضمام حتى إغلاق المنافسة» (FEEDBACK_R1 §7.2).
  */
-defineProps<{
+const props = defineProps<{
   competition: CompetitionTeaser
   joinDeadline?: string | null
   maskedEmail?: string | null
@@ -22,6 +24,8 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
+const untilClose = computed(() => joinsUntilClose(props.joinDeadline, props.competition.schedule.effective_close_at))
+const deadlineLabel = computed(() => (untilClose.value ? t('invitations.join_deadline_until_close') : t('invitations.landing.join_before')))
 </script>
 
 <template>
@@ -94,7 +98,7 @@ const { t } = useI18n()
       </div>
       <div v-if="joinDeadline && !embedded">
         <dt class="text-fg-muted">
-          {{ t('invitations.landing.join_before') }}
+          {{ deadlineLabel }}
         </dt>
         <dd class="mt-0.5 flex flex-col gap-0.5 font-semibold text-fg">
           <UiDateTime
@@ -104,7 +108,7 @@ const { t } = useI18n()
           <UiCountdown
             :ends-at="joinDeadline"
             size="sm"
-            :label="t('invitations.landing.join_before')"
+            :label="deadlineLabel"
           />
         </dd>
       </div>

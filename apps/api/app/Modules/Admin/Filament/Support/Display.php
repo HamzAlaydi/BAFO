@@ -27,9 +27,9 @@ final class Display
      * @var array<string, list<string>>
      */
     private const array COLORS = [
-        'success' => ['active', 'succeeded', 'cleared', 'reported', 'awarded', 'joined', 'issued', 'published', 'completed', 'ready', 'synced', 'settled', 'live', 'running'],
+        'success' => ['active', 'succeeded', 'cleared', 'reported', 'awarded', 'joined', 'issued', 'published', 'completed', 'ready', 'synced', 'settled', 'live', 'running', 'won'],
         'warning' => ['pending', 'pending_payment', 'pending_verification', 'scheduled', 'draft', 'sent', 'viewed', 'invited', 'closed', 'bafo_round', 'new', 'reserved', 'processing', 'queued', 'upcoming'],
-        'danger' => ['failed', 'rejected', 'cancelled', 'suspended', 'revoked', 'expired', 'declined', 'disabled', 'deleted', 'inactive', 'refunded', 'void', 'not_awarded'],
+        'danger' => ['failed', 'rejected', 'cancelled', 'suspended', 'revoked', 'expired', 'declined', 'disabled', 'deleted', 'inactive', 'refunded', 'void', 'not_awarded', 'lost'],
     ];
 
     public static function money(?int $minor): ?string

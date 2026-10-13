@@ -274,8 +274,8 @@ describe('POST /competitions/{competition}/extend (§7.17)', function (): void {
             ->assertJsonPath('details.min_new_close_at', fn (?string $v): bool => $v !== null);
     });
 
-    it('returns 409 unless live, and 422 on a short reason', function (): void {
-        $competition = Competition::factory()->scheduled()->create(['organization_id' => $this->org->id, 'created_by_user_id' => $this->owner->id]);
+    it('returns 409 unless scheduled or live (FEEDBACK_R1 §8.2), and 422 on a short reason', function (): void {
+        $competition = Competition::factory()->closed()->create(['organization_id' => $this->org->id, 'created_by_user_id' => $this->owner->id]);
         Fixtures::signIn($this->owner);
 
         $this->postJson("/api/app/v1/competitions/{$competition->public_id}/extend", [

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Admin\Support;
 
 use App\Modules\Billing\Enums\EInvoiceStatus;
+use App\Modules\Billing\Enums\LeadStatus;
 use App\Modules\Billing\Enums\PaymentStatus;
 use App\Modules\Billing\Enums\SponsorshipStatus;
 use App\Modules\Billing\Enums\SubscriptionStatus;
 use App\Modules\Billing\Models\CompetitionSponsorship;
+use App\Modules\Billing\Models\EnterpriseLead;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Models\Subscription;
@@ -40,6 +42,12 @@ final class PlatformMetrics
             ->where('starts_at', '<=', $now)
             ->where('ends_at', '>', $now)
             ->count();
+    }
+
+    /** FEEDBACK_R1 §16: request-a-quote leads nobody has worked yet. */
+    public function newLeads(): int
+    {
+        return EnterpriseLead::query()->where('status', LeadStatus::New->value)->count();
     }
 
     public function liveCompetitions(): int

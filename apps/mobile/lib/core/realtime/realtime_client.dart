@@ -31,6 +31,9 @@ abstract final class RealtimeEvents {
   static const String offerAccepted = 'offer.accepted';
   static const String competitionUpdated = 'competition.updated';
   static const String commentCreated = 'comment.created';
+
+  /// A Q&A thread changed visibility (FEEDBACK_R1.md §9.2): refetch.
+  static const String qaChanged = 'qa.changed';
   static const String invitationUpdated = 'invitation.updated';
   static const String notificationCreated = 'notification.created';
   static const String unreadCount = 'notifications.unread_count';

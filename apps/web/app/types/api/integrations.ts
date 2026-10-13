@@ -16,6 +16,16 @@ export interface ExternalRef {
 export type VendorStatus = 'active' | 'blocked' | 'archived'
 export type VendorSource = 'web' | 'api' | 'import'
 
+/** The issuer's own label for suppliers (FEEDBACK_R1 §10.2), unique per organisation. */
+export interface VendorTag {
+  id: Ulid
+  name: string
+  vendors_count: number
+  created_at: IsoDateTime
+}
+
+export type VendorTagRef = Pick<VendorTag, 'id' | 'name'>
+
 export interface Vendor {
   id: Ulid
   name: string
@@ -28,6 +38,8 @@ export interface Vendor {
   region: Region | null
   city: string | null
   categories: Category[]
+  /** FEEDBACK_R1 §10.2. Absent from older servers. */
+  tags?: VendorTagRef[]
   status: VendorStatus
   linked_organization: OrganizationSummary | null
   source: VendorSource
@@ -40,7 +52,10 @@ export interface Vendor {
 export interface VendorListQuery extends PageQuery {
   q?: string
   status?: VendorStatus
-  category_id?: Ulid
+  /** Any-of (sent as a comma list). */
+  category_id?: Ulid | Ulid[]
+  /** Any-of (sent as a comma list), FEEDBACK_R1 §10.2. */
+  tag_id?: Ulid | Ulid[]
   region_id?: Ulid
 }
 
@@ -55,6 +70,10 @@ export interface VendorInput {
   region_id?: Ulid | null
   city?: string | null
   category_ids?: Ulid[]
+  /** The organisation's existing tags. */
+  tag_ids?: Ulid[]
+  /** Tag names created on the fly (≤ 10 per call). */
+  new_tags?: string[]
   status?: Exclude<VendorStatus, 'archived'>
   notes?: string | null
   external_refs?: Array<{ system: string, type: string, id: string, number?: string | null, url?: string | null }>

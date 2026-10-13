@@ -5,6 +5,7 @@ import 'package:bafo/core/api/api_client.dart';
 import 'package:bafo/core/api/app_gate.dart';
 import 'package:bafo/core/config/app_config.dart';
 import 'package:bafo/core/config/app_config_cubit.dart';
+import 'package:bafo/core/feedback/live_feedback_service.dart';
 import 'package:bafo/core/files/file_download_service.dart';
 import 'package:bafo/core/l10n/l10n.dart';
 import 'package:bafo/core/l10n/locale_cubit.dart';
@@ -19,6 +20,7 @@ import 'package:bafo/core/router/deep_link_router.dart';
 import 'package:bafo/core/session/session_cubit.dart';
 import 'package:bafo/core/storage/preferences_store.dart';
 import 'package:bafo/core/theme/theme.dart';
+import 'package:bafo/core/theme/theme_cubit.dart';
 import 'package:bafo/core/time/server_clock.dart';
 import 'package:bafo/features/auth/data/auth_repository.dart';
 import 'package:bafo/features/auth/data/legal_repository.dart';
@@ -78,10 +80,7 @@ class _BafoAppState extends State<BafoApp> {
     _pushOpened = _deps.push.onMessageOpenedApp.listen(
       (message) => unawaited(_deepLinks.openPush(message)),
     );
-    _lifecycle = AppLifecycleListener(
-      onResume: _resumed,
-      onHide: _hidden,
-    );
+    _lifecycle = AppLifecycleListener(onResume: _resumed, onHide: _hidden);
   }
 
   /// Paused / hidden: realtime drops after 30 s (the OS would anyway).
@@ -168,6 +167,7 @@ class _BafoAppState extends State<BafoApp> {
           value: repos.notifications,
         ),
         RepositoryProvider<DevicesRepository>.value(value: repos.devices),
+        RepositoryProvider<LiveFeedbackService>.value(value: deps.liveFeedback),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -177,31 +177,53 @@ class _BafoAppState extends State<BafoApp> {
           BlocProvider<AppConfigCubit>.value(value: deps.appConfig),
           BlocProvider<NetworkStatusCubit>.value(value: deps.network),
           BlocProvider<UnreadCountCubit>.value(value: deps.unread),
+          BlocProvider<ThemeCubit>.value(value: deps.theme),
         ],
         child: BlocBuilder<LocaleCubit, Locale>(
-          builder: (context, locale) => MaterialApp.router(
-            onGenerateTitle: (context) => context.l10n.appName,
-            debugShowCheckedModeBanner: false,
-            routerConfig: _router,
-            builder: (context, child) => AnnotatedRegion(
-              // System bar icons for screens without an app bar (login).
-              value: BafoTheme.systemBarsOn(Theme.of(context).brightness),
-              child: _OfflineFrame(child: child ?? const SizedBox.shrink()),
-            ),
+          builder: (context, locale) => _ThemedApp(
             locale: locale,
-            supportedLocales: AppLocales.supported,
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
-            ],
-            theme: BafoTheme.light(locale.languageCode),
-            darkTheme: BafoTheme.dark(locale.languageCode),
-            // SCREENS.md CD11: mobile is light-only in v1.
-            themeMode: ThemeMode.light,
+            builder: (themeMode) => MaterialApp.router(
+              onGenerateTitle: (context) => context.l10n.appName,
+              debugShowCheckedModeBanner: false,
+              routerConfig: _router,
+              builder: (context, child) => AnnotatedRegion(
+                // System bar icons for screens without an app bar (login).
+                value: BafoTheme.systemBarsOn(Theme.of(context).brightness),
+                child: _OfflineFrame(child: child ?? const SizedBox.shrink()),
+              ),
+              locale: locale,
+              supportedLocales: AppLocales.supported,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              theme: BafoTheme.light(locale.languageCode),
+              darkTheme: BafoTheme.dark(locale.languageCode),
+              themeMode: themeMode,
+            ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Applies the appearance (M62, FEEDBACK_R1.md §13.4): the [ThemeCubit]
+/// choice while `features.flags.dark_mode` is on; light otherwise (the
+/// pre-round behaviour, SCREENS.md CD11).
+class _ThemedApp extends StatelessWidget {
+  const _ThemedApp({required this.locale, required this.builder});
+
+  final Locale locale;
+  final Widget Function(ThemeMode themeMode) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final darkMode = context.select<AppConfigCubit, bool>(
+      (cubit) => cubit.state.config?.flags.enabled(Feature.darkMode) ?? false,
+    );
+    final choice = context.watch<ThemeCubit>().state;
+    return builder(darkMode ? choice.themeMode : ThemeMode.light);
   }
 }
 

@@ -1,0 +1,77 @@
+{
+  "status": 200,
+  "body": {
+    "data": [
+      {
+        "id": "01r1qa000000000000000000q1",
+        "parent_id": null,
+        "body": "هل يشمل السعر التوصيل؟",
+        "visibility": "private",
+        "answered_at": null,
+        "author": {
+          "kind": "participant",
+          "alias_no": 9,
+          "organization_name": "Supplier C"
+        },
+        "created_at": "2026-09-29T17:40:00.000Z",
+        "replies": []
+      },
+      {
+        "id": "01r1qa000000000000000000q2",
+        "parent_id": null,
+        "body": "ما مدة الضمان المطلوبة؟",
+        "visibility": "public",
+        "answered_at": "2026-09-29T17:35:00.000Z",
+        "author": {
+          "kind": "invitee",
+          "organization_name": "Buyer D"
+        },
+        "created_at": "2026-09-29T17:30:00.000Z",
+        "replies": [
+          {
+            "id": "01r1qa000000000000000000r1",
+            "parent_id": "01r1qa000000000000000000q2",
+            "body": "سنتان على الأقل.",
+            "visibility": "public",
+            "answered_at": null,
+            "author": {
+              "kind": "issuer",
+              "organization_name": "Issuer Co"
+            },
+            "created_at": "2026-09-29T17:35:00.000Z",
+            "replies": []
+          }
+        ]
+      },
+      {
+        "id": "01r1qa000000000000000000a1",
+        "parent_id": null,
+        "body": "أُضيف ملحق للمواصفات.",
+        "visibility": "public",
+        "answered_at": null,
+        "author": {
+          "kind": "issuer",
+          "organization_name": "Issuer Co"
+        },
+        "created_at": "2026-09-29T17:20:00.000Z",
+        "replies": []
+      }
+    ],
+    "meta": {
+      "pagination": {
+        "current_page": 1,
+        "per_page": 20,
+        "has_more": false,
+        "total": 3,
+        "last_page": 1
+      },
+      "qa": {
+        "closes_at": null,
+        "effective_closes_at": "2026-09-29T18:17:12.667Z",
+        "open": true,
+        "can_post": true,
+        "unanswered_count": 1
+      }
+    }
+  }
+}

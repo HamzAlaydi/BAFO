@@ -18,7 +18,10 @@ return [
     'settings' => [
         'competitions.min_duration_minutes' => 10,
         'competitions.max_duration_days' => 90,
-        'competitions.invite_cutoff_minutes' => 60,
+        // FEEDBACK_R1 §7.2 (D-R1-05): 0 = invitees can join until the effective close.
+        'competitions.invite_cutoff_minutes' => 0,
+        // FEEDBACK_R1 §9.2: the latest Q&A closing date, in days after the effective close.
+        'competitions.qa_max_days_after_close' => 14,
         'competitions.max_participants' => 200,
         'competitions.min_extend_minutes' => 5,
         'competitions.final_window_bounds' => ['min' => 30, 'max' => 600],

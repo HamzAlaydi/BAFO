@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 return [
     'errors' => [
+        // FEEDBACK_R1 §18.1.
+        'results_hidden_until_close' => 'Results are available after the competition closes.',
         'offer_amount_invalid' => 'Enter the offer as a positive whole number of halalas.',
         'offer_amount_too_large' => 'The offer is above the maximum amount allowed on the platform.',
         'offer_granularity' => 'The offer must be a multiple of the competition\'s amount unit.',
@@ -75,6 +77,17 @@ return [
     ],
 
     'report' => [
+        // FEEDBACK_R1 §15.3.
+        'charts' => [
+            'bars' => 'Final ranking',
+            'timeline' => 'Offers over time',
+            'axes' => 'Horizontal axis: from :from to :to. Vertical axis: from :min to :max.',
+            'start_line' => 'Dashed horizontal line: the start price.',
+            'extension_lines' => 'Dashed vertical lines: closing time extensions.',
+            'best' => 'Best price',
+            'best_price' => 'Best price',
+            'not_best_price' => 'Not the best price',
+        ],
         'title' => 'Competition result report',
         'reference' => 'Reference',
         'issuer' => 'Issuer',
@@ -93,6 +106,7 @@ return [
         'no' => 'No',
         'prices_excl_vat' => 'Prices exclude VAT.',
         'sections' => [
+            'charts' => 'Charts',
             'rules' => 'Rules summary',
             'timeline' => 'Timeline',
             'participants' => 'Participants',
@@ -163,6 +177,19 @@ return [
     ],
 
     'enums' => [
+        'issuer_view' => [
+            'full' => 'Full',
+            'sealed_until_close' => 'Sealed until the offers are opened',
+            'blind_until_close' => 'Hidden until closing',
+        ],
+        'live_signal' => [
+            'became_leader' => 'Your offer is now the leading offer',
+            'kept_lead' => 'Offer received. You are still leading',
+            'lost_lead' => 'Another participant took the lead from you',
+            'offer_not_leading' => 'Offer received, but it is not the leading offer',
+            'best_improved' => 'The best offer improved',
+            'offer_no_improvement' => 'A new offer arrived without improving the best offer',
+        ],
         'offer_stage' => [
             'initial' => 'Initial',
             'live' => 'Live',

@@ -15,8 +15,18 @@ export interface CompetitionEvents {
   invitationUpdated: Invitation
   /** Both channels; the competition itself is refetched automatically. */
   competitionUpdated: CompetitionUpdatedEvent
+  /**
+   * `qa.changed` (FEEDBACK_R1 §9.2): a Q&A thread changed visibility; refetch `GET …/comments`. Also
+   * emitted for invitees (no channel) when a `comment.created` notification for this competition arrives.
+   */
+  qaChanged: { competition_id: string, comment_id?: string | null }
   /** Every snapshot actually applied (realtime, poll, resync or an offer response). */
   liveApplied: LiveSnapshot
+  /**
+   * A snapshot applied from realtime or an offer response whose `last_change.signal` is set
+   * (FEEDBACK_R1 §6.2). Never for REST snapshots (resync, polling, the competition projection).
+   */
+  liveSignal: LiveSnapshot
 }
 
 type Listener<K extends keyof CompetitionEvents> = (payload: CompetitionEvents[K]) => void
@@ -93,7 +103,7 @@ export function provideCompetition(id: MaybeRefOrGetter<string>): CompetitionCon
       if (seq !== loadSeq) return
       competition.value = next
       error.value = null
-      if (next.viewer_role !== 'invitee' && next.live) applyLive(next.live)
+      if (next.viewer_role !== 'invitee' && next.live) applyFrom(next.live, false)
     }
     catch (cause) {
       if (seq !== loadSeq) return
@@ -116,10 +126,18 @@ export function provideCompetition(id: MaybeRefOrGetter<string>): CompetitionCon
     }
   }
 
-  function applyLive(snapshot: LiveSnapshot): boolean {
+  /** `signals`: the snapshot came from realtime or an offer response, so its signal may play. */
+  function applyFrom(snapshot: LiveSnapshot, signals: boolean): boolean {
     const applied = reducer.apply(snapshot)
-    if (applied) afterApply(snapshot)
+    if (applied) {
+      afterApply(snapshot)
+      if (signals && snapshot.last_change.signal) emit('liveSignal', snapshot)
+    }
     return applied
+  }
+
+  function applyLive(snapshot: LiveSnapshot): boolean {
+    return applyFrom(snapshot, true)
   }
 
   const live = computed(() => reducer.snapshot.value)
@@ -176,6 +194,7 @@ export function provideCompetition(id: MaybeRefOrGetter<string>): CompetitionCon
         void scheduleRefetch()
       })
       .listen('.comment.created', (comment: Comment) => emit('commentCreated', comment))
+      .listen('.qa.changed', (event: { competition_id: string, comment_id?: string | null }) => emit('qaChanged', event))
     if (competition.value?.viewer_role === 'issuer') {
       channel
         .listen('.offer.accepted', (entry: OfferLogEntry) => emit('offerAccepted', entry))
@@ -240,7 +259,7 @@ export function provideCompetition(id: MaybeRefOrGetter<string>): CompetitionCon
     try {
       const snapshot = await fetchLive(competitionId.value)
       lastPollOkAt.value = Date.now()
-      applyLive(snapshot)
+      applyFrom(snapshot, false)
     }
     catch {
       // Keep polling; the connection banner explains the delay.

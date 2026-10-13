@@ -11,13 +11,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Comment (API.md §2.7), projected for the audience (participants never see other participants'
- * names):
- *
- *   author = issuer       {"kind": "issuer", "organization_name"}                     for everyone
- *   author = participant  issuer:     {"kind": "participant", "alias_no", "organization_name"}
- *                         own org:    {"kind": "me"}
- *                         others:     {"kind": "participant", "alias_no"}
+ * Comment (API.md §2.7 as amended by FEEDBACK_R1 §9.2), projected for the audience: other
+ * participants never see a participant's name or alias (VisibilityProjector::commentAuthor()).
+ * `visibility` is the thread's; `answered_at` is set on questions the issuer answered.
  *
  * `$audienceOrganizationId` is the viewing organization; `$issuerView` is true for the issuer.
  * Replies (loaded as `replies`, oldest first) are nested one level.
@@ -40,6 +36,8 @@ final class CommentResource extends JsonResource
             'id' => $this->public_id,
             'parent_id' => $this->parent_id !== null ? $this->parent?->public_id : null,
             'body' => $this->body,
+            'visibility' => $this->visibility->value,
+            'answered_at' => Iso::format($this->answered_at),
             'author' => $this->author(),
             'created_at' => Iso::format($this->created_at),
             'replies' => $this->relationLoaded('replies')

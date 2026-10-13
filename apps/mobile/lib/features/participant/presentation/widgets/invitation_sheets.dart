@@ -110,6 +110,14 @@ class _JoinSheetState extends State<_JoinSheet> {
               RulesSummaryCard(lines: widget.competition.rulesSummary),
             ],
             const SizedBox(height: BafoSpacing.md),
+            // FEEDBACK_R1.md item 2: highlighted above the terms checkbox.
+            InfoNotice(
+              key: const Key('join-timing-changes'),
+              tone: StatusTone.info,
+              icon: Icons.notifications_active_outlined,
+              message: l10n.competitionsTimingChanges,
+            ),
+            const SizedBox(height: BafoSpacing.md),
             ConsentCheckbox(
               value: _accepted,
               label: l10n.invitationsJoinAcceptTerms,

@@ -212,3 +212,39 @@ enum OfferStage implements WireEnum {
 
   static OfferStage parse(Object? raw) => parseWire(values, raw, unknown);
 }
+
+/// `rules.issuer_live_visibility` (FEEDBACK_R1.md §5.1): what the issuer
+/// sees while the competition is live. Core only offers
+/// [blindUntilClose]; [live] needs `advanced_rules`.
+enum IssuerLiveVisibility implements WireEnum {
+  blindUntilClose('blind_until_close'),
+  live('live'),
+  unknown('unknown');
+
+  const IssuerLiveVisibility(this.wire);
+
+  @override
+  final String wire;
+
+  /// Null when absent (presets do not carry it).
+  static IssuerLiveVisibility? parse(Object? raw) =>
+      parseWireOrNull(values, raw, unknown);
+}
+
+/// `issuer_view` of the issuer projections (FEEDBACK_R1.md §5.2): decided by
+/// the server's `VisibilityProjector` only. While [blindUntilClose] the
+/// issuer gets counts and activity, never amounts, ranks or identities.
+enum IssuerView implements WireEnum {
+  full('full'),
+  sealedUntilClose('sealed_until_close'),
+  blindUntilClose('blind_until_close'),
+  unknown('unknown');
+
+  const IssuerView(this.wire);
+
+  @override
+  final String wire;
+
+  static IssuerView? parse(Object? raw) =>
+      parseWireOrNull(values, raw, unknown);
+}

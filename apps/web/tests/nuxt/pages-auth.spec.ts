@@ -173,6 +173,24 @@ describe('W03 invitation landing', () => {
     expect(wrapper.text()).toContain(t('invitations.landing.register_cta'))
   })
 
+  it('tells a guest that accepting needs an active subscription, with the trial after sign-up (FEEDBACK_R1 §7.1)', async () => {
+    window.history.replaceState(null, '', '/ar/invitations#t=invite-token')
+    competitions.lookupInvitation.mockResolvedValue({ ...lookup, invitation: { ...lookup.invitation, sponsored: false, requires_subscription: true } })
+    const wrapper = await mountSuspended(InvitationLanding)
+    await flush()
+    expect(wrapper.get('[data-testid="requires-subscription"]').text()).toBe(t('invitations.landing.requires_subscription'))
+    wrapper.unmount()
+  })
+
+  it('does not ask for a subscription when a covered pass is reserved', async () => {
+    window.history.replaceState(null, '', '/ar/invitations#t=invite-token')
+    competitions.lookupInvitation.mockResolvedValue({ ...lookup, invitation: { ...lookup.invitation, requires_subscription: false } })
+    const wrapper = await mountSuspended(InvitationLanding)
+    await flush()
+    expect(wrapper.find('[data-testid="requires-subscription"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('explains an invalid link and forgets the token', async () => {
     window.history.replaceState(null, '', '/ar/invitations#t=bad')
     competitions.lookupInvitation.mockRejectedValue(new ApiError({ status: 404, code: 'invitation_invalid', message: '', errors: {} }))

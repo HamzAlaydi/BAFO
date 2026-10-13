@@ -3,7 +3,7 @@ import { CheckCircle2, CircleMinus, Radio, TrendingUp, Users } from '@lucide/vue
 import { fetchOfferLog } from '~/services/bidding'
 import type { IssuerLiveSnapshot, OfferLogEntry } from '~/types/api/bidding'
 import type { IssuerCompetition } from '~/types/api/competitions'
-import { isIssuerSnapshot, lastOfferSeq, mergeOfferEntries, minutesBetween, offerSeqGap, OFFER_FEED_SIZE } from '~/stores/competition-editor-console'
+import { blindActivity, isIssuerSnapshot, issuerViewOf, lastOfferSeq, mergeOfferEntries, minutesBetween, offerSeqGap, OFFER_FEED_SIZE } from '~/stores/competition-editor-console'
 
 /**
  * W19 issuer live console (SCREENS §2.4, S3, S4, S9). Everything comes from the `IssuerLiveSnapshot`
@@ -22,6 +22,12 @@ import { isIssuerSnapshot, lastOfferSeq, mergeOfferEntries, minutesBetween, offe
  * Leader changes are announced politely at most once every 10 s, lifecycle changes at once (the close,
  * award and cancellation assertively); values highlight for 300 ms (off under reduced motion). No
  * value is computed on the client.
+ *
+ * Issuer-blind (FEEDBACK_R1 §5.4): while `issuer_view = blind_until_close` the leader card, the
+ * improvement, the ranking and the offer feed are not rendered; the blind panel shows the activity
+ * counters and the anonymous activity feed instead, until the competition closes. The issuer's live
+ * signals (`best_improved`, `offer_no_improvement`) play a sound and show the in-room toast; the
+ * header switch «الأصوات والاهتزاز» mutes them on this device.
  */
 const ctx = useCompetitionContext()
 const { t } = useI18n()
@@ -33,6 +39,8 @@ const competition = computed(() => (ctx.competition.value?.viewer_role === 'issu
 const snapshot = computed<IssuerLiveSnapshot | null>(() => (isIssuerSnapshot(ctx.live.value) ? ctx.live.value : null))
 const status = computed(() => snapshot.value?.status ?? competition.value?.status ?? null)
 const sealedLocked = computed(() => competition.value?.format === 'sealed' && !competition.value.schedule.offers_opened_at && (status.value === 'live' || status.value === 'scheduled'))
+const blind = computed(() => issuerViewOf(snapshot.value, competition.value) === 'blind_until_close')
+const running = computed(() => status.value === 'scheduled' || status.value === 'live' || status.value === 'bafo_round')
 const base = computed(() => (competition.value ? `/dashboard/competitions/${competition.value.id}` : ''))
 
 // ---------- Countdown and connection ----------
@@ -103,6 +111,14 @@ watch(snapshot, (next, previous) => {
 
 onBeforeUnmount(() => {
   if (highlightTimer) clearTimeout(highlightTimer)
+  if (freshTimer) clearTimeout(freshTimer)
+})
+
+// ---------- Live signals (FEEDBACK_R1 §6.2) ----------
+
+const signals = useLiveSignals('issuer')
+ctx.on('liveSignal', (applied) => {
+  if (isIssuerSnapshot(applied)) signals.handle(applied.last_change.signal, applied.v)
 })
 
 // ---------- Offer feed ----------
@@ -170,6 +186,20 @@ ctx.on('offerAccepted', (entry) => {
   entries.value = mergeOfferEntries(entries.value, [entry]).slice(-OFFER_FEED_SIZE * 5)
 })
 
+// ---------- Blind activity (FEEDBACK_R1 §5.4) ----------
+
+const activity = computed(() => blindActivity(snapshot.value?.activity, entries.value))
+const freshSeqs = ref<Set<number>>(new Set())
+let freshTimer: ReturnType<typeof setTimeout> | null = null
+watch(() => activity.value[0]?.seq ?? null, (seq, previous) => {
+  if (seq === null || previous === null || seq === previous) return
+  freshSeqs.value = new Set([seq])
+  if (freshTimer) clearTimeout(freshTimer)
+  freshTimer = setTimeout(() => {
+    freshSeqs.value = new Set()
+  }, 300)
+})
+
 const metrics = computed(() => {
   const m = snapshot.value?.metrics
   if (!m) return []
@@ -214,6 +244,19 @@ const reserveLabel = computed(() => {
     >
       {{ closedMessage }}
     </p>
+    <p
+      class="sr-only"
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="console-announcer-signal"
+    >
+      {{ signals.message.value }}
+    </p>
+    <LiveSignalToast
+      :toast="signals.toast.value"
+      :direction="competition.direction"
+      @dismiss="signals.dismiss"
+    />
 
     <UiBanner
       v-if="connectionBanner"
@@ -264,6 +307,11 @@ const reserveLabel = computed(() => {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-4 text-sm">
+          <LiveFeedbackToggle
+            v-if="running"
+            :enabled="signals.enabled.value"
+            @toggle="signals.toggle"
+          />
           <span
             v-if="(snapshot?.extension_count ?? 0) > 0"
             class="text-fg-muted"
@@ -309,6 +357,15 @@ const reserveLabel = computed(() => {
       </dl>
     </UiCard>
 
+    <CompetitionsIssuerBlindPanel
+      v-else-if="snapshot && blind"
+      :metrics="snapshot.metrics"
+      :online="snapshot.online_participants_count"
+      :activity="activity"
+      :direction="competition.direction"
+      :fresh="freshSeqs"
+    />
+
     <template v-else-if="snapshot">
       <CompetitionsIssuerBafoRoundCard
         v-if="snapshot.bafo && (status === 'bafo_round' || snapshot.bafo.status === 'running')"
@@ -336,10 +393,17 @@ const reserveLabel = computed(() => {
               class="flex flex-col gap-1 rounded-md transition-colors duration-300 motion-reduce:transition-none"
               :class="leaderFlash && 'bg-primary-soft'"
             >
-              <UiAmount
-                :minor="snapshot.leader.amount_minor"
-                size="xl"
-              />
+              <span class="inline-flex items-center gap-2">
+                <CompetitionsPriceChevron
+                  :direction="competition.direction"
+                  :is-best="true"
+                  size="lg"
+                />
+                <UiAmount
+                  :minor="snapshot.leader.amount_minor"
+                  size="xl"
+                />
+              </span>
               <p class="text-sm text-fg">
                 {{ t('offers.participant_alias', { number: snapshot.leader.alias_no }) }} · {{ snapshot.leader.organization.name }}
               </p>
@@ -416,6 +480,7 @@ const reserveLabel = computed(() => {
         </h2>
         <CompetitionsIssuerRankingTable
           :rows="snapshot.ranking"
+          :direction="competition.direction"
           :locked="sealedLocked"
           :bafo="Boolean(snapshot.bafo)"
           :changed="changedRows"

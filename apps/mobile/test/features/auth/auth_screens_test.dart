@@ -56,6 +56,9 @@ class _FixtureBilling implements BillingRepository {
   @override
   Future<Paged<InvoiceSummary>> invoices({int page = 1, int perPage = 20}) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<PlanFeatures>> planFeatures() async => const [];
 }
 
 void main() {
@@ -283,6 +286,9 @@ void main() {
       ],
     );
     expect(find.text('اختر لغة التطبيق'), findsOneWidget);
+    // FEEDBACK_R1.md §13.6: the tagline at the top, next to the mark.
+    expect(find.byKey(const Key('welcome.tagline')), findsOneWidget);
+    expect(find.text('أفضل عرض نهائي'), findsOneWidget);
     await tester.tap(find.byKey(const Key('welcome.next')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('welcome.next')));
@@ -329,6 +335,10 @@ void main() {
   testWidgets('plan status (M58) shows no price, URL or purchase action', (
     tester,
   ) async {
+    // The feature lines (FEEDBACK_R1.md §11.1) make the page taller.
+    tester.view.physicalSize = const Size(1080, 4800);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     await session.signIn(fixturePayload('auth_login_issuer'));
     await pumpLocalized(
       tester,

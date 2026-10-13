@@ -151,8 +151,10 @@ final readonly class WebhookObjects
      */
     public function offer(Offer $offer, Competition $competition): array
     {
-        $participant = Participant::query()->with('invitation')->find($offer->participant_id);
-        $organization = Organization::query()->find($offer->organization_id);
+        // FEEDBACK_R1 §5.2: while the issuer is blind, nobody on its side learns who offered.
+        $blind = $this->projector->identitiesHiddenFromIssuer($competition);
+        $participant = $blind ? null : Participant::query()->with('invitation')->find($offer->participant_id);
+        $organization = $blind ? null : Organization::query()->find($offer->organization_id);
 
         return [
             'id' => $offer->public_id,
@@ -160,7 +162,7 @@ final readonly class WebhookObjects
             'competition_id' => $competition->public_id,
             'participant_id' => $participant?->public_id,
             'organization' => $organization === null ? null : ['id' => $organization->public_id, 'name' => $organization->name],
-            'vendor' => $this->vendorOf($competition, $participant?->invitation?->vendor_id, $offer->organization_id),
+            'vendor' => $blind ? null : $this->vendorOf($competition, $participant?->invitation?->vendor_id, $offer->organization_id),
             'seq' => $offer->seq,
             'stage' => $offer->stage->value,
             // Sealed-stage webhooks fire before offers_opened_at: the issuer may not see the amount yet.

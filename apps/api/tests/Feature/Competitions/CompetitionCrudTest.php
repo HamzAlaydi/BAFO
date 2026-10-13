@@ -317,7 +317,7 @@ describe('PATCH /competitions/{competition}', function (): void {
 
         expect($competition->effective_close_at?->equalTo($opens->addDays(3)))->toBeTrue()
             ->and($competition->final_window_starts_at?->equalTo($opens->addDays(3)->subHour()))->toBeTrue()
-            ->and($competition->invitation_cutoff_at?->equalTo($opens->addDays(3)->subHour()))->toBeTrue();
+            ->and($competition->invitation_cutoff_at?->equalTo($opens->addDays(3)))->toBeTrue(); // FEEDBACK_R1 §7.2
     });
 
     it('re-checks the schedule of a scheduled competition at publish strictness', function (): void {

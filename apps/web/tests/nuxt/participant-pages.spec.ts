@@ -75,6 +75,26 @@ describe('W23 participating', () => {
     expect(wrapper.get(`[data-testid="participating-card-${won.id}"]`).text()).toContain(t('award.outcome.won'))
   })
 
+  it('shows an invitation without a plan with the issuer, the trial and «until the close» (FEEDBACK_R1 §7.1, §7.2)', async () => {
+    const close = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    const noPlan = participantListItem('01j9comp000000000000noplan', {
+      status: 'live',
+      schedule: { bidding_opens_at: null, effective_close_at: close, invitation_cutoff_at: close },
+      invitation: { id: '01j9inv0000000000000noplan', status: 'sent', join_deadline: close },
+      access: { state: 'plan_required', coverage: 'none', sponsor_name: null, join_deadline: close, cta: 'subscribe' },
+      my_offer_amount_minor: null,
+      is_leading: null,
+    })
+    competitions.listParticipantCompetitions.mockResolvedValue(page([noPlan]))
+    const wrapper = await mountSuspended(ParticipatingPage)
+    await flush()
+    const card = wrapper.get(`[data-testid="participating-card-${noPlan.id}"]`)
+    expect(card.get('[data-testid="card-plan-required"]').text()).toContain(t('invitations.access_card.plan_required_invited', { issuer: noPlan.issuer.name }))
+    expect(card.get('[data-testid="plan-cta-subscribe"]').text()).toContain(t('invitations.plan_cta.subscribe'))
+    expect(card.text()).toContain(t('invitations.join_deadline_until_close'))
+    expect(card.find('[data-testid="card-decline"]').exists()).toBe(true)
+  })
+
   it('switches the status group and resets to the first page', async () => {
     competitions.listParticipantCompetitions.mockResolvedValue(page([joined]))
     const wrapper = await mountSuspended(ParticipatingPage)

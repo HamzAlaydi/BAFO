@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Competitions\Http\Requests;
 
+use App\Modules\Billing\Enums\SponsorshipMode;
+use App\Modules\Billing\Models\CompetitionSponsorship;
 use App\Modules\Competitions\Models\Invitation;
 use App\Support\Features\Feature;
 use App\Support\Features\FeatureFlags;
@@ -13,8 +15,9 @@ use Illuminate\Validation\Validator;
 
 /**
  * `PATCH /competitions/{competition}/invitations/{invitation}` (API.md §1.4): `name`, `sponsored`.
- * While the release scope hides `sponsorship` (RELEASE_SCOPE.md §1.5), `sponsored = true` is a
- * 422 `errors.feature_disabled_field` unless the invitation is already sponsored.
+ * The per-invitation switch is mode `selected` (FEEDBACK_R1 §14: `advanced_rules`): without it,
+ * `sponsored = true` is a 422 `errors.feature_disabled_field` unless the invitation is already
+ * sponsored or the competition already uses mode `selected`.
  */
 final class UpdateInvitationRequest extends FormRequest
 {
@@ -43,13 +46,26 @@ final class UpdateInvitationRequest extends FormRequest
             function (Validator $validator): void {
                 $invitation = $this->route('invitation');
 
-                if (! app(FeatureFlags::class)->enabled(Feature::Sponsorship)
+                $features = app(FeatureFlags::class);
+                // FEEDBACK_R1 §14: the per-invitation switch belongs to mode `selected`
+                // (advanced_rules); in core only an existing `selected` sponsorship keeps it.
+                $perRow = $features->enabled(Feature::Sponsorship)
+                    && ($features->enabled(Feature::AdvancedRules) || ($invitation instanceof Invitation && self::selectedMode($invitation)));
+
+                if (! $perRow
                     && in_array($this->input('sponsored'), [true, 1, '1'], true)
                     && ! ($invitation instanceof Invitation && $invitation->sponsored_requested)) {
                     FeatureRefusals::refuseField($validator, 'sponsored');
                 }
             },
         ];
+    }
+
+    private static function selectedMode(Invitation $invitation): bool
+    {
+        $mode = CompetitionSponsorship::query()->where('competition_id', $invitation->competition_id)->value('mode');
+
+        return ($mode instanceof SponsorshipMode ? $mode : SponsorshipMode::tryFrom(is_string($mode) ? $mode : '')) === SponsorshipMode::Selected;
     }
 
     /**

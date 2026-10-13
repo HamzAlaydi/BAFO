@@ -18,15 +18,18 @@ use App\Modules\Integrations\Http\Requests\VendorRequest;
 use App\Modules\Integrations\Models\ExternalRef;
 use App\Modules\Integrations\Models\ImportJob;
 use App\Modules\Integrations\Models\Vendor;
+use App\Modules\Integrations\Models\VendorTag;
 use App\Modules\Integrations\Services\ExternalRefs;
 use App\Modules\Integrations\Services\Spreadsheets\SheetData;
 use App\Modules\Integrations\Services\Spreadsheets\SpreadsheetReader;
 use App\Modules\Integrations\Services\Spreadsheets\SpreadsheetWriter;
+use App\Modules\Integrations\Services\VendorTags;
 use App\Support\Auth\Actor;
 use App\Support\Exceptions\ApiException;
 use App\Support\Files\File;
 use App\Support\Files\FilePurpose;
 use App\Support\Files\FileStorage;
+use App\Support\Phone\SaudiPhone;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -63,7 +66,43 @@ final readonly class VendorImportProcessor
         private CreateVendor $create,
         private UpdateVendor $update,
         private ExternalRefs $externalRefs,
+        private VendorTags $tags,
     ) {}
+
+    /**
+     * `;`-separated items, trimmed, without blanks.
+     *
+     * @return list<string>
+     */
+    private static function split(string $value): array
+    {
+        return array_values(array_filter(
+            array_map('trim', explode(VendorColumns::LIST_SEPARATOR, $value)),
+            static fn (string $item): bool => $item !== '',
+        ));
+    }
+
+    /**
+     * Active categories by their Arabic and English names, lowercased.
+     *
+     * @return array<string, int>
+     */
+    private static function categoryNames(): array
+    {
+        $names = [];
+
+        foreach (Category::query()->where('is_active', true)->get(['id', 'name']) as $category) {
+            foreach (['ar', 'en'] as $locale) {
+                $name = $category->translated('name', $locale);
+
+                if (is_string($name) && $name !== '') {
+                    $names[mb_strtolower(trim($name))] = $category->id;
+                }
+            }
+        }
+
+        return $names;
+    }
 
     public function process(ImportJob $job, Actor $actor): ImportOutcome
     {
@@ -161,10 +200,10 @@ final readonly class VendorImportProcessor
     {
         $index = [];
 
-        foreach ($header as $position => $name) {
-            $name = strtolower(trim(str_replace("\u{FEFF}", '', $name)));
+        foreach ($header as $position => $cell) {
+            $name = VendorColumns::resolve($cell);
 
-            if (in_array($name, VendorColumns::ALL, true) && ! isset($index[$name])) {
+            if ($name !== null && ! isset($index[$name])) {
                 $index[$name] = $position;
             }
         }
@@ -182,6 +221,7 @@ final readonly class VendorImportProcessor
     {
         $regions = Region::query()->where('is_active', true)->pluck('id', 'code')->all();
         $categories = Category::query()->where('is_active', true)->pluck('id', 'code')->all();
+        $categoryNames = self::categoryNames();
         $seenEmails = [];
         $seenKeys = [];
         $planned = [];
@@ -228,12 +268,19 @@ final readonly class VendorImportProcessor
                 }
             }
 
+            if (mb_strlen($value('notes')) > 5000) {
+                $fail('notes', ImportRowErrorCode::InvalidFormat);
+            }
+
+            // FEEDBACK_R1 §10.4: local Saudi mobile forms are normalised to E.164.
+            $phone = (string) (SaudiPhone::normalize($value('phone')) ?? '');
+
             foreach ([
-                'cr_number' => VendorRequest::CR_PATTERN,
-                'vat_number' => VendorRequest::VAT_PATTERN,
-                'phone' => VendorRequest::PHONE_PATTERN,
-            ] as $column => $pattern) {
-                if ($value($column) !== '' && preg_match($pattern, $value($column)) !== 1) {
+                'cr_number' => [VendorRequest::CR_PATTERN, $value('cr_number')],
+                'vat_number' => [VendorRequest::VAT_PATTERN, $value('vat_number')],
+                'phone' => [VendorRequest::PHONE_PATTERN, $phone],
+            ] as $column => [$pattern, $text]) {
+                if ($text !== '' && preg_match($pattern, $text) !== 1) {
                     $fail($column, ImportRowErrorCode::InvalidFormat);
                 }
             }
@@ -251,6 +298,31 @@ final readonly class VendorImportProcessor
 
             if (array_diff($categoryCodes, array_keys($categories)) !== []) {
                 $fail('category_codes', ImportRowErrorCode::UnknownCategory);
+            }
+
+            // FEEDBACK_R1 §10.4: `categories` takes codes or localised names.
+            $namedCategories = [];
+
+            foreach (self::split($value('categories')) as $item) {
+                $key = mb_strtolower($item);
+                $id = $categories[$key] ?? $categoryNames[$key] ?? null;
+
+                if ($id === null) {
+                    $fail('categories', ImportRowErrorCode::UnknownCategory);
+
+                    break;
+                }
+
+                $namedCategories[] = (int) $id;
+            }
+
+            $tagNames = array_values(array_unique(array_map(
+                static fn (string $tag): string => VendorTags::normalize($tag),
+                self::split($value('tags')),
+            )));
+
+            if (count($tagNames) > VendorTag::MAX_PER_VENDOR || array_filter($tagNames, static fn (string $tag): bool => mb_strlen($tag) > 60) !== []) {
+                $fail('tags', ImportRowErrorCode::InvalidFormat);
             }
 
             $status = strtolower($value('status'));
@@ -278,13 +350,27 @@ final readonly class VendorImportProcessor
             }
 
             if ($rowErrors === []) {
+                $categoryIds = null;
+
+                if (isset($index['category_codes']) || isset($index['categories'])) {
+                    $categoryIds = array_values(array_unique([
+                        ...array_map(static fn (string $code): int => (int) $categories[$code], $categoryCodes),
+                        ...$namedCategories,
+                    ]));
+                }
+
+                $attributes = $this->attributes($index, $value, $email, $regionCode === '' ? null : $regions[$regionCode], $status);
+
+                if (isset($index['phone'])) {
+                    $attributes['phone'] = $phone === '' ? null : $phone;
+                }
+
                 $row = new PlannedVendorRow(
                     externalSystem: $key === null ? null : $system,
                     externalId: $key === null ? null : $externalId,
-                    attributes: $this->attributes($index, $value, $email, $regionCode === '' ? null : $regions[$regionCode], $status),
-                    categoryIds: isset($index['category_codes'])
-                        ? array_map(static fn (string $code): int => (int) $categories[$code], $categoryCodes)
-                        : null,
+                    attributes: $attributes,
+                    categoryIds: $categoryIds,
+                    tagNames: isset($index['tags']) ? $tagNames : null,
                 );
 
                 $row->target = $this->target($organization, $row);
@@ -316,7 +402,7 @@ final readonly class VendorImportProcessor
     {
         $attributes = ['email' => $email];
 
-        foreach (['name', 'name_en', 'cr_number', 'vat_number', 'contact_name', 'phone', 'city'] as $column) {
+        foreach (['name', 'name_en', 'cr_number', 'vat_number', 'contact_name', 'phone', 'city', 'notes'] as $column) {
             if (isset($index[$column])) {
                 $attributes[$column] = $value($column) === '' ? null : $value($column);
             }
@@ -378,6 +464,12 @@ final readonly class VendorImportProcessor
 
         if ($row->externalSystem !== null && $row->externalId !== null) {
             $this->externalRefs->put($vendor, $organization->id, $row->externalSystem, ExternalRefs::TYPE_SUPPLIER, $row->externalId);
+        }
+
+        // FEEDBACK_R1 §10.4: the file's tags are added to the vendor's (created when missing).
+        if ($row->tagNames !== null && $row->tagNames !== []) {
+            $existing = $vendor->tags()->pluck('vendor_tags.id')->map(static fn (mixed $id): int => (int) $id)->all();
+            $this->tags->sync($vendor, $existing, $row->tagNames);
         }
 
         return $created;

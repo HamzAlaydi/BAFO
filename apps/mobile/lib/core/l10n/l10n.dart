@@ -88,6 +88,8 @@ String? errorText(AppLocalizations l10n, String code) => switch (code) {
   'terms_not_accepted' => l10n.errorsTermsNotAccepted,
   'not_a_participant' => l10n.errorsNotAParticipant,
   'comments_closed' => l10n.errorsCommentsClosed,
+  'no_vendors_matched' => l10n.errorsNoVendorsMatched,
+  'results_hidden_until_close' => l10n.errorsResultsHiddenUntilClose,
   'report_not_available' => l10n.errorsReportNotAvailable,
   // Bidding
   'offer_amount_invalid' => l10n.errorsOfferAmountInvalid,

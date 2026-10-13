@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { makeAppConfig, makeMe, makeOrganization, makeTokenPayload } from '../fixtures/api'
+import { makeAppConfig, makeFlags, makeMe, makeOrganization, makeTokenPayload } from '../fixtures/api'
 import {
   makeCouponValidation,
   makeCustomPlan,
@@ -378,8 +378,9 @@ describe('W30 subscription and billing', () => {
     expectNoRawKeys(wrapper.text())
   })
 
-  it('hides vouchers and the covered-participation card in release scope core (§1.3 sponsorship)', async () => {
-    useAppConfigStore().config = makeAppConfig({}, 'core')
+  it('hides vouchers and the covered-participation card when the sponsorship flag is off (§1.3 sponsorship)', async () => {
+    // Covered fees are core since FEEDBACK_R1 §14; the flag still follows `sponsorship.enabled`.
+    useAppConfigStore().config = makeAppConfig({ features: { release_scope: 'core', sponsorship: false, flags: makeFlags('core', { sponsorship: false }) } }, 'core')
     billing.fetchSubscription.mockResolvedValue(makeOverview())
     billing.listVouchers.mockResolvedValue([makeVoucher()])
     const wrapper = await mountSuspended(BillingPage)

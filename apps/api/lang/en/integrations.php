@@ -116,6 +116,8 @@ return [
     ],
 
     'errors' => [
+        // FEEDBACK_R1 §18.1.
+        'vendor_tag_limit_reached' => 'You reached the tag limit.',
         'invalid_token' => 'The access token or API key is invalid or expired.',
         'invalid_client' => 'Client authentication failed.',
         'unsupported_grant_type' => 'Only the client_credentials grant is supported.',
@@ -128,6 +130,7 @@ return [
     ],
 
     'validation' => [
+        'tag_name_taken' => 'A tag with this name already exists.',
         'phone' => 'Enter a Saudi mobile number in the format +9665XXXXXXXX.',
         'cr_number' => 'The CR number must be exactly 10 digits.',
         'vat_number' => 'The VAT number must be 15 digits, starting and ending with 3.',
@@ -137,6 +140,9 @@ return [
     ],
 
     'attributes' => [
+        'tag_ids' => 'Tags',
+        'new_tags' => 'New tags',
+        'tag_name' => 'Tag name',
         'name' => 'name',
         'name_en' => 'English name',
         'email' => 'e-mail',
@@ -182,6 +188,21 @@ return [
             'too_many_rows' => 'The file has more than :max rows.',
             'empty_file' => 'The file has no header row.',
             'unreadable' => 'The file could not be read. Use the template in CSV (UTF-8) or XLSX format.',
+        ],
+        // FEEDBACK_R1 §10.4: the supplier book template.
+        'supplier_template' => [
+            'columns' => [
+                'name' => 'Supplier name (required).',
+                'email' => 'E-mail where invitations are sent (required, unique in your book).',
+                'phone' => 'Mobile number, for example 0501234567 or +966501234567.',
+                'contact_name' => 'Contact person.',
+                'categories' => 'Specialties: category codes or names from the Lists sheet, separated by ;',
+                'tags' => 'Your own tags, separated by ; (created when missing).',
+                'cr_number' => 'Commercial registration: 10 digits.',
+                'city' => 'City.',
+                'notes' => 'Your private notes.',
+            ],
+            'notes' => 'Keep the header row; Arabic headers work too. Suppliers are matched by e-mail: existing ones are updated, new ones added. Validate first, then import the valid rows.',
         ],
         'template' => [
             'columns' => [

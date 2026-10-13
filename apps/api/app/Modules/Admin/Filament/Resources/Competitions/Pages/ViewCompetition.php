@@ -29,7 +29,7 @@ use Filament\Support\Icons\Heroicon;
  * A competition with the §16 admin actions: Extend → `ExtendCompetition` (kind `admin`),
  * Cancel → `CancelCompetition`, Force close → `ForceCloseCompetition`, all with
  * `Actor::forAdmin()`. Voiding an offer is on the offer ledger below. Release scope `core` keeps
- * Cancel and Force close; Extend is OpsSurface::CompetitionExtend (`full`, RELEASE_SCOPE.md §11).
+ * Cancel, Force close and Extend (OpsSurface::CompetitionExtend, core since FEEDBACK_R1 §16).
  */
 final class ViewCompetition extends ViewRecord
 {
@@ -41,8 +41,9 @@ final class ViewCompetition extends ViewRecord
             Action::make('extend')
                 ->label(Lang::get('resources.competitions.actions.extend'))
                 ->icon(Heroicon::OutlinedClock)
+                // FEEDBACK_R1 §8.2, §16: core, while scheduled or live.
                 ->visible(fn (): bool => AdminScope::visible(OpsSurface::CompetitionExtend)
-                    && $this->competition()->status === CompetitionStatus::Live)
+                    && in_array($this->competition()->status, [CompetitionStatus::Scheduled, CompetitionStatus::Live], true))
                 ->fillForm(fn (): array => [
                     'new_close_at' => $this->competition()->effective_close_at?->addMinutes(30)->toDateTimeString(),
                 ])

@@ -93,16 +93,14 @@ describe('admin actions in core', function () {
         $this->releaseScope(ReleaseScope::Core);
     });
 
-    it('hides extend in core and extends again as an admin extension in full', function () {
+    it('extends in core as an admin extension (FEEDBACK_R1 §16)', function () {
         $competition = Competition::factory()->withoutFinalWindow()->live()->create();
         $newClose = $competition->effective_close_at->addHour()->startOfMinute();
 
         Livewire::test(ViewCompetition::class, ['record' => $competition->public_id])
-            ->assertActionHidden('extend')
+            ->assertActionVisible('extend')
             ->assertActionVisible('forceClose')
             ->assertActionVisible('cancel');
-
-        $this->releaseScope(ReleaseScope::Full);
 
         Livewire::test(ViewCompetition::class, ['record' => $competition->public_id])
             ->callAction('extend', data: ['new_close_at' => $newClose->setTimezone('Asia/Riyadh')->toDateTimeString(), 'reason' => 'Supplier portal outage'])
@@ -149,7 +147,7 @@ describe('preset tier', function () {
                     'rank_visibility' => 'leading_flag',
                     'result_publication' => 'outcome_only',
                     'show_prices' => false,
-                    'min_participants' => 1,
+                    'min_participants' => 2,
                     'auto_extend' => ['enabled' => false],
                     'bafo_round' => ['enabled' => false, 'duration_minutes' => null],
                 ],

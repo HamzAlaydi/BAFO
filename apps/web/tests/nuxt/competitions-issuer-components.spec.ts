@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Ref } from 'vue'
-import { makeTokenPayload } from '../fixtures/api'
+import { makeAppConfig, makeTokenPayload } from '../fixtures/api'
 import { COMPETITION_ID, makeInvitation, makeIssuerCompetition, makeQuote } from '../fixtures/issuer'
 import type { Comment, IssuerCompetition } from '~/types/api/competitions'
 import AttachmentManager from '~/components/competitions/issuer/AttachmentManager.vue'
 import EmailChips from '~/components/ui/EmailChipsInput.vue'
 import InvitationsPanel from '~/components/competitions/issuer/InvitationsPanel.vue'
 import QaBoard from '~/components/competitions/issuer/QaBoard.vue'
+import SponsorshipCard from '~/components/competitions/issuer/SponsorshipCard.vue'
 import StepFees from '~/components/competitions/wizard/StepFees.vue'
 
 const competitions = vi.hoisted(() => ({
@@ -166,7 +167,8 @@ describe('W15 fees step', () => {
     funded_passes: 0, enabled: true, counts: { pending: 0, reserved: 0, joined: 0, released: 0, unused: 0, void: 0, free_slots: 0 }, unused_count: null, voucher: null,
   }
 
-  it('changes the mode only after the server saves it, then re-quotes', async () => {
+  it('changes the mode only after the server saves it, then re-quotes (three modes with advanced_rules)', async () => {
+    useAppConfigStore().config = makeAppConfig({}, 'full')
     billing.fetchSponsorship.mockResolvedValue(sponsorship)
     competitions.listInvitations.mockResolvedValue({ invitations: [makeInvitation('inv1')], counts: {} })
     billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote({ mode: 'none', passes_to_buy: 0 }))
@@ -190,6 +192,35 @@ describe('W15 fees step', () => {
     expect(wrapper.text()).toContain('460.00')
     expect(wrapper.text()).toContain(t('sponsorship.coverage.sponsored'))
     expect(wrapper.emitted('changed')).toBeTruthy()
+    useAppConfigStore().config = null
+  })
+
+  it('offers the single «cover participation fees» switch in core (FEEDBACK_R1 §14), saved as all ↔ none', async () => {
+    useAppConfigStore().config = makeAppConfig({}, 'core')
+    billing.fetchSponsorship.mockResolvedValue(sponsorship)
+    competitions.listInvitations.mockResolvedValue({ invitations: [makeInvitation('inv1')], counts: {} })
+    billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote({ mode: 'none', passes_to_buy: 0 }))
+    billing.updateSponsorship.mockResolvedValue({ ...sponsorship, mode: 'all' })
+    const wrapper = await mountSuspended(StepFees, { props: { competition: makeIssuerCompetition() } })
+    await flush()
+    expect(wrapper.findAll('input[type="radio"]').some(input => input.attributes('value') === 'selected')).toBe(false)
+    const card = wrapper.get('[data-testid="cover-fees-card"]')
+    expect(card.text()).toContain(t('sponsorship.fees.cover_switch'))
+    expect(card.text()).toContain('200.00')
+    await card.get('button[role="switch"]').trigger('click')
+    await flush()
+    expect(billing.updateSponsorship).toHaveBeenCalledWith(COMPETITION_ID, { mode: 'all', max_passes: null })
+    expect(wrapper.text()).not.toContain(t('sponsorship.fees.cap_label'))
+    useAppConfigStore().config = null
+  })
+
+  it('shows the published card of a never-configured sponsorship (status null) without a raw key', async () => {
+    useAppConfigStore().config = makeAppConfig({}, 'core')
+    const wrapper = await mountSuspended(SponsorshipCard, { props: { competitionId: COMPETITION_ID, sponsorship: { ...sponsorship, status: null }, canManage: true } })
+    expect(wrapper.text()).toContain(t('sponsorship.fees.cover_switch'))
+    expect(wrapper.text()).not.toContain('sponsorship.status')
+    wrapper.unmount()
+    useAppConfigStore().config = null
   })
 })
 

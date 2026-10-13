@@ -179,9 +179,9 @@ const cutoffMinutes = EDITOR_SCHEDULE_BOUNDS.inviteCutoffMinutes
 
       <UiAlert
         tone="info"
-        :title="t('competitions.setup.schedule.join_deadline_title')"
+        :title="cutoffMinutes > 0 ? t('competitions.setup.schedule.join_deadline_title') : t('competitions.setup.schedule.join_anytime_title')"
       >
-        {{ t('competitions.setup.schedule.join_deadline_hint', { minutes: cutoffMinutes }) }}
+        {{ cutoffMinutes > 0 ? t('competitions.setup.schedule.join_deadline_hint', { minutes: cutoffMinutes }) : t('competitions.setup.schedule.join_anytime_hint') }}
       </UiAlert>
 
       <UiAlert

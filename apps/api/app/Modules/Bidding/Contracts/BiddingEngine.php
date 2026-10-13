@@ -37,4 +37,10 @@ interface BiddingEngine
     public function issuerLeadingAmount(Competition $c): ?int;
 
     public function participantsWithOffersCount(Competition $c): int;
+
+    /**
+     * What the issuer may see of the offers now (FEEDBACK_R1 §5.2): `full`, `sealed_until_close`
+     * or `blind_until_close`. The `issuer_view` of the issuer projections.
+     */
+    public function issuerView(Competition $c): string;
 }

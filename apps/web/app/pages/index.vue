@@ -61,7 +61,9 @@ const { data: plans } = await useAsyncData(
   { watch: [locale], default: () => null },
 )
 
-const teaserPlans = computed(() => (plans.value ?? []).filter(plan => !plan.is_custom && plan.monthly_price_minor !== null).slice(0, 3))
+const teaserPlans = computed(() => (plans.value ?? []).filter(plan => !plan.is_custom && !plan.is_contact_only && plan.monthly_price_minor !== null).slice(0, 3))
+/** FEEDBACK_R1 §11.2: the contact-only enterprise plan, shown last with «اطلب عرض سعر». */
+const enterprisePlan = computed(() => (plans.value ?? []).find(plan => plan.is_contact_only === true) ?? null)
 const hasCustomPlan = computed(() => (plans.value ?? []).some(plan => plan.is_custom))
 
 // ---------- FAQ (RELEASE_SCOPE §6.2): 10 always, `sponsored` and `erp` by flag ----------
@@ -134,7 +136,7 @@ useHead(() => ({
   <div class="flex min-h-dvh flex-col bg-page">
     <LandingHeader
       :dark-mode="flags.darkMode"
-      :show-plans="teaserPlans.length > 0"
+      :show-plans="teaserPlans.length > 0 || enterprisePlan !== null"
     />
 
     <main
@@ -149,8 +151,9 @@ useHead(() => ({
       <LandingSponsored v-if="flags.sponsorship" />
       <LandingErp v-if="flags.integrations" />
       <LandingPlans
-        v-if="teaserPlans.length > 0"
+        v-if="teaserPlans.length > 0 || enterprisePlan"
         :plans="teaserPlans"
+        :enterprise-plan="enterprisePlan"
         :has-custom-plan="hasCustomPlan"
       />
 

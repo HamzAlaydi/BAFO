@@ -81,6 +81,25 @@ Fonts (Inter, IBM Plex Sans Arabic) are self-hosted from the OFL `@fontsource` p
 - **Live data:** the competition detail parent calls `provideCompetition(id)`; tabs use
   `useCompetitionContext()`. Snapshots are applied only by `v`; submit offers with `useOfferSubmit()`.
 
+## Client feedback round 1 (`docs/build/FEEDBACK_R1.md`)
+
+| Area | Where |
+|---|---|
+| Logo chevrons (direction chip, prices) | `components/app/BrandChevron.vue`, `components/competitions/PriceChevron.vue`, `utils/price-chevron.ts` |
+| Live signals: synthesised sounds (WebAudio, no audio files), vibration, in-room toast, mute per device | `utils/live-signals.ts`, `utils/live-sounds.ts`, `composables/useLiveSignals.ts`, `components/live/{SignalToast,FeedbackToggle}.vue`; the competition context emits `liveSignal` for realtime and offer-response snapshots only |
+| Issuer blind until close | `components/competitions/issuer/BlindPanel.vue`, `issuerViewOf()` / `blindActivity()` in `stores/competition-editor-console.ts` |
+| «ما يراه المتنافسون» card (R22) | `StepRules.vue`, `applyVisibilityChoice()` in `stores/competition-editor-rules.ts` |
+| Q&A room (visibility, closing date) | `components/competitions/issuer/{QaBoard,QaSettings}.vue`, `components/competitions/participant/{Qa,QaItem}.vue`, `utils/qa.ts` |
+| Supplier book (tags, groups, import) | `pages/dashboard/vendors/index.vue`, `components/vendors/{TagInput,TagManager,InviteDialog}.vue`, `InvitePicker.vue` groups |
+| Plans and enterprise RFQ (W44) | `components/billing/PlanCard.vue`, `pages/enterprise.vue`, `utils/enterprise-lead.ts` |
+| Result report views (W45) | `pages/dashboard/competitions/[id]/report.vue`, `components/report/*`, `utils/report-charts.ts`, chart tokens `--bafo-chart-1..8` in `main.css` |
+| Theme without a flash | `THEME_BOOT_SCRIPT` in `nuxt.config.ts`, `components/profile/Appearance.vue` |
+
+`tests/e2e/feedback-r1.spec.ts` runs against the built app with a mocked API (`tests/e2e/support/mock-api.ts`):
+`pnpm build && pnpm exec playwright test feedback-r1 --project chromium`. With `E2E_FEEDBACK_SCREENSHOTS=1` it
+also saves the round-1 screens (Arabic and English, light and dark, 1280 and 390 px) under
+`docs/screenshots/feedback-r1/` and fails any page that scrolls sideways.
+
 ## Brand assets (`public/brand/`)
 
 Copied from `assets/brand/` without changes: `mark.svg` (= `icon_master.svg`), the colour/mono marks,

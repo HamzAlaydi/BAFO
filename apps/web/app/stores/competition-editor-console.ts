@@ -5,8 +5,8 @@
  *
  * Nothing here ranks, projects or decides entitlement: those values come from the server.
  */
-import type { IssuerLiveSnapshot, LiveSnapshot, OfferLogEntry, ParticipantStandingRow } from '~/types/api/bidding'
-import type { Direction } from '~/types/api/competitions'
+import type { IssuerActivityEntry, IssuerLiveSnapshot, IssuerView, LiveSnapshot, OfferLogEntry, ParticipantStandingRow } from '~/types/api/bidding'
+import type { Direction, IssuerCompetition } from '~/types/api/competitions'
 
 /** The live feed keeps the latest 20 accepted offers (SCREENS W19). */
 export const OFFER_FEED_SIZE = 20
@@ -34,6 +34,32 @@ export function offerSeqGap(lastSeq: number, entry: Pick<OfferLogEntry, 'seq'>):
 
 export function isIssuerSnapshot(snapshot: LiveSnapshot | null | undefined): snapshot is IssuerLiveSnapshot {
   return Boolean(snapshot) && Array.isArray((snapshot as IssuerLiveSnapshot).ranking)
+}
+
+/**
+ * The issuer's view of the offers (FEEDBACK_R1 §5.2): the latest snapshot decides, then the
+ * competition projection; older servers send neither (`full`).
+ */
+export function issuerViewOf(snapshot: IssuerLiveSnapshot | null | undefined, competition: Pick<IssuerCompetition, 'issuer_view'> | null | undefined): IssuerView {
+  return snapshot?.issuer_view ?? competition?.issuer_view ?? 'full'
+}
+
+/**
+ * The blind console's activity feed (FEEDBACK_R1 §5.4): the snapshot's `activity` plus the anonymised
+ * `offer.accepted` entries received since, by `seq`, newest first, voided offers left out. The
+ * snapshot wins for a `seq` both carry. Nothing here reveals an amount or a bidder.
+ */
+export function blindActivity(
+  activity: readonly IssuerActivityEntry[] | null | undefined,
+  entries: readonly OfferLogEntry[],
+  size = OFFER_FEED_SIZE,
+): IssuerActivityEntry[] {
+  const bySeq = new Map<number, IssuerActivityEntry>()
+  for (const entry of entries) {
+    if (!entry.voided) bySeq.set(entry.seq, { seq: entry.seq, accepted_at: entry.accepted_at, improved_best: entry.improved_best === true })
+  }
+  for (const item of activity ?? []) bySeq.set(item.seq, item)
+  return [...bySeq.values()].sort((a, b) => b.seq - a.seq).slice(0, size)
 }
 
 /** Standing rows the issuer may award or shortlist: participants with a current offer (§7.11, §7.12). */

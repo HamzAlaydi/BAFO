@@ -7,6 +7,7 @@ namespace App\Modules\Integrations\Actions\Vendors;
 use App\Modules\Integrations\Models\Vendor;
 use App\Modules\Integrations\Services\ExternalRefs;
 use App\Modules\Integrations\Services\VendorDirectory;
+use App\Modules\Integrations\Services\VendorTags;
 use App\Support\Audit\AuditLogger;
 use App\Support\Auth\Actor;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -22,6 +23,7 @@ final readonly class UpdateVendor
     public function __construct(
         private ExternalRefs $externalRefs,
         private VendorDirectory $directory,
+        private VendorTags $tags,
     ) {}
 
     /**
@@ -61,6 +63,20 @@ final readonly class UpdateVendor
                     $this->externalRefs->sync($vendor, $vendor->organization_id, $refs, $actor->apiClientId);
                 }
 
+                // FEEDBACK_R1 §10.2: `tag_ids` replaces the tags; `new_tags` adds to them.
+                if (array_key_exists('tag_ids', $data) || array_key_exists('new_tags', $data)) {
+                    $ids = array_key_exists('tag_ids', $data)
+                        ? self::ints($data['tag_ids'])
+                        : $vendor->tags()->pluck('vendor_tags.id')->map(static fn (mixed $id): int => (int) $id)->all();
+                    $before = $vendor->tags()->pluck('vendor_tags.id')->map(static fn (mixed $id): int => (int) $id)->sort()->values()->all();
+                    $after = $this->tags->sync($vendor, $ids, self::strings($data['new_tags'] ?? []));
+                    sort($after);
+
+                    if ($before !== $after) {
+                        $changes['tags'] = ['from' => $before, 'to' => $after];
+                    }
+                }
+
                 if ($changes !== []) {
                     AuditLogger::log('vendor.updated', $vendor, $changes, actor: $actor);
                 }
@@ -70,5 +86,21 @@ final readonly class UpdateVendor
         } catch (UniqueConstraintViolationException) {
             throw VendorAttributes::emailTaken(null);
         }
+    }
+
+    /**
+     * @return list<int>
+     */
+    private static function ints(mixed $values): array
+    {
+        return is_array($values) ? array_values(array_map(static fn (mixed $id): int => (int) $id, $values)) : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function strings(mixed $values): array
+    {
+        return is_array($values) ? array_values(array_filter($values, 'is_string')) : [];
     }
 }

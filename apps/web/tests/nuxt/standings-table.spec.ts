@@ -58,8 +58,9 @@ describe('StandingsTable award radios', () => {
 describe('StandingsTable coverage column (RELEASE_SCOPE §1.3 sponsorship)', () => {
   const header = () => useNuxtApp().$i18n.t('invitations.issuer.table.coverage')
 
-  it('hides the fee coverage column in core unless a covered pass exists', async () => {
-    useAppConfigStore().config = makeAppConfig({}, 'core')
+  it('hides the fee coverage column without the sponsorship flag unless a covered pass exists', async () => {
+    // Covered fees are core since FEEDBACK_R1 §14; the flag still follows `sponsorship.enabled`.
+    useAppConfigStore().config = makeAppConfig({ features: { release_scope: 'core', sponsorship: false, flags: { ...makeAppConfig({}, 'core').features.flags, sponsorship: false } } }, 'core')
     const plain = await mountSuspended(StandingsTable, { props: { rows: [makeStandingRow(1)], direction: 'tender' } })
     expect(plain.find('thead').text()).not.toContain(header())
     plain.unmount()

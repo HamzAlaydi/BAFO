@@ -11,6 +11,9 @@ import type { Competition, ParticipationAccess } from '~/types/api/competitions'
  *
  * Errors: `plan_required` (with `details.access`), `join_deadline_passed`, `already_participating`,
  * `invalid_state_transition` (the caller refetches), `terms_not_accepted`.
+ *
+ * FEEDBACK_R1 §8.1 (item 2): «قد تطرأ تعديلات في وقت المنافسة…» is highlighted above the terms checkbox,
+ * in addition to the rules summary.
  */
 const props = defineProps<{
   invitationId: string
@@ -123,6 +126,12 @@ async function join(): Promise<void> {
           :title="t('invitations.landing.rules_title')"
         />
       </div>
+      <p
+        class="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm font-semibold text-warning-soft-fg"
+        data-testid="timing-changes"
+      >
+        {{ t('invitations.join.timing_changes') }}
+      </p>
       <a
         :href="localePath('/legal/competition_rules')"
         target="_blank"

@@ -46,6 +46,51 @@ void main() {
       await cubit.close();
     });
 
+    test('adds the feature lines of the current plan (§11.1)', () async {
+      when(billing.subscription).thenAnswer(
+        (_) async => SubscriptionOverview.fromJson(
+          fixtureData('billing_subscription_issuer'),
+        ),
+      );
+      when(billing.planFeatures).thenAnswer(
+        (_) async => const [
+          PlanFeatures(code: 'single', name: 'x', features: ['a']),
+          PlanFeatures(
+            code: 'pro',
+            name: 'باقة برو',
+            features: ['3 مستخدمين', 'حوكمة وشفافية في جميع مراحل التفاوض'],
+          ),
+        ],
+      );
+      final cubit = SubscriptionStatusCubit(
+        billing: billing,
+        session: await sessionWith(fixtureMe()),
+      );
+      await cubit.load();
+      final status = (cubit.state as SubscriptionStatusLoaded).status;
+      expect(status.features, hasLength(2));
+      expect(status.features.last, 'حوكمة وشفافية في جميع مراحل التفاوض');
+      await cubit.close();
+    });
+
+    test('a failing plan read keeps the plan card as it is', () async {
+      when(billing.subscription).thenAnswer(
+        (_) async => SubscriptionOverview.fromJson(
+          fixtureData('billing_subscription_issuer'),
+        ),
+      );
+      when(billing.planFeatures).thenThrow(StateError('offline'));
+      final cubit = SubscriptionStatusCubit(
+        billing: billing,
+        session: await sessionWith(fixtureMe()),
+      );
+      await cubit.load();
+      final status = (cubit.state as SubscriptionStatusLoaded).status;
+      expect(status.plan?.code, 'pro');
+      expect(status.features, isEmpty);
+      await cubit.close();
+    });
+
     test('without billing.view it shows Me.subscription only', () async {
       final cubit = SubscriptionStatusCubit(
         billing: billing,

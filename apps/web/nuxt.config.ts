@@ -20,6 +20,14 @@ const FONT_CSS = [
  */
 const SITE_URL = (process.env.NUXT_PUBLIC_SITE_URL ?? 'https://bafo-web-demo.vercel.app').replace(/\/$/, '')
 
+/**
+ * Theme without a flash (FEEDBACK_R1 §13.4): sets `data-theme` from the `bafo_theme` cookie before the
+ * first paint. SSR pages already carry it; the client-rendered dashboard shell does not, so without
+ * this a dark preference would paint one light frame. `system` (or no cookie) leaves it unset and the
+ * CSS follows `prefers-color-scheme`. `app.vue` keeps the attribute in step afterwards (`useTheme`).
+ */
+const THEME_BOOT_SCRIPT = `(function(){try{var m=document.cookie.match(/(?:^|;\\s*)bafo_theme=([^;]*)/);var v=m?decodeURIComponent(m[1]).replace(/"/g,''):'';if(v==='light'||v==='dark'){document.documentElement.setAttribute('data-theme',v)}}catch(e){}})()`
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: ['@nuxtjs/i18n', '@pinia/nuxt', '@vueuse/nuxt', '@nuxt/eslint'],
@@ -39,6 +47,9 @@ export default defineNuxtConfig({
         { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
         { rel: 'manifest', href: '/site.webmanifest' },
+      ],
+      script: [
+        { key: 'bafo-theme-boot', innerHTML: THEME_BOOT_SCRIPT, tagPosition: 'head', tagPriority: 'critical' },
       ],
     },
   },

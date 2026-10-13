@@ -104,6 +104,9 @@ final class IntegrationsDemoSeeder extends Seeder
         ]);
 
         $this->seedVendors($issuer, $createVendor, $actor);
+
+        // FEEDBACK_R1 §19.4: the supplier book's tags and four more suppliers.
+        $this->call(SupplierBookDemoSeeder::class);
     }
 
     private function seedVendors(Organization $issuer, CreateVendor $createVendor, Actor $actor): void

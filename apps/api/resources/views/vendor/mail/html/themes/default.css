@@ -120,6 +120,15 @@ img {
     padding: 0 8px;
 }
 
+/* Tagline (FEEDBACK_R1 §12.4) */
+
+.tagline {
+    color: #6B7280;
+    font-size: 13px;
+    font-weight: normal;
+    padding-top: 6px;
+}
+
 /* Logo */
 
 .logo {

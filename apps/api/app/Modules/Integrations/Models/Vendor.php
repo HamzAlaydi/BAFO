@@ -118,6 +118,16 @@ class Vendor extends Model
     }
 
     /**
+     * The issuer's own tags (FEEDBACK_R1 §10).
+     *
+     * @return BelongsToMany<VendorTag, $this>
+     */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(VendorTag::class, 'vendor_tag')->orderBy('vendor_tags.name');
+    }
+
+    /**
      * @return HasMany<Invitation, $this>
      */
     public function invitations(): HasMany

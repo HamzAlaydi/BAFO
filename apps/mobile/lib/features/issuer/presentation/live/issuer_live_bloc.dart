@@ -146,6 +146,10 @@ final class IssuerLiveLoaded extends IssuerLiveState {
 /// channel handle's gate); the client never derives a leader, a rank or a
 /// visibility (CD10).
 ///
+/// Signals (FEEDBACK_R1.md §6): [signals] carries `best_improved` /
+/// `offer_no_improvement` of each socket snapshot it applies (once per `v`);
+/// REST resyncs and polling never produce one.
+///
 /// Connection (S4): without a socket for [graceDelay] the screen shows
 /// "Reconnecting…"; after [fallbackDelay] it polls `GET …/live` every
 /// [pollFast] in the last 5 minutes, otherwise every [pollSlow].
@@ -185,7 +189,13 @@ class IssuerLiveBloc extends Bloc<IssuerLiveEvent, IssuerLiveState> {
 
   CompetitionChannel? _channel;
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  final StreamController<LiveSignal> _signals =
+      StreamController<LiveSignal>.broadcast();
+  int? _signalledV;
   Timer? _grace;
+
+  /// The issuer's live signals (sound, haptics, toast).
+  Stream<LiveSignal> get signals => _signals.stream;
   Timer? _fallback;
   Timer? _poll;
 
@@ -282,12 +292,13 @@ class IssuerLiveBloc extends Bloc<IssuerLiveEvent, IssuerLiveState> {
   Future<void> _onSnapshot(
     IssuerLiveSnapshotReceived event,
     Emitter<IssuerLiveState> emit,
-  ) => _apply(event.snapshot, emit);
+  ) => _apply(event.snapshot, emit, socket: true);
 
   Future<void> _apply(
     Map<String, dynamic> json,
-    Emitter<IssuerLiveState> emit,
-  ) async {
+    Emitter<IssuerLiveState> emit, {
+    bool socket = false,
+  }) async {
     final current = state;
     if (current is! IssuerLiveLoaded) return;
     final IssuerLiveSnapshot snapshot;
@@ -297,6 +308,15 @@ class IssuerLiveBloc extends Bloc<IssuerLiveEvent, IssuerLiveState> {
       return;
     }
     emit(current.copyWith(snapshot: () => snapshot));
+    final signal = snapshot.lastChange.signal;
+    final signalled = _signalledV;
+    if (socket &&
+        signal != null &&
+        (signalled == null || snapshot.v > signalled) &&
+        !_signals.isClosed) {
+      _signalledV = snapshot.v;
+      _signals.add(signal);
+    }
     // S4: a new status (or a status, award or BAFO change) changes the
     // permissions and the schedule: refetch the competition.
     if (snapshot.status != current.competition.status ||
@@ -417,6 +437,7 @@ class IssuerLiveBloc extends Bloc<IssuerLiveEvent, IssuerLiveState> {
       await subscription.cancel();
     }
     await _channel?.release();
+    await _signals.close();
     return super.close();
   }
 }

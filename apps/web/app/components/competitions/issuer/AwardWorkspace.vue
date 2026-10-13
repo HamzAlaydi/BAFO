@@ -292,10 +292,17 @@ const bafoCutoff = computed(() => snapshot.value?.bafo?.cutoff_at ?? competition
             class="text-sm text-fg"
           >
             {{ t('award.workspace.selected', { alias: selected.participant.alias_no, name: selected.participant.organization.name }) }}
-            <UiAmount
-              :minor="selected.current_amount_minor"
-              class="font-bold"
-            />
+            <span class="inline-flex items-center gap-1.5 align-middle">
+              <CompetitionsPriceChevron
+                :direction="competition.direction"
+                :is-best="rankedRowIsBest(selected.rank, selected.current_amount_minor)"
+                size="sm"
+              />
+              <UiAmount
+                :minor="selected.current_amount_minor"
+                class="font-bold"
+              />
+            </span>
           </p>
           <template v-if="needsJustification">
             <UiAlert tone="warning">
