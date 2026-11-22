@@ -39,6 +39,7 @@ use App\Support\Files\FilePurpose;
 use App\Support\Files\FileStorage;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Support\Admin\AdminPanel;
 
@@ -234,6 +235,27 @@ describe('payments', function () {
         expect($payment->refresh()->status)->toBe(PaymentStatus::Failed);
     });
 
+    it('re-reads a payment the gateway failed after its checkout opened, and applies a late payment', function () {
+        $failed = Payment::factory()->failed()->create(['gateway_reference' => 'fake_late_'.Str::lower((string) Str::ulid())]);
+        $failed->forceFill(['metadata' => [...$failed->metadata, FakePaymentGateway::STATE_KEY => 'paid']])->save();
+        $neverOpened = Payment::factory()->failed('gateway_error')->create();
+        $mismatch = Payment::factory()->failed('amount_mismatch')->create(['gateway_reference' => 'fake_mm']);
+
+        Livewire::test(ListPayments::class)
+            ->assertActionHidden(TestAction::make('reconcile')->table($neverOpened))
+            ->assertActionHidden(TestAction::make('reconcile')->table($mismatch))
+            ->assertActionHidden(TestAction::make('markPaid')->table($failed))
+            ->callAction(TestAction::make('reconcile')->table($failed))
+            ->assertNotified();
+
+        $failed->refresh();
+        expect($failed->status)->toBe(PaymentStatus::Succeeded)
+            ->and($failed->paid_at)->not->toBeNull()
+            // Nothing pending to fulfil any more: the money is on record for the admins.
+            ->and($failed->metadata['needs_manual_review'] ?? false)->toBeTrue()
+            ->and($neverOpened->refresh()->status)->toBe(PaymentStatus::Failed);
+    });
+
     it('marks a payment paid manually, then records a refund', function () {
         $payment = Payment::factory()->create();
         Subscription::factory()->pendingPayment()->create(['organization_id' => $payment->organization_id, 'payment_id' => $payment->id]);
@@ -299,6 +321,16 @@ describe('invoices', function () {
         expect(Invoice::query()->where('original_invoice_id', $invoice->id)->value('type'))->toBe(InvoiceType::CreditNote);
 
         Livewire::test(ViewInvoice::class, ['record' => $invoice->public_id])->assertActionHidden('recordCreditNote');
+    });
+
+    it('offers a credit note only for an issued invoice (phase-1 generated included)', function () {
+        $pending = Invoice::factory()->create();
+        $failed = Invoice::factory()->create(['einvoice_status' => EInvoiceStatus::Failed]);
+        $generated = Invoice::factory()->cleared()->create(['einvoice_status' => EInvoiceStatus::Generated]);
+
+        Livewire::test(ViewInvoice::class, ['record' => $pending->public_id])->assertActionHidden('recordCreditNote');
+        Livewire::test(ViewInvoice::class, ['record' => $failed->public_id])->assertActionHidden('recordCreditNote');
+        Livewire::test(ViewInvoice::class, ['record' => $generated->public_id])->assertActionVisible('recordCreditNote');
     });
 
     it('downloads the invoice PDF', function () {

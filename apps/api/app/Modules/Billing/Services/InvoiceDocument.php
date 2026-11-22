@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Services;
 
+use App\Modules\Billing\Enums\InvoiceType;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\InvoiceLine;
+use App\Modules\Billing\Services\EInvoicing\SellerProfile;
 use App\Support\Money\Money;
 use App\Support\Pdf\PdfRenderer;
+use chillerlan\QRCode\Common\EccLevel;
 use chillerlan\QRCode\Output\QROutputInterface;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -19,7 +23,13 @@ use Throwable;
  *
  * - numbers come from `invoice_number_seq`: `BAFO-INV-{YYYY Riyadh}-{nextval padded to 6}`;
  * - the PDF is `billing::pdf.invoice` rendered through PdfRenderer, Arabic and English side by
- *   side, with the ZATCA QR image drawn from `qr_payload`.
+ *   side, with the ZATCA QR image drawn from `qr_payload` (chillerlan/php-qrcode). An invoice
+ *   with a payload is never rendered without its QR: a QR error fails the rendering, and
+ *   IssueEInvoice / `billing:retry-einvoices` render it again later;
+ * - a credit note is titled «إشعار دائن / Credit note» and names the original invoice (number
+ *   and issue date), never «فاتورة ضريبية / Tax invoice»;
+ * - the seller's name in each column falls back to the other language when one is empty
+ *   (SellerProfile::name(), SellerProfile::englishName()).
  */
 final readonly class InvoiceDocument
 {
@@ -38,10 +48,21 @@ final readonly class InvoiceDocument
     public function render(Invoice $invoice): string
     {
         $invoice->loadMissing('lines');
+        $creditNote = $invoice->type === InvoiceType::CreditNote;
+        $original = $creditNote ? $invoice->loadMissing('originalInvoice')->originalInvoice : null;
 
         return $this->pdf->render('billing::pdf.invoice', [
             'invoice' => $invoice,
+            'credit_note' => $creditNote,
+            'original' => $original === null ? null : [
+                'number' => $original->number,
+                'issue_date' => $original->issue_date->format('Y-m-d'),
+            ],
             'seller' => $invoice->seller_snapshot,
+            'seller_name' => [
+                'ar' => SellerProfile::name($invoice->seller_snapshot),
+                'en' => SellerProfile::englishName($invoice->seller_snapshot),
+            ],
             'buyer' => $invoice->buyer_snapshot,
             'lines' => $invoice->lines->map(static fn (InvoiceLine $line): array => [
                 'description_ar' => $line->description['ar'] ?? '',
@@ -59,7 +80,7 @@ final readonly class InvoiceDocument
             ],
             'vat_percent' => rtrim(rtrim(number_format($invoice->vat_rate_bp / 100, 2, '.', ''), '0'), '.'),
             'issued_at' => $invoice->issued_at->setTimezone(self::TIMEZONE)->format('Y-m-d H:i'),
-            'qr_image' => $this->qrImage($invoice->qr_payload),
+            'qr_image' => $invoice->qr_payload === null || $invoice->qr_payload === '' ? null : $this->qrImage($invoice->qr_payload),
         ], 'ar');
     }
 
@@ -74,26 +95,30 @@ final readonly class InvoiceDocument
     }
 
     /**
-     * A data URI of the QR image, or null when there is no payload or no QR library.
+     * A data URI of the QR image of the payload (PNG with GD, else SVG), error correction M so a
+     * printed copy still scans.
+     *
+     * @throws RuntimeException when the image cannot be produced
      */
-    private function qrImage(?string $payload): ?string
+    public function qrImage(string $payload): string
     {
-        if ($payload === null || $payload === '' || ! class_exists(QRCode::class)) {
-            return null;
-        }
-
         try {
             $options = new QROptions([
                 'outputType' => extension_loaded('gd') ? QROutputInterface::GDIMAGE_PNG : QROutputInterface::MARKUP_SVG,
                 'outputBase64' => true,
+                'eccLevel' => EccLevel::M,
                 'scale' => 4,
             ]);
 
             $image = (new QRCode($options))->render($payload);
-
-            return is_string($image) ? $image : null;
-        } catch (Throwable) {
-            return null;
+        } catch (Throwable $e) {
+            throw new RuntimeException('The invoice QR image could not be rendered.', previous: $e);
         }
+
+        if (! is_string($image) || ! str_starts_with($image, 'data:image/')) {
+            throw new RuntimeException('The invoice QR image could not be rendered.');
+        }
+
+        return $image;
     }
 }

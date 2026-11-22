@@ -7,6 +7,21 @@ use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
 
+// Containers (AWS, LOG_CHANNEL=stderr) keep no log files: everything goes to stderr, one JSON object
+// per line with LOG_STDERR_FORMATTER=Monolog\Formatter\JsonFormatter, which CloudWatch Logs collects.
+$stderr = [
+    'driver' => 'monolog',
+    'level' => env('LOG_LEVEL', 'debug'),
+    'handler' => StreamHandler::class,
+    'handler_with' => [
+        'stream' => 'php://stderr',
+    ],
+    'formatter' => env('LOG_STDERR_FORMATTER'),
+    'processors' => [PsrLogMessageProcessor::class],
+];
+
+$toStderr = env('LOG_CHANNEL') === 'stderr';
+
 return [
 
     /*
@@ -76,8 +91,9 @@ return [
         ],
 
         // Dedicated channels (CONVENTIONS §2.3): push messages from the `log` PushNotifier
-        // driver, and public API access.
-        'push' => [
+        // driver, and public API access. Daily files, or stderr (named, so each JSON line says
+        // which channel wrote it) when the default channel is stderr.
+        'push' => $toStderr ? [...$stderr, 'name' => 'push'] : [
             'driver' => 'daily',
             'path' => storage_path('logs/push.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -85,7 +101,7 @@ return [
             'replace_placeholders' => true,
         ],
 
-        'api_access' => [
+        'api_access' => $toStderr ? [...$stderr, 'name' => 'api_access'] : [
             'driver' => 'daily',
             'path' => storage_path('logs/api_access.log'),
             'level' => env('LOG_LEVEL', 'debug'),
@@ -122,16 +138,7 @@ return [
             'processors' => [PsrLogMessageProcessor::class],
         ],
 
-        'stderr' => [
-            'driver' => 'monolog',
-            'level' => env('LOG_LEVEL', 'debug'),
-            'handler' => StreamHandler::class,
-            'handler_with' => [
-                'stream' => 'php://stderr',
-            ],
-            'formatter' => env('LOG_STDERR_FORMATTER'),
-            'processors' => [PsrLogMessageProcessor::class],
-        ],
+        'stderr' => $stderr,
 
         'syslog' => [
             'driver' => 'syslog',

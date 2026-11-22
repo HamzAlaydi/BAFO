@@ -21,7 +21,11 @@ use Illuminate\Support\Facades\DB;
  * - paid or failed → HandleGatewayResult;
  * - still not paid after `expires_at` → `expired` (`failure_code = expired`), with the pending
  *   subscription cancelled and the pending passes voided;
- * - an expired payment the gateway now reports paid → the late confirmation.
+ * - an expired payment the gateway now reports paid → the late confirmation;
+ * - with `$recheckFailed` (an authentic gateway webhook or callback): also a payment the gateway
+ *   itself failed after its checkout opened (HandleGatewayResult::mayStillBePaid()), so money
+ *   taken for it later is applied as a late confirmation (fulfilled if still possible, otherwise
+ *   `needs_manual_review` and an error log) instead of being ignored.
  *
  * Any other settled payment is returned untouched, without a gateway call.
  */
@@ -33,17 +37,22 @@ final readonly class ReconcilePayment
         private PaymentFulfiller $fulfiller,
     ) {}
 
-    public function handle(Payment $payment, Actor $actor): Payment
+    public function handle(Payment $payment, Actor $actor, bool $recheckFailed = false): Payment
     {
-        if (! in_array($payment->status, [PaymentStatus::Pending, PaymentStatus::Expired], true)) {
+        $afterGatewayFailure = $recheckFailed && HandleGatewayResult::mayStillBePaid($payment);
+
+        if (! $afterGatewayFailure && ! in_array($payment->status, [PaymentStatus::Pending, PaymentStatus::Expired], true)) {
             return $payment;
         }
 
         $state = $this->gateways->for($payment)->fetch($payment);
 
-        // An expired payment only changes on a late confirmation (§6.4 `expired → succeeded`).
-        if ($payment->status === PaymentStatus::Expired) {
-            return $state->status === GatewayPaymentStatus::Paid ? $this->handleResult->handle($payment, $state, $actor) : $payment;
+        // An expired or gateway-failed payment only changes on a late confirmation (§6.4
+        // `expired → succeeded`).
+        if ($payment->status !== PaymentStatus::Pending) {
+            return $state->status === GatewayPaymentStatus::Paid
+                ? $this->handleResult->handle($payment, $state, $actor, afterGatewayFailure: $afterGatewayFailure)
+                : $payment;
         }
 
         if ($state->status !== GatewayPaymentStatus::Pending) {

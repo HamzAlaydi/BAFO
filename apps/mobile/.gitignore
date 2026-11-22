@@ -50,3 +50,14 @@ app.*.map.json
 # Local build configuration (copy env/dev.example.json). Never commit keys.
 /env/*.json
 !/env/*.example.json
+
+# Signing material (Android upload key, Apple certificates, profiles and API keys).
+# Kept in the client's vault or CI secrets, never in the repository.
+*.jks
+*.keystore
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.provisionprofile
+key.properties

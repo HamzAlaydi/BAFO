@@ -45,7 +45,7 @@ where the contract is silent (`CONTRACT-GAP` in code), and what other owners nee
 |---|---|
 | Subscriptions | `StartTrial`, `GrantSubscription`, `ExpireSubscriptions`, `SendSubscriptionReminders` |
 | Checkout | `CreateSubscriptionCheckout`, `CreateSponsorshipCheckout`, `OpenGatewayCheckout` |
-| Payment results | `HandleGatewayResult` (the single entry point), `CompleteSponsorshipIntent`, `ReconcilePayment` (also used by verify and webhooks; it handles late `expired → succeeded`), `VoidExpiredPassHolds` |
+| Payment results | `HandleGatewayResult` (the single entry point), `CompleteSponsorshipIntent`, `ReconcilePayment` (also used by verify and webhooks; it handles late `expired → succeeded`, and late `failed → succeeded` for a payment the gateway failed after its checkout opened, on an authentic webhook/callback or the admin's Reconcile), `VoidExpiredPassHolds` |
 | Admin | `MarkPaymentPaid`, `RecordRefund`, `RecordCreditNote` |
 | Invoices | `InvoicePayment` (creates the invoice, once per payment), `IssueEInvoice` (e-invoice + PDF; retry) |
 | Sponsorship | `ConfigureSponsorship`, `ReleaseSponsoredPass`, `SettleCompetitionSponsorship`, `IssueSponsorshipVoucher`, `GrantSponsoredPass` |
@@ -164,7 +164,7 @@ Call the Actions with `Actor::forAdmin()`:
 | Issue voucher | `IssueSponsorshipVoucher` |
 | Grant pass | `GrantSponsoredPass` |
 
-Settled sponsorships that still need a voucher: `status = settled AND unused_count > 0 AND voucher_coupon_id IS NULL`. Payments needing review: `metadata->needs_manual_review = true`.
+Settled sponsorships that still need a voucher: `status = settled AND unused_count > 0 AND voucher_coupon_id IS NULL`. Payments needing review: `metadata->needs_manual_review = true` (late `expired → succeeded` or `failed → succeeded` confirmations whose order could no longer be fulfilled, and wrong amounts). A Moyasar invoice `failed` (one declined attempt) leaves the payment `pending` until the hold expires.
 
 **Web**
 

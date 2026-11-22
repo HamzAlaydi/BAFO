@@ -1,0 +1,934 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - application (stack bafo-prod-app): ECS Fargate ARM64 cluster bafo-prod, ALB
+  routing rules and target groups, IAM, one task definition per ROLE of infra/aws/ENV_CONTRACT.md
+  (nested app-role.yml: api, reverb, horizon, scheduler, migrate, artisan) plus web, the services,
+  autoscaling and alarms. Deployed last (after cdn) by scripts/aws/deploy.sh, which packages the
+  nested template and runs the migrate task before rolling a new ImageTag out.
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+    Description: Cluster/service name prefix and the prefix of the network/data stack exports.
+  ImageTag:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9_.-]{1,128}$'
+    Description: Tag of bafo/api and bafo/web in ECR (this account and region).
+  Bootstrap:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      true only on the very first deploy: services are created with 0 tasks (no autoscaling) so
+      nothing runs before the first migration; deploy.sh then migrates and sets it back to false.
+  ApiHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+    Description: Public api host (CloudFront domain now, api.bafo.sa later).
+  WebHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  WsHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  Indexable:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: NUXT_PUBLIC_INDEXABLE - true only on the real domain (search engines).
+  MailMailer:
+    Type: String
+    Default: log
+    AllowedValues: [log, ses]
+    Description: log until a sending domain is verified in SES (SesRegion).
+  MailFromAddress:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+$'
+  SesRegion:
+    Type: String
+    Default: eu-central-1
+  AdminEmail:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+$'
+    Description: ADMIN_SEED_EMAIL - ops admin created by platform:bootstrap.
+  SellerNameAr: { Type: String, Default: '' }
+  SellerNameEn: { Type: String, Default: '' }
+  SellerVatNumber: { Type: String, Default: '' }
+  SellerCrNumber: { Type: String, Default: '' }
+  SellerAddress:
+    Type: String
+    Default: ''
+    Description: SELLER_ADDRESS - required on tax invoices (empty holds them as pending).
+  LogLevel:
+    Type: String
+    Default: info
+    AllowedValues: [debug, info, notice, warning, error]
+  AppSecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:bafo-prod/app-[A-Za-z0-9]{6}$'
+    Description: Full ARN of bafo-prod/app (deploy.sh looks it up).
+  DbSecretArn:
+    Type: String
+    AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:bafo-prod/db-[A-Za-z0-9]{6}$'
+
+Conditions:
+  IsBootstrap: !Equals [!Ref Bootstrap, 'true']
+  IsRunning: !Not [!Condition IsBootstrap]
+
+Resources:
+  # ---------------------------------------------------------------- cluster, discovery, logs
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref Prefix
+      ClusterSettings: [{ Name: containerInsights, Value: enabled }]
+      Configuration:
+        ExecuteCommandConfiguration: { Logging: DEFAULT }
+
+  Namespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: bafo.internal
+      Vpc: { 'Fn::ImportValue': !Sub '${Prefix}-network-VpcId' }
+
+  # reverb.bafo.internal:8080 - the API and Horizon publish events inside the VPC.
+  ReverbDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: reverb
+      NamespaceId: !GetAtt Namespace.Id
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords: [{ Type: A, TTL: 10 }]
+      HealthCheckCustomConfig: { FailureThreshold: 1 }
+
+  WebLogs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: !Sub '/ecs/${Prefix}/web', RetentionInDays: 30 } }
+
+  # ---------------------------------------------------------------- ALB routing
+  # CloudFront sets X-Bafo-Service and X-Origin-Verify; anything else gets the listener's 403.
+  ApiTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: { 'Fn::ImportValue': !Sub '${Prefix}-network-VpcId' }
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckPath: /up
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: '200' }
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '30' }]
+
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: { 'Fn::ImportValue': !Sub '${Prefix}-network-VpcId' }
+      TargetType: ip
+      Protocol: HTTP
+      Port: 3000
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: '200' }
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '30' }]
+
+  # Reverb (laravel/reverb 1.12) answers GET /up with {"health":"OK"}: a real HTTP check of the
+  # server, not only an open port.
+  ReverbTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: { 'Fn::ImportValue': !Sub '${Prefix}-network-VpcId' }
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckPath: /up
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher: { HttpCode: '200' }
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '30' }]
+
+  ApiRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: { 'Fn::ImportValue': !Sub '${Prefix}-network-HttpListenerArn' }
+      Priority: 10
+      Actions: [{ Type: forward, TargetGroupArn: !Ref ApiTargetGroup }]
+      Conditions:
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Bafo-Service, Values: [api] } }
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Origin-Verify, Values: ['{{resolve:secretsmanager:bafo-prod/app:SecretString:ORIGIN_VERIFY_SECRET}}'] } }
+
+  WebRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: { 'Fn::ImportValue': !Sub '${Prefix}-network-HttpListenerArn' }
+      Priority: 20
+      Actions: [{ Type: forward, TargetGroupArn: !Ref WebTargetGroup }]
+      Conditions:
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Bafo-Service, Values: [web] } }
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Origin-Verify, Values: ['{{resolve:secretsmanager:bafo-prod/app:SecretString:ORIGIN_VERIFY_SECRET}}'] } }
+
+  WsRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: { 'Fn::ImportValue': !Sub '${Prefix}-network-HttpListenerArn' }
+      Priority: 30
+      Actions: [{ Type: forward, TargetGroupArn: !Ref ReverbTargetGroup }]
+      Conditions:
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Bafo-Service, Values: [ws] } }
+        - { Field: http-header, HttpHeaderConfig: { HttpHeaderName: X-Origin-Verify, Values: ['{{resolve:secretsmanager:bafo-prod/app:SecretString:ORIGIN_VERIFY_SECRET}}'] } }
+
+  # ---------------------------------------------------------------- IAM
+  # Pulls images, writes logs, injects the two secrets.
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [!Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy']
+      Policies:
+        - PolicyName: secrets
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: [!Ref AppSecretArn, !Ref DbSecretArn] }
+
+  # What the application itself may do: files bucket, SES (other region), ECS Exec.
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+              StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: { 'Fn::ImportValue': !Sub '${Prefix}-data-FilesBucketArn' }
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
+                Resource: !Sub ['${Arn}/*', { Arn: { 'Fn::ImportValue': !Sub '${Prefix}-data-FilesBucketArn' } }]
+              - Effect: Allow
+                Action: [ses:SendEmail, ses:SendRawEmail]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ses:${SesRegion}:${AWS::AccountId}:identity/*'
+                  - !Sub 'arn:${AWS::Partition}:ses:${SesRegion}:${AWS::AccountId}:configuration-set/*'
+              - Effect: Allow
+                Action: [ssmmessages:CreateControlChannel, ssmmessages:CreateDataChannel, ssmmessages:OpenControlChannel, ssmmessages:OpenDataChannel]
+                Resource: '*'
+
+  # ---------------------------------------------------------------- task definitions
+  # One nested stack per ROLE of the bafo/api image (app-role.yml: task definition + log group).
+  # The shared API environment is written once there. `aws cloudformation package` uploads it.
+  ApiTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: api
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  ReverbTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: reverb
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  HorizonTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: horizon
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  SchedulerTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: scheduler
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  MigrateTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: migrate
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  ArtisanTaskDef:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: app-role.yml
+      Parameters:
+        Prefix: !Ref Prefix
+        Role: artisan
+        ImageTag: !Ref ImageTag
+        ApiHost: !Ref ApiHost
+        WebHost: !Ref WebHost
+        WsHost: !Ref WsHost
+        MailMailer: !Ref MailMailer
+        MailFromAddress: !Ref MailFromAddress
+        SesRegion: !Ref SesRegion
+        AdminEmail: !Ref AdminEmail
+        SellerNameAr: !Ref SellerNameAr
+        SellerNameEn: !Ref SellerNameEn
+        SellerVatNumber: !Ref SellerVatNumber
+        SellerCrNumber: !Ref SellerCrNumber
+        SellerAddress: !Ref SellerAddress
+        LogLevel: !Ref LogLevel
+        AppSecretArn: !Ref AppSecretArn
+        DbSecretArn: !Ref DbSecretArn
+        ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+        TaskRoleArn: !GetAtt TaskRole.Arn
+
+  # Web: no AWS API calls, so its task role only allows ECS Exec.
+  WebTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*' }
+              StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: ecs-exec
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [ssmmessages:CreateControlChannel, ssmmessages:CreateDataChannel, ssmmessages:OpenControlChannel, ssmmessages:OpenDataChannel]
+                Resource: '*'
+
+  # Nuxt reads NUXT_PUBLIC_* when the server starts (WEB-ENV in ENV_CONTRACT.md): one image, any host.
+  # NUXT_PUBLIC_REVERB_* are not set: browsers get the Reverb endpoint from the API's GET /app-config.
+  WebTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${Prefix}-web'
+      Cpu: '512'
+      Memory: '1024'
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt WebTaskRole.Arn
+      ContainerDefinitions:
+        - Name: web
+          Image: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/bafo/web:${ImageTag}'
+          Essential: true
+          PortMappings: [{ ContainerPort: 3000, Protocol: tcp }] # PORT=3000 is set in the image
+          StopTimeout: 35 # Nitro drains in-flight requests for up to 30 s after SIGTERM
+          LinuxParameters: { InitProcessEnabled: true }
+          LogConfiguration: { LogDriver: awslogs, Options: { awslogs-group: !Ref WebLogs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs } }
+          # NODE_ENV, HOST and PORT come from the image and are not overridden (WEB-ENV).
+          Environment:
+            - { Name: NUXT_PUBLIC_API_BASE, Value: !Sub 'https://${ApiHost}/api/app/v1' }
+            - { Name: NUXT_PUBLIC_BROADCAST_AUTH_ENDPOINT, Value: !Sub 'https://${ApiHost}/broadcasting/auth' }
+            - { Name: NUXT_PUBLIC_SITE_URL, Value: !Sub 'https://${WebHost}' }
+            - { Name: NUXT_PUBLIC_I18N_BASE_URL, Value: !Sub 'https://${WebHost}' }
+            - { Name: NUXT_PUBLIC_INDEXABLE, Value: !Ref Indexable }
+
+  # ---------------------------------------------------------------- services
+  # Tasks run in the public subnets with a public IP (no NAT); their security groups admit only the
+  # ALB (and api/workers for Reverb). A failed rollout rolls back by itself (circuit breaker).
+  #
+  # api and web are autoscaled (2-6): outside Bootstrap their DesiredCount is left out, so a stack
+  # update (every release) never resets a scaled-out service to 2. On the Bootstrap=false update the
+  # service keeps its 0 tasks and registering the scalable target (MinCapacity 2) raises it to 2;
+  # deploy.sh waits for that before it waits for the services to be stable.
+  ApiService:
+    Type: AWS::ECS::Service
+    DependsOn: ApiRule
+    Properties:
+      ServiceName: !Sub '${Prefix}-api'
+      Cluster: !Ref Cluster
+      TaskDefinition: !GetAtt ApiTaskDef.Outputs.TaskDefinitionArn
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: !If [IsBootstrap, 0, !Ref AWS::NoValue]
+      HealthCheckGracePeriodSeconds: 60
+      EnableExecuteCommand: true
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Split [',', { 'Fn::ImportValue': !Sub '${Prefix}-network-PublicSubnets' }]
+          SecurityGroups: [{ 'Fn::ImportValue': !Sub '${Prefix}-network-ApiTaskSecurityGroup' }]
+      LoadBalancers: [{ ContainerName: api, ContainerPort: 8080, TargetGroupArn: !Ref ApiTargetGroup }]
+
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: WebRule
+    Properties:
+      ServiceName: !Sub '${Prefix}-web'
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref WebTaskDefinition
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: !If [IsBootstrap, 0, !Ref AWS::NoValue] # autoscaled, see ApiService
+      HealthCheckGracePeriodSeconds: 60
+      EnableExecuteCommand: true
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Split [',', { 'Fn::ImportValue': !Sub '${Prefix}-network-PublicSubnets' }]
+          SecurityGroups: [{ 'Fn::ImportValue': !Sub '${Prefix}-network-WebTaskSecurityGroup' }]
+      LoadBalancers: [{ ContainerName: web, ContainerPort: 3000, TargetGroupArn: !Ref WebTargetGroup }]
+
+  # One Reverb process (no Redis scaling): during a rollout old and new run side by side for a
+  # moment and clients reconnect to the new one.
+  ReverbService:
+    Type: AWS::ECS::Service
+    DependsOn: WsRule
+    Properties:
+      ServiceName: !Sub '${Prefix}-reverb'
+      Cluster: !Ref Cluster
+      TaskDefinition: !GetAtt ReverbTaskDef.Outputs.TaskDefinitionArn
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: !If [IsBootstrap, 0, 1]
+      HealthCheckGracePeriodSeconds: 60
+      EnableExecuteCommand: true
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Split [',', { 'Fn::ImportValue': !Sub '${Prefix}-network-PublicSubnets' }]
+          SecurityGroups: [{ 'Fn::ImportValue': !Sub '${Prefix}-network-ReverbTaskSecurityGroup' }]
+      LoadBalancers: [{ ContainerName: reverb, ContainerPort: 8080, TargetGroupArn: !Ref ReverbTargetGroup }]
+      ServiceRegistries: [{ RegistryArn: !GetAtt ReverbDiscovery.Arn }]
+
+  HorizonService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub '${Prefix}-horizon'
+      Cluster: !Ref Cluster
+      TaskDefinition: !GetAtt HorizonTaskDef.Outputs.TaskDefinitionArn
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: !If [IsBootstrap, 0, 1]
+      EnableExecuteCommand: true
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Split [',', { 'Fn::ImportValue': !Sub '${Prefix}-network-PublicSubnets' }]
+          SecurityGroups: [{ 'Fn::ImportValue': !Sub '${Prefix}-network-WorkerTaskSecurityGroup' }]
+
+  # Never two schedulers: the old task stops before the new one starts (min 0 %, max 100 %).
+  SchedulerService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub '${Prefix}-scheduler'
+      Cluster: !Ref Cluster
+      TaskDefinition: !GetAtt SchedulerTaskDef.Outputs.TaskDefinitionArn
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      DesiredCount: !If [IsBootstrap, 0, 1]
+      EnableExecuteCommand: true
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Split [',', { 'Fn::ImportValue': !Sub '${Prefix}-network-PublicSubnets' }]
+          SecurityGroups: [{ 'Fn::ImportValue': !Sub '${Prefix}-network-WorkerTaskSecurityGroup' }]
+
+  # ---------------------------------------------------------------- autoscaling (CPU)
+  ApiScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Condition: IsRunning
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Sub 'service/${Cluster}/${ApiService.Name}'
+      MinCapacity: 2
+      MaxCapacity: 6
+
+  ApiCpuScaling:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: IsRunning
+    Properties:
+      PolicyName: !Sub '${Prefix}-api-cpu'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ApiScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification: { PredefinedMetricType: ECSServiceAverageCPUUtilization }
+        TargetValue: 60
+        ScaleOutCooldown: 60
+        ScaleInCooldown: 300
+
+  WebScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Condition: IsRunning
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Sub 'service/${Cluster}/${WebService.Name}'
+      MinCapacity: 2
+      MaxCapacity: 6
+
+  WebCpuScaling:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Condition: IsRunning
+    Properties:
+      PolicyName: !Sub '${Prefix}-web-cpu'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref WebScalableTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification: { PredefinedMetricType: ECSServiceAverageCPUUtilization }
+        TargetValue: 60
+        ScaleOutCooldown: 60
+        ScaleInCooldown: 300
+
+  # ---------------------------------------------------------------- alarms
+  # No subscription here: aws sns subscribe --topic-arn <AlertsTopicArn> --protocol email ...
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Prefix}-alerts'
+      DisplayName: BAFO production alerts
+
+  AlbElb5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-alb-5xx'
+      AlarmDescription: The ALB itself answered 5xx (no healthy target, target timeout) more than 10 times in 5 minutes.
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_ELB_5XX_Count
+      Dimensions: [{ Name: LoadBalancer, Value: { 'Fn::ImportValue': !Sub '${Prefix}-network-AlbFullName' } }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  AlbTarget5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-targets-5xx'
+      AlarmDescription: api/web/reverb answered 5xx more than 25 times in 5 minutes.
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions: [{ Name: LoadBalancer, Value: { 'Fn::ImportValue': !Sub '${Prefix}-network-AlbFullName' } }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 25
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  ApiUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-api-unhealthy-targets'
+      AlarmDescription: At least one api target unhealthy for 5 minutes.
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: { 'Fn::ImportValue': !Sub '${Prefix}-network-AlbFullName' } }
+        - { Name: TargetGroup, Value: !GetAtt ApiTargetGroup.TargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  WebUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-web-unhealthy-targets'
+      AlarmDescription: At least one web target unhealthy for 5 minutes.
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: { 'Fn::ImportValue': !Sub '${Prefix}-network-AlbFullName' } }
+        - { Name: TargetGroup, Value: !GetAtt WebTargetGroup.TargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  ReverbUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-reverb-unhealthy-targets'
+      AlarmDescription: The reverb target unhealthy for 5 minutes.
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: { 'Fn::ImportValue': !Sub '${Prefix}-network-AlbFullName' } }
+        - { Name: TargetGroup, Value: !GetAtt ReverbTargetGroup.TargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  DbCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-db-cpu'
+      AlarmDescription: RDS CPU above 80 % for 15 minutes.
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-DbInstanceId' } }]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  DbStorageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-db-free-storage'
+      AlarmDescription: RDS free storage below 2 GiB (storage autoscaling stops at 100 GB).
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-DbInstanceId' } }]
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2147483648
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  # db.t4g.small allows about 190 connections (max_connections from instance memory).
+  DbConnectionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-db-connections'
+      AlarmDescription: More than 150 database connections for 10 minutes.
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnections
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-DbInstanceId' } }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 150
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  # Valkey metrics are per node (<group>-001, -002; either may be the primary after a failover).
+  # noeviction: at 100 % writes fail, queued jobs included.
+  CacheMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-valkey-memory'
+      AlarmDescription: Valkey memory above 75 % of maxmemory on a node for 10 minutes.
+      Metrics:
+        - Id: n1
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Maximum
+            Metric:
+              Namespace: AWS/ElastiCache
+              MetricName: DatabaseMemoryUsagePercentage
+              Dimensions: [{ Name: CacheClusterId, Value: !Sub ['${G}-001', { G: { 'Fn::ImportValue': !Sub '${Prefix}-data-RedisReplicationGroupId' } }] }]
+        - Id: n2
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Maximum
+            Metric:
+              Namespace: AWS/ElastiCache
+              MetricName: DatabaseMemoryUsagePercentage
+              Dimensions: [{ Name: CacheClusterId, Value: !Sub ['${G}-002', { G: { 'Fn::ImportValue': !Sub '${Prefix}-data-RedisReplicationGroupId' } }] }]
+        - { Id: peak, Expression: 'MAX([n1, n2])', Label: highest node, ReturnData: true }
+      EvaluationPeriods: 2
+      Threshold: 75
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  CacheCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-valkey-cpu'
+      AlarmDescription: Valkey engine CPU above 80 % on a node for 15 minutes.
+      Metrics:
+        - Id: n1
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Average
+            Metric:
+              Namespace: AWS/ElastiCache
+              MetricName: EngineCPUUtilization
+              Dimensions: [{ Name: CacheClusterId, Value: !Sub ['${G}-001', { G: { 'Fn::ImportValue': !Sub '${Prefix}-data-RedisReplicationGroupId' } }] }]
+        - Id: n2
+          ReturnData: false
+          MetricStat:
+            Period: 300
+            Stat: Average
+            Metric:
+              Namespace: AWS/ElastiCache
+              MetricName: EngineCPUUtilization
+              Dimensions: [{ Name: CacheClusterId, Value: !Sub ['${G}-002', { G: { 'Fn::ImportValue': !Sub '${Prefix}-data-RedisReplicationGroupId' } }] }]
+        - { Id: peak, Expression: 'MAX([n1, n2])', Label: highest node, ReturnData: true }
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  # Container Insights: desired minus running tasks above 0 for 5 minutes (crash loop, image pull
+  # or secret errors, Fargate capacity).
+  ApiTasksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-api-tasks-below-desired'
+      AlarmDescription: api runs fewer tasks than desired for 5 minutes.
+      Metrics:
+        - { Id: desired, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: DesiredTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt ApiService.Name }] } } }
+        - { Id: running, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: RunningTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt ApiService.Name }] } } }
+        - { Id: missing, Expression: desired - running, Label: tasks missing, ReturnData: true }
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  WebTasksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-web-tasks-below-desired'
+      AlarmDescription: web runs fewer tasks than desired for 5 minutes.
+      Metrics:
+        - { Id: desired, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: DesiredTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt WebService.Name }] } } }
+        - { Id: running, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: RunningTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt WebService.Name }] } } }
+        - { Id: missing, Expression: desired - running, Label: tasks missing, ReturnData: true }
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  ReverbTasksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-reverb-tasks-below-desired'
+      AlarmDescription: reverb runs fewer tasks than desired for 5 minutes.
+      Metrics:
+        - { Id: desired, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: DesiredTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt ReverbService.Name }] } } }
+        - { Id: running, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: RunningTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt ReverbService.Name }] } } }
+        - { Id: missing, Expression: desired - running, Label: tasks missing, ReturnData: true }
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  HorizonTasksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-horizon-tasks-below-desired'
+      AlarmDescription: horizon runs fewer tasks than desired for 5 minutes.
+      Metrics:
+        - { Id: desired, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: DesiredTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt HorizonService.Name }] } } }
+        - { Id: running, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: RunningTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt HorizonService.Name }] } } }
+        - { Id: missing, Expression: desired - running, Label: tasks missing, ReturnData: true }
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  SchedulerTasksAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-scheduler-tasks-below-desired'
+      AlarmDescription: scheduler runs fewer tasks than desired for 5 minutes.
+      Metrics:
+        - { Id: desired, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: DesiredTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt SchedulerService.Name }] } } }
+        - { Id: running, ReturnData: false, MetricStat: { Period: 60, Stat: Average, Metric: { Namespace: ECS/ContainerInsights, MetricName: RunningTaskCount, Dimensions: [{ Name: ClusterName, Value: !Ref Cluster }, { Name: ServiceName, Value: !GetAtt SchedulerService.Name }] } } }
+        - { Id: missing, Expression: desired - running, Label: tasks missing, ReturnData: true }
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  ServiceNames:
+    Description: For aws ecs wait services-stable (deploy.sh).
+    Value: !Join [' ', [!GetAtt ApiService.Name, !GetAtt WebService.Name, !GetAtt ReverbService.Name, !GetAtt HorizonService.Name, !GetAtt SchedulerService.Name]]
+  MigrateTaskDefinitionArn:
+    Description: One-off migrate task (scripts/aws/deploy.sh).
+    Value: !GetAtt MigrateTaskDef.Outputs.TaskDefinitionArn
+  ArtisanTaskDefinitionArn:
+    Description: One-off artisan task (scripts/aws/run-task.sh).
+    Value: !GetAtt ArtisanTaskDef.Outputs.TaskDefinitionArn
+  ImageTag:
+    Description: Image tag the services run.
+    Value: !Ref ImageTag
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic

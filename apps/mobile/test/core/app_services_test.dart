@@ -97,6 +97,53 @@ void main() {
       expect(config.port, 6001);
       expect(config.useTls, isTrue);
     });
+
+    test('pinned defines (build-mobile-prod.sh --pin-realtime --ws-host) beat a '
+        'server that hands out the internal Reverb port and scheme', () {
+      final env = Env(
+        apiBaseUrl: Uri.parse('https://api.bafo.sa/api/app/v1'),
+        broadcastingAuthUrl: Uri.parse('https://api.bafo.sa/broadcasting/auth'),
+        realtime: const RealtimeConfig(
+          appKey: 'pub-key',
+          host: 'ws.bafo.sa',
+          port: 443,
+          useTls: true,
+        ),
+        realtimeOverrides: const RealtimeOverrides(
+          appKey: 'pub-key',
+          host: 'ws.bafo.sa',
+          port: 443,
+          scheme: 'https',
+        ),
+      );
+      final config = env.resolveRealtime(
+        const ServerRealtime(key: 'pub-key', host: 'ws.bafo.sa', port: 8080, scheme: 'http'),
+      );
+      expect(config, env.realtime);
+      expect(config.useTls, isTrue);
+      expect(config.port, 443);
+    });
+
+    test('without realtime defines a release build follows app-config', () {
+      final env = Env(
+        apiBaseUrl: Uri.parse('https://api.bafo.sa/api/app/v1'),
+        broadcastingAuthUrl: Uri.parse('https://api.bafo.sa/broadcasting/auth'),
+        realtime: const RealtimeConfig(
+          appKey: '',
+          host: '10.0.2.2',
+          port: 8085,
+          useTls: false,
+        ),
+      );
+      expect(env.realtime.enabled, isFalse);
+      final config = env.resolveRealtime(
+        const ServerRealtime(key: 'pub-key', host: 'ws.bafo.sa', port: 443, scheme: 'https'),
+      );
+      expect(
+        config,
+        const RealtimeConfig(appKey: 'pub-key', host: 'ws.bafo.sa', port: 443, useTls: true),
+      );
+    });
   });
 
   test('compareSemver', () {

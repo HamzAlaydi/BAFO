@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Modules\Platform\Http\Middleware\TrustProxies as PlatformTrustProxies;
 use App\Support\Exceptions\ApiException;
 use App\Support\Exceptions\ApiExceptionRenderer;
 use App\Support\Http\Middleware\AssignRequestId;
@@ -17,6 +18,7 @@ use App\Support\Routing\ApiRoutes;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Middleware\ThrottleRequests;
@@ -63,8 +65,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'feature:integrations_api',
         ]);
 
-        // Hosted behind a TLS-terminating proxy (Railway): trust X-Forwarded-* so URLs are https.
+        // Hosted behind a TLS-terminating proxy (the demo): trust X-Forwarded-* so URLs are https.
+        // Platform's TrustProxies adds the AWS rules (infra/aws/ENV_CONTRACT.md): in production with
+        // an https APP_URL the scheme and host come from APP_URL, never from X-Forwarded-Proto
+        // (CloudFront → ALB is plain HTTP); TRUSTED_PROXY_HOPS pins the client address.
         $middleware->trustProxies(at: '*');
+        $middleware->replace(TrustProxies::class, PlatformTrustProxies::class);
 
         // Response hardening on every route (SECURITY_REVIEW S-05): nosniff, referrer and frame
         // policies, HSTS over HTTPS, and a deny-all CSP on API responses.

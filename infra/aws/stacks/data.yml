@@ -1,0 +1,245 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - data (stack bafo-prod-data): RDS PostgreSQL 17 Multi-AZ, ElastiCache Valkey 8
+  (primary + replica, TLS + AUTH) and the S3 files bucket. Everything that holds data survives a
+  stack deletion or a replacement (snapshot or retain). Needs bafo-prod-network and the Secrets
+  Manager secrets bafo-prod/db and bafo-prod/app (scripts/aws/bootstrap-secrets.sh).
+
+Parameters:
+  NetworkStack:
+    Type: String
+    Default: bafo-prod-network
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.small
+  DbEngineVersion:
+    Type: String
+    Default: '17.8'
+    Description: >-
+      Minor versions are upgraded by RDS in the maintenance window (AutoMinorVersionUpgrade). After
+      such an upgrade, raise this value to the running version before changing it for any reason:
+      CloudFormation cannot move the engine back.
+  CacheNodeType:
+    Type: String
+    # ENV_CONTRACT.md says cache.t4g.micro, but ElastiCache offers no t4g nodes in me-central-1
+    # (pricing API and reserved offerings list only t3/m5/m6g/m7g/r5/r6g/r7g there). cache.t3.micro
+    # is the same size (0.5 GiB) and supports Multi-AZ, TLS and AUTH.
+    Default: cache.t3.micro
+  ValkeyEngineVersion:
+    Type: String
+    Default: '8.2'
+    AllowedValues: ['8.0', '8.1', '8.2']
+  PublicFilesDistributionArn:
+    Type: String
+    Default: ''
+    Description: >-
+      ARN of the api CloudFront distribution (output ApiDistributionArn of the cdn stack). Empty on
+      the very first deploy (the distribution does not exist yet); scripts/aws/deploy.sh redeploys
+      this stack with the ARN right after the cdn stack, which opens public/* to that distribution.
+
+Conditions:
+  HasPublicFilesDistribution: !Not [!Equals [!Ref PublicFilesDistributionArn, '']]
+
+Resources:
+  # ---------------------------------------------------------------- PostgreSQL
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: BAFO private subnets
+      SubnetIds: !Split [',', { 'Fn::ImportValue': !Sub '${NetworkStack}-PrivateSubnets' }]
+
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Family: postgres17
+      Description: BAFO PostgreSQL 17 - TLS only, slow query and lock logging
+      Parameters:
+        rds.force_ssl: '1'
+        log_min_duration_statement: '1000' # ms: every statement slower than 1 s is logged
+        log_lock_waits: '1'
+        log_temp_files: '10240' # kB
+        log_autovacuum_min_duration: '10000' # ms
+
+  # Created before the instance so the exported PostgreSQL log has a retention.
+  DbLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/rds/instance/bafo-prod-db/postgresql
+      RetentionInDays: 30
+
+  DbUpgradeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/rds/instance/bafo-prod-db/upgrade
+      RetentionInDays: 30
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    DependsOn: [DbLogGroup, DbUpgradeLogGroup]
+    Properties:
+      DBInstanceIdentifier: bafo-prod-db
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      AutoMinorVersionUpgrade: true
+      DBInstanceClass: !Ref DbInstanceClass
+      DBName: bafo
+      # bafo-prod/db is never rotated: running tasks would lose new connections (ENV_CONTRACT).
+      MasterUsername: '{{resolve:secretsmanager:bafo-prod/db:SecretString:username}}'
+      MasterUserPassword: '{{resolve:secretsmanager:bafo-prod/db:SecretString:password}}'
+      Port: '5432'
+      MultiAZ: true
+      StorageType: gp3
+      AllocatedStorage: '20'
+      MaxAllocatedStorage: 100 # storage autoscaling
+      StorageEncrypted: true
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [{ 'Fn::ImportValue': !Sub '${NetworkStack}-DatabaseSecurityGroup' }]
+      PubliclyAccessible: false
+      DBParameterGroupName: !Ref DbParameterGroup
+      BackupRetentionPeriod: 14
+      PreferredBackupWindow: '23:00-23:30' # UTC = 02:00 Riyadh
+      PreferredMaintenanceWindow: 'fri:00:00-fri:00:30' # UTC = Friday 03:00 Riyadh
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+      DeleteAutomatedBackups: false
+      MonitoringInterval: 0 # enhanced monitoring off (cost)
+      EnablePerformanceInsights: true
+      PerformanceInsightsRetentionPeriod: 7 # free tier
+      EnableCloudwatchLogsExports: [postgresql, upgrade]
+
+  # ---------------------------------------------------------------- Valkey
+  CacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: BAFO private subnets
+      SubnetIds: !Split [',', { 'Fn::ImportValue': !Sub '${NetworkStack}-PrivateSubnets' }]
+
+  # Queues (Horizon) live in Valkey: never evict, fail writes instead and alarm on memory.
+  CacheParameterGroup:
+    Type: AWS::ElastiCache::ParameterGroup
+    Properties:
+      CacheParameterGroupFamily: valkey8
+      Description: BAFO Valkey 8 - noeviction (queues)
+      Properties:
+        maxmemory-policy: noeviction
+
+  CacheSlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/elasticache/bafo-prod-valkey/slow-log
+      RetentionInDays: 30
+
+  Cache:
+    Type: AWS::ElastiCache::ReplicationGroup
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      ReplicationGroupId: bafo-prod-valkey
+      ReplicationGroupDescription: BAFO cache, sessions, queues and locks
+      Engine: valkey
+      EngineVersion: !Ref ValkeyEngineVersion
+      CacheNodeType: !Ref CacheNodeType
+      NumCacheClusters: 2 # primary + replica
+      MultiAZEnabled: true
+      AutomaticFailoverEnabled: true
+      Port: 6379
+      TransitEncryptionEnabled: true
+      AtRestEncryptionEnabled: true
+      AuthToken: '{{resolve:secretsmanager:bafo-prod/app:SecretString:REDIS_PASSWORD}}'
+      CacheSubnetGroupName: !Ref CacheSubnetGroup
+      CacheParameterGroupName: !Ref CacheParameterGroup
+      SecurityGroupIds: [{ 'Fn::ImportValue': !Sub '${NetworkStack}-RedisSecurityGroup' }]
+      AutoMinorVersionUpgrade: true
+      SnapshotRetentionLimit: 3
+      SnapshotWindow: '22:00-23:00' # UTC
+      PreferredMaintenanceWindow: 'fri:01:00-fri:02:00' # UTC
+      LogDeliveryConfigurations:
+        - LogType: slow-log
+          LogFormat: json
+          DestinationType: cloudwatch-logs
+          DestinationDetails:
+            CloudWatchLogsDetails: { LogGroup: !Ref CacheSlowLogGroup }
+
+  # ---------------------------------------------------------------- files
+  # public/ is served by the api distribution (CloudFront OAC); private/ only through the API.
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'bafo-prod-files-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }] # ACLs disabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 90 }
+            ExpiredObjectDeleteMarker: true
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt FilesBucket.Arn, !Sub '${FilesBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+          - !If
+            - HasPublicFilesDistribution
+            - Sid: CloudFrontReadsPublicPrefix
+              Effect: Allow
+              Principal: { Service: cloudfront.amazonaws.com }
+              Action: s3:GetObject
+              Resource: !Sub '${FilesBucket.Arn}/public/*'
+              Condition: { StringEquals: { 'AWS:SourceArn': !Ref PublicFilesDistributionArn } }
+            - !Ref AWS::NoValue
+
+Outputs:
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+    Export: { Name: !Sub '${AWS::StackName}-DbEndpoint' }
+  DbInstanceId:
+    Value: !Ref Database
+    Export: { Name: !Sub '${AWS::StackName}-DbInstanceId' }
+  DbSubnetGroupName:
+    Description: For point-in-time restores (docs/build/AWS_DEPLOY.md, section 9).
+    Value: !Ref DbSubnetGroup
+  DbParameterGroupName:
+    Value: !Ref DbParameterGroup
+  RedisEndpoint:
+    Description: Primary endpoint (follows failovers).
+    Value: !GetAtt Cache.PrimaryEndPoint.Address
+    Export: { Name: !Sub '${AWS::StackName}-RedisEndpoint' }
+  RedisReplicationGroupId:
+    Value: !Ref Cache
+    Export: { Name: !Sub '${AWS::StackName}-RedisReplicationGroupId' }
+  FilesBucketName:
+    Value: !Ref FilesBucket
+    Export: { Name: !Sub '${AWS::StackName}-FilesBucketName' }
+  FilesBucketArn:
+    Value: !GetAtt FilesBucket.Arn
+    Export: { Name: !Sub '${AWS::StackName}-FilesBucketArn' }
+  FilesBucketRegionalDomainName:
+    Value: !GetAtt FilesBucket.RegionalDomainName
+    Export: { Name: !Sub '${AWS::StackName}-FilesBucketRegionalDomainName' }
+  PublicFilesDistributionArn:
+    Description: Distribution allowed to read public/* (empty until the cdn stack exists).
+    Value: !Ref PublicFilesDistributionArn

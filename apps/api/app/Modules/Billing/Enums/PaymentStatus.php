@@ -16,8 +16,10 @@ enum PaymentStatus: string
     case Refunded = 'refunded';
 
     /**
-     * Terminal for HandleGatewayResult: nothing changes any more, except the late
-     * `expired → succeeded` confirmation (ARCHITECTURE §6.4).
+     * Terminal for HandleGatewayResult: nothing changes any more, except the late confirmations
+     * of ARCHITECTURE §6.4: `expired → succeeded`, and `failed → succeeded` when an authentic
+     * webhook/callback (or the admin's Reconcile) re-reads a payment the gateway failed after its
+     * checkout opened (HandleGatewayResult::mayStillBePaid()).
      */
     public function isTerminal(): bool
     {

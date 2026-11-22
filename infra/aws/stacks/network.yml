@@ -1,0 +1,274 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - network and load balancer (stack bafo-prod-network): VPC over two AZs, public
+  subnets (ALB and Fargate tasks with public IPs, no NAT gateway), isolated private subnets (RDS,
+  Valkey), S3 gateway endpoint, security groups, and the internet-facing ALB with its HTTP:80
+  listener. The ALB lives here, not in the app stack, because CloudFront (cdn stack) needs its DNS
+  name and the ECS tasks (app stack) need the CloudFront hosts. Order: network, data, cdn, app.
+
+Parameters:
+  CloudFrontPrefixListId:
+    Type: String
+    AllowedPattern: '^pl-[0-9a-f]+$'
+    Description: >-
+      Managed prefix list com.amazonaws.global.cloudfront.origin-facing in this region (looked up
+      by scripts/aws/deploy.sh). The only source allowed to reach the ALB.
+  VpcCidr:
+    Type: String
+    Default: 10.40.0.0/16
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true # Cloud Map private DNS (reverb.bafo.internal) and RDS endpoints
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # /20 subnets carved from the VPC CIDR: public 0 and 1, private 8 and 9.
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 16, 12]]
+      MapPublicIpOnLaunch: false # tasks get a public IP from their awsvpc configuration
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-public-a' }]
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 16, 12]]
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-public-b' }]
+
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: !Select [8, !Cidr [!Ref VpcCidr, 16, 12]]
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-private-a' }]
+
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: !Select [9, !Cidr [!Ref VpcCidr, 16, 12]]
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-private-b' }]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-public' }]
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRouteTable }
+
+  PublicSubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRouteTable }
+
+  # Isolated: no route to the internet at all.
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-private' }]
+
+  PrivateSubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable }
+
+  PrivateSubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable }
+
+  # Free; S3 traffic (files bucket, ECR image layers) stays on the AWS network.
+  S3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      RouteTableIds: [!Ref PublicRouteTable, !Ref PrivateRouteTable]
+
+  # ---------------------------------------------------------------- security groups
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO ALB - HTTP 80 from CloudFront origin-facing addresses only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing
+      # Replaces the default allow-all egress: only the task ports inside the VPC.
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, CidrIp: !Ref VpcCidr, Description: api and reverb tasks }
+        - { IpProtocol: tcp, FromPort: 3000, ToPort: 3000, CidrIp: !Ref VpcCidr, Description: web tasks }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-alb' }]
+
+  # Task groups keep the default allow-all egress (ECR, Secrets Manager, SES, Anthropic, Moyasar
+  # over the internet; there is no NAT gateway).
+  ApiTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO api tasks (nginx + php-fpm 8080) - from the ALB only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: ALB }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-api' }]
+
+  WebTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO web tasks (Nuxt SSR 3000) - from the ALB only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 3000, ToPort: 3000, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: ALB }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-web' }]
+
+  # Horizon, scheduler and the one-off migrate/artisan tasks: no ingress.
+  WorkerTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO worker tasks (horizon, scheduler, migrate, artisan) - no ingress
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-worker' }]
+
+  ReverbTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO reverb tasks (8080) - from the ALB, and from api/worker tasks for publishing
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: ALB }
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref ApiTaskSecurityGroup, Description: api publish }
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref WorkerTaskSecurityGroup, Description: horizon/scheduler publish }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-reverb' }]
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO RDS PostgreSQL 5432 - from the API image tasks only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref ApiTaskSecurityGroup, Description: api }
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WorkerTaskSecurityGroup, Description: workers }
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref ReverbTaskSecurityGroup, Description: reverb }
+      SecurityGroupEgress: # nothing: the database never opens connections
+        - { IpProtocol: '-1', CidrIp: 127.0.0.1/32, Description: no egress }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-db' }]
+
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: BAFO Valkey 6379 - from the API image tasks only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 6379, ToPort: 6379, SourceSecurityGroupId: !Ref ApiTaskSecurityGroup, Description: api }
+        - { IpProtocol: tcp, FromPort: 6379, ToPort: 6379, SourceSecurityGroupId: !Ref WorkerTaskSecurityGroup, Description: workers }
+        - { IpProtocol: tcp, FromPort: 6379, ToPort: 6379, SourceSecurityGroupId: !Ref ReverbTaskSecurityGroup, Description: reverb }
+      SecurityGroupEgress:
+        - { IpProtocol: '-1', CidrIp: 127.0.0.1/32, Description: no egress }
+      Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-redis' }]
+
+  # ---------------------------------------------------------------- load balancer
+  # An internet-facing ALB needs the internet gateway attached to the VPC when it is created
+  # ("VPC ... has no internet gateway"); nothing in its properties references the attachment.
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Name: bafo-prod-alb
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref AlbSecurityGroup]
+      LoadBalancerAttributes:
+        - { Key: deletion_protection.enabled, Value: 'true' }
+        - { Key: idle_timeout.timeout_seconds, Value: '300' } # WebSockets, long uploads
+        - { Key: routing.http.drop_invalid_header_fields.enabled, Value: 'true' }
+
+  # Every request that does not carry the CloudFront headers ends here. The routing rules
+  # (X-Bafo-Service + X-Origin-Verify) and target groups are in the app stack.
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig: { StatusCode: '403', ContentType: text/plain, MessageBody: Forbidden }
+
+Outputs:
+  VpcId:
+    Value: !Ref Vpc
+    Export: { Name: !Sub '${AWS::StackName}-VpcId' }
+  PublicSubnets:
+    Value: !Join [',', [!Ref PublicSubnetA, !Ref PublicSubnetB]]
+    Export: { Name: !Sub '${AWS::StackName}-PublicSubnets' }
+  PrivateSubnets:
+    Value: !Join [',', [!Ref PrivateSubnetA, !Ref PrivateSubnetB]]
+    Export: { Name: !Sub '${AWS::StackName}-PrivateSubnets' }
+  AlbSecurityGroup:
+    Value: !Ref AlbSecurityGroup
+  ApiTaskSecurityGroup:
+    Value: !Ref ApiTaskSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-ApiTaskSecurityGroup' }
+  WebTaskSecurityGroup:
+    Value: !Ref WebTaskSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-WebTaskSecurityGroup' }
+  ReverbTaskSecurityGroup:
+    Value: !Ref ReverbTaskSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-ReverbTaskSecurityGroup' }
+  WorkerTaskSecurityGroup:
+    Description: Also used by scripts/aws for the one-off migrate and artisan tasks.
+    Value: !Ref WorkerTaskSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-WorkerTaskSecurityGroup' }
+  DatabaseSecurityGroup:
+    Value: !Ref DatabaseSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-DatabaseSecurityGroup' }
+  RedisSecurityGroup:
+    Value: !Ref RedisSecurityGroup
+    Export: { Name: !Sub '${AWS::StackName}-RedisSecurityGroup' }
+  AlbDnsName:
+    Value: !GetAtt LoadBalancer.DNSName
+    Export: { Name: !Sub '${AWS::StackName}-AlbDnsName' }
+  AlbFullName:
+    Description: CloudWatch dimension LoadBalancer.
+    Value: !GetAtt LoadBalancer.LoadBalancerFullName
+    Export: { Name: !Sub '${AWS::StackName}-AlbFullName' }
+  HttpListenerArn:
+    Value: !Ref HttpListener
+    Export: { Name: !Sub '${AWS::StackName}-HttpListenerArn' }

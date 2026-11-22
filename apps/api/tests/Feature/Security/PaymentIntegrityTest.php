@@ -23,7 +23,7 @@ it('refuses the fake gateway in production', function () {
 
     try {
         expect(fn () => app(PaymentGatewayManager::class)->driver('fake'))
-            ->toThrow(ApiException::class, 'gateway_not_configured');
+            ->toThrow(fn (ApiException $e) => expect($e->errorCode)->toBe('payments_unavailable')->and($e->status)->toBe(503));
     } finally {
         $this->app['env'] = 'testing';
     }

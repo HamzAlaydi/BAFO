@@ -47,6 +47,19 @@ export function queryString(value: unknown): string | null {
   return typeof raw === 'string' && raw !== '' ? raw : null
 }
 
+/** A payment's public id: a ULID (Crockford base32, 26 characters). */
+const PAYMENT_ID = /^[0-9a-hjkmnp-tv-z]{26}/i
+
+/**
+ * The payment id of a checkout return URL (`?payment={id}`, SCREENS W33): only its leading
+ * ULID-shaped part. A gateway that appends its own query after a second `?` (`?payment={id}?id=…`)
+ * cannot change which payment is polled; anything else is ignored (null).
+ */
+export function paymentIdFromQuery(value: unknown): string | null {
+  const match = queryString(value)?.match(PAYMENT_ID)
+  return match ? match[0] : null
+}
+
 /**
  * A `?return=` target for billing flows (SCREENS W31, F8): a same-origin dashboard path, with or
  * without the locale prefix. Anything else (absolute URLs, `//host`, other areas) is dropped.

@@ -13,3 +13,24 @@ storage/framework/testing/*
 storage/*.key
 tests
 .phpunit.cache
+
+# Not needed in any image (docs, tooling, VCS and editor files)
+.git
+.DS_Store
+*.md
+docs
+phpunit.xml
+phpstan.neon
+pint.json
+.phpunit.result.cache
+storage/pail
+
+# Regenerated inside the image (package discovery, Filament assets): stale local copies, which may
+# list dev-only providers, must never leak in
+bootstrap/cache/*.php
+bootstrap/cache/filament
+public/hot
+public/storage
+public/css/filament
+public/js/filament
+public/fonts/filament

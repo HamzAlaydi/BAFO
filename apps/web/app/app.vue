@@ -19,6 +19,12 @@ useSeoMeta({
   description: () => t('common.app.description'),
   ogSiteName: () => t('common.app.name'),
 })
+
+// Until NUXT_PUBLIC_INDEXABLE=true (the real domain; infra/aws/ENV_CONTRACT.md) no page may be indexed.
+// `critical` outranks a page's own robots tag (the legal pages send `index, follow`).
+if (useRuntimeConfig().public.indexable !== true) {
+  useSeoMeta({ robots: 'noindex, nofollow' }, { tagPriority: 'critical' })
+}
 </script>
 
 <template>

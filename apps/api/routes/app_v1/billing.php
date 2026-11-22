@@ -33,7 +33,11 @@ use Illuminate\Support\Facades\Route;
 // Release scope (RELEASE_SCOPE.md §1.5): the custom quote, coupon validation and the sponsorship
 // checkout are `feature:`-gated; plans, vouchers, invoices and the sponsorship reads stay (existing records).
 Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
-    Route::get('plans', [PlanController::class, 'index'])->name('plans.index');
+    // `public-reads` instead of `app`: the landing page is rendered from it (AppServiceProvider).
+    Route::get('plans', [PlanController::class, 'index'])
+        ->withoutMiddleware('throttle:app')
+        ->middleware('throttle:public-reads')
+        ->name('plans.index');
     Route::get('plans/custom-quote', [PlanController::class, 'customQuote'])->middleware('feature:custom_plan_quote')->name('plans.custom-quote');
 
     // FEEDBACK_R1 §11.2: the enterprise plan's request-a-quote form.

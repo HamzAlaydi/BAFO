@@ -129,9 +129,12 @@ return [
     |
     */
 
+    // Production runs several API tasks: `php artisan down` (from a one-off task) must reach all of
+    // them, so the flag lives in the shared cache there. The apps' own maintenance switch is the
+    // admin setting `app.maintenance.enabled`.
     'maintenance' => [
-        'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
-        'store' => env('APP_MAINTENANCE_STORE', 'database'),
+        'driver' => env('APP_MAINTENANCE_DRIVER', env('APP_ENV') === 'production' ? 'cache' : 'file'),
+        'store' => env('APP_MAINTENANCE_STORE', env('CACHE_STORE', 'database')),
     ],
 
 ];

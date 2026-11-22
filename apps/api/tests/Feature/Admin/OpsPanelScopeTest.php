@@ -48,6 +48,7 @@ use App\Modules\Admin\Support\AdminScope;
 use App\Modules\Admin\Support\PlatformMetrics;
 use App\Modules\Bidding\Models\Offer;
 use App\Modules\Bidding\Models\OfferVoid;
+use App\Modules\Billing\Enums\EInvoiceStatus;
 use App\Modules\Billing\Models\CompetitionSponsorship;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Invoice;
@@ -393,6 +394,21 @@ describe('dashboard', function () {
             ->assertSee(__('admin.dashboard.stats.payments_today'))
             ->assertSee(__('admin.dashboard.stats.failed_einvoices'))
             ->assertSee(__('admin.dashboard.stats.sponsorships_awaiting_voucher'));
+    });
+
+    it('counts held e-invoices (pending with an error) among the failed ones', function () {
+        Invoice::factory()->create(['einvoice_status' => EInvoiceStatus::Failed]);
+        Invoice::factory()->create(['einvoice_status' => EInvoiceStatus::Rejected]);
+        Invoice::factory()->create(['einvoice_status' => EInvoiceStatus::Pending, 'einvoice_last_error' => 'seller_address_missing']);
+        Invoice::factory()->create(['einvoice_status' => EInvoiceStatus::Pending]);
+        Invoice::factory()->cleared()->create();
+
+        $metrics = app(PlatformMetrics::class);
+        expect($metrics->failedEInvoices())->toBe(3)
+            ->and($metrics->heldEInvoices())->toBe(1);
+
+        Livewire::test(PlatformStatsOverview::class)
+            ->assertSee(__('admin.dashboard.stats.held_einvoices', ['count' => 1]));
     });
 
     it('counts the competitions published since the start of the Riyadh month', function () {

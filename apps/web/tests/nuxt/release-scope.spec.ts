@@ -273,7 +273,10 @@ describe('schedule step (RELEASE_SCOPE §2.3)', () => {
   it('offers the quick picks, explains the joining deadline and rejects a past close before saving', async () => {
     setScope('core')
     const editor = useCompetitionEditorStore()
-    editor.load(makeIssuerCompetition())
+    // A close a week from now (the fixture's fixed date would pass): the timeline then shows the
+    // joining note.
+    const draft = makeIssuerCompetition()
+    editor.load(makeIssuerCompetition({ schedule: { ...draft.schedule, scheduled_close_at: new Date(Date.now() + 7 * 86_400_000).toISOString() } }))
     const clock = useServerTime()
     const wrapper = await mountSuspended(StepSchedule)
     await flush()

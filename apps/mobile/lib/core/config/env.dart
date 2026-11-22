@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 /// | Key              | Default                                          |
 /// |------------------|--------------------------------------------------|
 /// | API_BASE_URL     | http://10.0.2.2:8000/api/app/v1 (iOS: localhost) |
+/// |                  | (required, https, in release builds)             |
 /// | REVERB_AUTH_URL  | {API origin}/broadcasting/auth                   |
 /// | REVERB_APP_KEY   | empty: realtime off until app-config provides it |
 /// | REVERB_HOST      | 10.0.2.2 (iOS simulator: localhost)              |
@@ -19,6 +20,11 @@ import 'package:flutter/foundation.dart';
 /// Realtime settings normally come from `GET /app-config` (ARCHITECTURE.md
 /// §9.1); see [resolveRealtime]. The REVERB_* defines above are the fallback
 /// before app-config loads, and explicit defines override the server values.
+///
+/// The defaults are for local development only. A release build needs
+/// `API_BASE_URL=https://…` (scripts/build-mobile-prod.sh passes it) and
+/// refuses to start without it: release builds are HTTPS-only, so the dev
+/// default could never connect (PRODUCTION_READINESS.json).
 @immutable
 final class Env {
   const Env({
@@ -29,34 +35,121 @@ final class Env {
   });
 
   /// Reads the compile-time defines. [platform] picks the local dev host.
-  factory Env.fromEnvironment({TargetPlatform? platform}) {
+  ///
+  /// Throws a [StateError] in a release build whose defines point anywhere
+  /// but an HTTPS server (see [Env.fromDefines]).
+  factory Env.fromEnvironment({TargetPlatform? platform}) => Env.fromDefines(
+    apiBaseUrl: _apiBaseUrl,
+    reverbAuthUrl: _reverbAuthUrl,
+    reverbAppKey: _reverbAppKey,
+    reverbHost: _reverbHost,
+    reverbPort: _reverbPort,
+    reverbScheme: _reverbScheme,
+    platform: platform,
+  );
+
+  /// Builds the configuration from raw define values (empty means unset).
+  ///
+  /// With [release] (`kReleaseMode` in the app) it fails fast instead of
+  /// falling back to the local dev host: API_BASE_URL must be an `https` URL
+  /// to a real host, and REVERB_AUTH_URL / REVERB_SCHEME, when set, must be
+  /// TLS too. A build made without scripts/build-mobile-prod.sh (a plain
+  /// `flutter build appbundle`, an Xcode archive) then breaks at first start
+  /// with a clear message, not on users' phones with a silent dead network.
+  @visibleForTesting
+  factory Env.fromDefines({
+    String apiBaseUrl = '',
+    String reverbAuthUrl = '',
+    String reverbAppKey = '',
+    String reverbHost = '',
+    String reverbPort = '',
+    String reverbScheme = '',
+    TargetPlatform? platform,
+    bool release = kReleaseMode,
+  }) {
+    if (release) {
+      _checkReleaseDefines(
+        apiBaseUrl: apiBaseUrl,
+        reverbAuthUrl: reverbAuthUrl,
+        reverbScheme: reverbScheme,
+      );
+    }
     final devHost = (platform ?? defaultTargetPlatform) == TargetPlatform.iOS
         ? 'localhost'
         : '10.0.2.2';
     final apiBase = Uri.parse(
-      _nonEmpty(_apiBaseUrl) ?? 'http://$devHost:8000/api/app/v1',
+      _nonEmpty(apiBaseUrl) ?? 'http://$devHost:8000/api/app/v1',
     );
-    final scheme = (_nonEmpty(_reverbScheme) ?? 'http').toLowerCase();
+    final scheme = (_nonEmpty(reverbScheme) ?? 'http').toLowerCase();
 
     return Env(
       apiBaseUrl: apiBase,
       broadcastingAuthUrl: Uri.parse(
-        _nonEmpty(_reverbAuthUrl) ??
+        _nonEmpty(reverbAuthUrl) ??
             apiBase.replace(path: '/broadcasting/auth').toString(),
       ),
       realtime: RealtimeConfig(
-        appKey: _reverbAppKey,
-        host: _nonEmpty(_reverbHost) ?? devHost,
-        port: int.tryParse(_reverbPort) ?? 8085,
+        appKey: reverbAppKey,
+        host: _nonEmpty(reverbHost) ?? devHost,
+        port: int.tryParse(reverbPort) ?? 8085,
         useTls: scheme == 'https' || scheme == 'wss',
       ),
       realtimeOverrides: RealtimeOverrides(
-        appKey: _nonEmpty(_reverbAppKey),
-        host: _nonEmpty(_reverbHost),
-        port: int.tryParse(_reverbPort),
-        scheme: _nonEmpty(_reverbScheme)?.toLowerCase(),
+        appKey: _nonEmpty(reverbAppKey),
+        host: _nonEmpty(reverbHost),
+        port: int.tryParse(reverbPort),
+        scheme: _nonEmpty(reverbScheme)?.toLowerCase(),
       ),
     );
+  }
+
+  static void _checkReleaseDefines({
+    required String apiBaseUrl,
+    required String reverbAuthUrl,
+    required String reverbScheme,
+  }) {
+    const hint =
+        'Build store releases with scripts/build-mobile-prod.sh, or pass '
+        '--dart-define=API_BASE_URL=https://<api-host>/api/app/v1.';
+    if (apiBaseUrl.isEmpty) {
+      throw StateError(
+        'API_BASE_URL is not set: this release build would use the local '
+        'development API. $hint',
+      );
+    }
+    if (!_isTlsUrlToRealHost(apiBaseUrl)) {
+      throw StateError(
+        'API_BASE_URL must be an https URL to a real host in a release build '
+        '(got "$apiBaseUrl"). $hint',
+      );
+    }
+    if (reverbAuthUrl.isNotEmpty && !_isTlsUrlToRealHost(reverbAuthUrl)) {
+      throw StateError(
+        'REVERB_AUTH_URL must be an https URL to a real host in a release '
+        'build (got "$reverbAuthUrl").',
+      );
+    }
+    final scheme = reverbScheme.toLowerCase();
+    if (scheme.isNotEmpty && scheme != 'https' && scheme != 'wss') {
+      throw StateError(
+        'REVERB_SCHEME must be https or wss in a release build '
+        '(got "$reverbScheme").',
+      );
+    }
+  }
+
+  /// `https://host/...` where host is not loopback or the emulator's alias
+  /// for the dev machine.
+  static bool _isTlsUrlToRealHost(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return false;
+    }
+    final host = uri.host.toLowerCase();
+    return !_isLoopback(host) &&
+        host != '10.0.2.2' &&
+        host != '0.0.0.0' &&
+        !host.endsWith('.localhost');
   }
 
   static const String _apiBaseUrl = String.fromEnvironment('API_BASE_URL');

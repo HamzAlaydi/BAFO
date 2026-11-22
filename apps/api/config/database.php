@@ -98,7 +98,10 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
+            // RDS enforces TLS (rds.force_ssl=1): production sets DB_SSLMODE=require. For
+            // verify-full, DB_SSLROOTCERT names the RDS CA bundle shipped in the image.
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'sslrootcert' => env('DB_SSLROOTCERT'),
             'timezone' => 'UTC',
         ],
 
@@ -148,7 +151,8 @@ return [
 
     'redis' => [
 
-        'client' => env('REDIS_CLIENT', 'phpredis'),
+        // predis is a composer dependency; the phpredis extension is not installed in the images.
+        'client' => env('REDIS_CLIENT', 'predis'),
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
@@ -163,6 +167,11 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_DB', '0'),
+            // tcp locally; tls for ElastiCache / Valkey with in-transit encryption (and REDIS_PASSWORD
+            // as the AUTH token). Its certificate is publicly trusted: the system CA bundle verifies
+            // it, host name included. A rediss:// REDIS_URL implies tls.
+            'scheme' => env('REDIS_SCHEME') ?: (str_starts_with((string) env('REDIS_URL'), 'rediss://') ? 'tls' : 'tcp'),
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -176,6 +185,11 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_CACHE_DB', '1'),
+            // tcp locally; tls for ElastiCache / Valkey with in-transit encryption (and REDIS_PASSWORD
+            // as the AUTH token). Its certificate is publicly trusted: the system CA bundle verifies
+            // it, host name included. A rediss:// REDIS_URL implies tls.
+            'scheme' => env('REDIS_SCHEME') ?: (str_starts_with((string) env('REDIS_URL'), 'rediss://') ? 'tls' : 'tcp'),
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

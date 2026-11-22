@@ -114,7 +114,12 @@ export function buildSitemapXml(siteUrl: string, entries: SitemapEntry[]): strin
   ].join('\n')
 }
 
-export function buildRobotsTxt(siteUrl: string): string {
+/**
+ * `indexable: false` (`NUXT_PUBLIC_INDEXABLE` unset or not `true`, e.g. the temporary cloudfront.net host
+ * before the real domain exists) disallows everything and announces no sitemap.
+ */
+export function buildRobotsTxt(siteUrl: string, indexable = true): string {
+  if (!indexable) return ['User-agent: *', 'Disallow: /', ''].join('\n')
   const base = normalizeSiteUrl(siteUrl)
   const disallow = PRIVATE_PATHS.flatMap(area => SITE_LOCALES.map(locale => `Disallow: /${locale}/${area}`))
   return ['User-agent: *', 'Allow: /', ...disallow, '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n')

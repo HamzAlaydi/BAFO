@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - WAF web ACL for the web and api CloudFront distributions (CLOUDFRONT scope,
+  so this stack is deployed in us-east-1). Stack bafo-prod-waf; deploy order in
+  docs/build/AWS_DEPLOY.md.
+
+Parameters:
+  RateLimit:
+    Type: Number
+    Default: 5000
+    MinValue: 100
+    Description: >-
+      Requests per client IP per 5 minutes before the IP is blocked (static /_nuxt/, /_i18n/ and
+      /public/ files are not counted). Generous on purpose: companies and Saudi mobile carriers put
+      many users behind one address (NAT).
+
+Resources:
+  WebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Sub '${AWS::StackName}-acl'
+      Scope: CLOUDFRONT
+      Description: BAFO web and api distributions
+      DefaultAction: { Allow: {} }
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: bafo-prod-acl
+      Rules:
+        - Name: ip-reputation
+          Priority: 0
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement: { VendorName: AWS, Name: AWSManagedRulesAmazonIpReputationList }
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: bafo-prod-ip-reputation
+
+        - Name: rate-per-ip
+          Priority: 1
+          Action: { Block: {} }
+          Statement:
+            RateBasedStatement:
+              Limit: !Ref RateLimit
+              EvaluationWindowSec: 300
+              AggregateKeyType: IP
+              ScopeDownStatement:
+                NotStatement:
+                  Statement:
+                    OrStatement:
+                      Statements:
+                        - ByteMatchStatement:
+                            FieldToMatch: { UriPath: {} }
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /_nuxt/
+                            TextTransformations: [{ Priority: 0, Type: NONE }]
+                        - ByteMatchStatement:
+                            FieldToMatch: { UriPath: {} }
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /_i18n/
+                            TextTransformations: [{ Priority: 0, Type: NONE }]
+                        - ByteMatchStatement:
+                            FieldToMatch: { UriPath: {} }
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /public/
+                            TextTransformations: [{ Priority: 0, Type: NONE }]
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: bafo-prod-rate-per-ip
+
+        - Name: known-bad-inputs
+          Priority: 2
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement: { VendorName: AWS, Name: AWSManagedRulesKnownBadInputsRuleSet }
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: bafo-prod-known-bad-inputs
+
+        # Common rule set. COUNT (logged, not blocked) for the rules that misfire on this app:
+        # - SizeRestrictions_BODY blocks every body over 8 KB: file uploads (multipart), long Arabic
+        #   RFQ texts (a 20,000-character description is ~120 KB of JSON), Filament/Livewire
+        #   payloads. Body sizes are enforced per route by the api container's nginx instead
+        #   (apps/api/docker/production/nginx.conf: 4 MB default, 25 MB imports and the profile
+        #   document, 110 MB competition attachments).
+        # - *_BODY pattern rules (XSS, LFI, RFI, SSRF) match random bytes of uploaded PDFs/images and
+        #   pasted rich text; input is validated by the API and output is escaped by Vue/Blade.
+        # - SizeRestrictions_QUERYSTRING (2 KB): Arabic search terms are 6 bytes per letter once
+        #   percent-encoded, plus list filters.
+        # Not evaluated for the payment gateway's server-to-server POSTs (Moyasar invoice
+        # callback_url and dashboard webhook): NoUserAgent_HEADER (BLOCK) would answer a call
+        # without a User-Agent with a 403 that Laravel never sees, and a paid invoice would only be
+        # picked up by the reconciler. The app authenticates those calls itself (HMAC under APP_KEY
+        # on callback_url, secret_token for the webhook) and re-reads every payment from Moyasar;
+        # IP reputation, the rate rule and known bad inputs still apply to them.
+        - Name: common
+          Priority: 3
+          OverrideAction: { None: {} }
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+              ScopeDownStatement:
+                NotStatement:
+                  Statement:
+                    AndStatement:
+                      Statements:
+                        - ByteMatchStatement:
+                            FieldToMatch: { UriPath: {} }
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/app/v1/billing/gateway-webhooks/
+                            TextTransformations: [{ Priority: 0, Type: LOWERCASE }]
+                        - ByteMatchStatement:
+                            FieldToMatch: { Method: {} }
+                            PositionalConstraint: EXACTLY
+                            SearchString: POST
+                            TextTransformations: [{ Priority: 0, Type: NONE }]
+              RuleActionOverrides:
+                - { Name: SizeRestrictions_BODY, ActionToUse: { Count: {} } }
+                - { Name: SizeRestrictions_QUERYSTRING, ActionToUse: { Count: {} } }
+                - { Name: CrossSiteScripting_BODY, ActionToUse: { Count: {} } }
+                - { Name: GenericLFI_BODY, ActionToUse: { Count: {} } }
+                - { Name: GenericRFI_BODY, ActionToUse: { Count: {} } }
+                - { Name: EC2MetaDataSSRF_BODY, ActionToUse: { Count: {} } }
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: bafo-prod-common
+
+  # Only blocked and counted requests are logged (cheap), so COUNT rules can be reviewed before
+  # turning any of them back to BLOCK. The log group name must start with aws-waf-logs-.
+  WafLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub 'aws-waf-logs-${AWS::StackName}'
+      RetentionInDays: 30
+
+  WafLogging:
+    Type: AWS::WAFv2::LoggingConfiguration
+    Properties:
+      ResourceArn: !GetAtt WebAcl.Arn
+      LogDestinationConfigs:
+        - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${WafLogGroup}'
+      LoggingFilter:
+        DefaultBehavior: DROP
+        Filters:
+          - Behavior: KEEP
+            Requirement: MEETS_ANY
+            Conditions:
+              - ActionCondition: { Action: BLOCK }
+              - ActionCondition: { Action: COUNT }
+              - ActionCondition: { Action: EXCLUDED_AS_COUNT }
+
+Outputs:
+  WebAclArn:
+    Description: Passed to the cdn stack (WebAclArn parameter) by scripts/aws/deploy.sh.
+    Value: !GetAtt WebAcl.Arn
+  WafLogGroup:
+    Value: !Ref WafLogGroup

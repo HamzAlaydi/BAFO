@@ -1,0 +1,158 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - one ROLE of the bafo/api image (nested stack of app.yml, one instance per
+  role): its task definition and log group. The API environment of infra/aws/ENV_CONTRACT.md is
+  written once, here. Uploaded by `aws cloudformation package` (scripts/aws/deploy.sh); do not
+  deploy on its own.
+
+Parameters:
+  Prefix: { Type: String }
+  Role:
+    Type: String
+    AllowedValues: [api, reverb, horizon, scheduler, migrate, artisan]
+  ImageTag: { Type: String }
+  ApiHost: { Type: String }
+  WebHost: { Type: String }
+  WsHost: { Type: String }
+  MailMailer: { Type: String }
+  MailFromAddress: { Type: String }
+  SesRegion: { Type: String }
+  AdminEmail: { Type: String }
+  SellerNameAr: { Type: String }
+  SellerNameEn: { Type: String }
+  SellerVatNumber: { Type: String }
+  SellerCrNumber: { Type: String }
+  SellerAddress: { Type: String }
+  LogLevel: { Type: String }
+  AppSecretArn: { Type: String }
+  DbSecretArn: { Type: String }
+  ExecutionRoleArn: { Type: String }
+  TaskRoleArn: { Type: String }
+
+Mappings:
+  # ENV_CONTRACT.md "Services". StopTimeout: seconds between SIGTERM and SIGKILL (Fargate max 120).
+  Size:
+    api: { Cpu: '512', Memory: '1024', StopTimeout: 30 }
+    reverb: { Cpu: '256', Memory: '512', StopTimeout: 30 }
+    horizon: { Cpu: '512', Memory: '1024', StopTimeout: 120 } # lets Horizon finish running jobs
+    scheduler: { Cpu: '256', Memory: '512', StopTimeout: 30 }
+    migrate: { Cpu: '512', Memory: '1024', StopTimeout: 30 }
+    artisan: { Cpu: '512', Memory: '1024', StopTimeout: 30 }
+
+Conditions:
+  # api (nginx + php-fpm) and reverb listen on 8080; the other roles have no port.
+  HasPort: !Or [!Equals [!Ref Role, api], !Equals [!Ref Role, reverb]]
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/ecs/${Prefix}/${Role}'
+      RetentionInDays: 30
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub '${Prefix}-${Role}'
+      Cpu: !FindInMap [Size, !Ref Role, Cpu]
+      Memory: !FindInMap [Size, !Ref Role, Memory]
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      TaskRoleArn: !Ref TaskRoleArn
+      ContainerDefinitions:
+        - Name: !Ref Role
+          Image: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/bafo/api:${ImageTag}'
+          Essential: true
+          PortMappings: !If [HasPort, [{ ContainerPort: 8080, Protocol: tcp }], !Ref AWS::NoValue]
+          StopTimeout: !FindInMap [Size, !Ref Role, StopTimeout]
+          LinuxParameters: { InitProcessEnabled: true } # ECS Exec; signals reach php
+          # Fargate's default, written down: Reverb (ext-ev event loop) holds one descriptor per
+          # WebSocket, and nginx/php-fpm one per connection.
+          Ulimits: [{ Name: nofile, SoftLimit: 65535, HardLimit: 65535 }]
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+          Environment:
+            - { Name: ROLE, Value: !Ref Role }
+            - { Name: APP_ENV, Value: production }
+            - { Name: APP_DEBUG, Value: 'false' }
+            - { Name: APP_URL, Value: !Sub 'https://${ApiHost}' }
+            - { Name: WEB_URL, Value: !Sub 'https://${WebHost}' }
+            - { Name: CORS_ALLOWED_ORIGINS, Value: !Sub 'https://${WebHost}' }
+            - { Name: APP_LOCALE, Value: ar }
+            # CloudFront appends the viewer to X-Forwarded-For, then the ALB appends the CloudFront
+            # edge: the client is the entry before those 2 hops, never one the client wrote itself
+            # (per-IP rate limits, audit log). Unset, Laravel trusts every hop (first entry, spoofable).
+            # Raise it with any proxy added in front of the tasks.
+            - { Name: TRUSTED_PROXY_HOPS, Value: '2' }
+            - { Name: LOG_CHANNEL, Value: stderr }
+            - { Name: LOG_LEVEL, Value: !Ref LogLevel }
+            - { Name: LOG_STDERR_FORMATTER, Value: Monolog\Formatter\JsonFormatter }
+            - { Name: DB_CONNECTION, Value: pgsql }
+            - { Name: DB_HOST, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-DbEndpoint' } }
+            - { Name: DB_PORT, Value: '5432' }
+            - { Name: DB_DATABASE, Value: bafo }
+            - { Name: DB_SSLMODE, Value: require }
+            - { Name: REDIS_CLIENT, Value: predis }
+            - { Name: REDIS_HOST, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-RedisEndpoint' } }
+            - { Name: REDIS_PORT, Value: '6379' }
+            - { Name: REDIS_SCHEME, Value: tls }
+            - { Name: CACHE_STORE, Value: redis }
+            - { Name: QUEUE_CONNECTION, Value: redis }
+            - { Name: SESSION_DRIVER, Value: redis }
+            - { Name: SESSION_SECURE_COOKIE, Value: 'true' }
+            - { Name: BROADCAST_CONNECTION, Value: reverb }
+            - { Name: REVERB_APP_ID, Value: '100001' }
+            - { Name: REVERB_HOST, Value: reverb.bafo.internal } # server-to-server publish (Cloud Map)
+            - { Name: REVERB_PORT, Value: '8080' }
+            - { Name: REVERB_SCHEME, Value: http }
+            - { Name: REVERB_SERVER_HOST, Value: 0.0.0.0 } # the Reverb process itself
+            - { Name: REVERB_SERVER_PORT, Value: '8080' }
+            - { Name: REVERB_PUBLIC_HOST, Value: !Ref WsHost } # what clients get in GET /app-config
+            - { Name: REVERB_PUBLIC_PORT, Value: '443' }
+            - { Name: REVERB_PUBLIC_SCHEME, Value: https }
+            - { Name: BAFO_STORAGE, Value: s3 }
+            - { Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region } # no access keys: the task role
+            - { Name: AWS_BUCKET, Value: { 'Fn::ImportValue': !Sub '${Prefix}-data-FilesBucketName' } }
+            - { Name: AWS_URL, Value: !Sub 'https://${ApiHost}/public' }
+            - { Name: MAIL_MAILER, Value: !Ref MailMailer }
+            - { Name: SES_REGION, Value: !Ref SesRegion }
+            - { Name: MAIL_FROM_ADDRESS, Value: !Ref MailFromAddress }
+            - { Name: MAIL_FROM_NAME, Value: BAFO بافو }
+            - { Name: ADMIN_SEED_EMAIL, Value: !Ref AdminEmail }
+            - { Name: ADMIN_MFA_REQUIRED, Value: 'true' }
+            - { Name: DEMO_MAIL_PREVIEW, Value: 'false' }
+            - { Name: PAYMENT_GATEWAY, Value: moyasar } # empty keys => 503 payments_unavailable
+            - { Name: BILLING_ALLOWED_RETURN_ORIGINS, Value: !Sub 'https://${WebHost}' }
+            - { Name: EINVOICING_DRIVER, Value: phase1 }
+            - { Name: SELLER_NAME_AR, Value: !Ref SellerNameAr }
+            - { Name: SELLER_NAME_EN, Value: !Ref SellerNameEn }
+            - { Name: SELLER_VAT_NUMBER, Value: !Ref SellerVatNumber }
+            - { Name: SELLER_CR_NUMBER, Value: !Ref SellerCrNumber }
+            # Required for a tax invoice: empty (or the placeholder) holds invoices as pending.
+            - { Name: SELLER_ADDRESS, Value: !Ref SellerAddress }
+            - { Name: PUSH_DRIVER, Value: log }
+            - { Name: BAFO_AI_DRIVER, Value: anthropic }
+          # valueFrom = secret ARN + JSON key (ECS injects the value; nothing is in the image or here).
+          Secrets:
+            - { Name: APP_KEY, ValueFrom: !Sub '${AppSecretArn}:APP_KEY::' }
+            - { Name: DB_USERNAME, ValueFrom: !Sub '${DbSecretArn}:username::' }
+            - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }
+            - { Name: REDIS_PASSWORD, ValueFrom: !Sub '${AppSecretArn}:REDIS_PASSWORD::' }
+            - { Name: REVERB_APP_KEY, ValueFrom: !Sub '${AppSecretArn}:REVERB_APP_KEY::' }
+            - { Name: REVERB_APP_SECRET, ValueFrom: !Sub '${AppSecretArn}:REVERB_APP_SECRET::' }
+            - { Name: PASSPORT_PRIVATE_KEY, ValueFrom: !Sub '${AppSecretArn}:PASSPORT_PRIVATE_KEY::' }
+            - { Name: PASSPORT_PUBLIC_KEY, ValueFrom: !Sub '${AppSecretArn}:PASSPORT_PUBLIC_KEY::' }
+            - { Name: ADMIN_SEED_PASSWORD, ValueFrom: !Sub '${AppSecretArn}:ADMIN_SEED_PASSWORD::' }
+            - { Name: MOYASAR_SECRET_KEY, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_SECRET_KEY::' }
+            - { Name: MOYASAR_PUBLISHABLE_KEY, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_PUBLISHABLE_KEY::' }
+            - { Name: MOYASAR_WEBHOOK_SECRET, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_WEBHOOK_SECRET::' }
+            - { Name: ANTHROPIC_API_KEY, ValueFrom: !Sub '${AppSecretArn}:ANTHROPIC_API_KEY::' }
+
+Outputs:
+  TaskDefinitionArn:
+    Value: !Ref TaskDefinition
+  LogGroup:
+    Value: !Ref Logs

@@ -1,0 +1,83 @@
+# Deploy BAFO production to AWS with scripts/aws/deploy.sh (docs/build/AWS_DEPLOY.md).
+# Manual only. Credentials: GitHub OIDC -> the role of infra/aws/stacks/github-oidc.yml, whose ARN
+# is the repository variable AWS_DEPLOY_ROLE_ARN. The job runs in the GitHub environment
+# "production" (the role trusts only that environment); add required reviewers there.
+# Optional repository variables (the BAFO_* of scripts/aws/deploy.sh --help; unset or empty keeps
+# the value of the previous deploy): BAFO_ADMIN_EMAIL (first deploy), BAFO_MAIL_FROM,
+# BAFO_MAIL_MAILER, BAFO_SES_REGION, BAFO_WEB_HOST, BAFO_API_HOST, BAFO_WS_HOST,
+# BAFO_CERTIFICATE_ARN, BAFO_WEB_ALIASES, BAFO_API_ALIASES, BAFO_WS_ALIASES, BAFO_INDEXABLE,
+# BAFO_SELLER_NAME_AR, BAFO_SELLER_NAME_EN, BAFO_SELLER_VAT_NUMBER, BAFO_SELLER_CR_NUMBER,
+# BAFO_SELLER_ADDRESS, BAFO_WAF_RATE_LIMIT. None of them is a secret.
+name: Deploy AWS production
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (empty = the commit of this run)
+        required: false
+        default: ''
+      skip_build:
+        description: Deploy images already in ECR (needs the tag)
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-aws-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: bafo-deploy-${{ github.run_id }}
+          role-duration-seconds: 7200
+          aws-region: me-central-1
+
+      # The scripts use the profile "bafo" (AWS_PROFILE): give it the job's temporary credentials.
+      - name: AWS profile bafo
+        run: |
+          aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID" --profile bafo
+          aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY" --profile bafo
+          aws configure set aws_session_token "$AWS_SESSION_TOKEN" --profile bafo
+          aws sts get-caller-identity --profile bafo --query Arn --output text
+
+      - name: Deploy
+        env:
+          AWS_PROFILE: bafo
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SKIP_BUILD: ${{ inputs.skip_build }}
+          BAFO_ADMIN_EMAIL: ${{ vars.BAFO_ADMIN_EMAIL }}
+          BAFO_MAIL_FROM: ${{ vars.BAFO_MAIL_FROM }}
+          BAFO_MAIL_MAILER: ${{ vars.BAFO_MAIL_MAILER }}
+          BAFO_SES_REGION: ${{ vars.BAFO_SES_REGION }}
+          BAFO_WEB_HOST: ${{ vars.BAFO_WEB_HOST }}
+          BAFO_API_HOST: ${{ vars.BAFO_API_HOST }}
+          BAFO_WS_HOST: ${{ vars.BAFO_WS_HOST }}
+          BAFO_CERTIFICATE_ARN: ${{ vars.BAFO_CERTIFICATE_ARN }}
+          BAFO_WEB_ALIASES: ${{ vars.BAFO_WEB_ALIASES }}
+          BAFO_API_ALIASES: ${{ vars.BAFO_API_ALIASES }}
+          BAFO_WS_ALIASES: ${{ vars.BAFO_WS_ALIASES }}
+          BAFO_INDEXABLE: ${{ vars.BAFO_INDEXABLE }}
+          BAFO_SELLER_NAME_AR: ${{ vars.BAFO_SELLER_NAME_AR }}
+          BAFO_SELLER_NAME_EN: ${{ vars.BAFO_SELLER_NAME_EN }}
+          BAFO_SELLER_VAT_NUMBER: ${{ vars.BAFO_SELLER_VAT_NUMBER }}
+          BAFO_SELLER_CR_NUMBER: ${{ vars.BAFO_SELLER_CR_NUMBER }}
+          BAFO_SELLER_ADDRESS: ${{ vars.BAFO_SELLER_ADDRESS }}
+          BAFO_WAF_RATE_LIMIT: ${{ vars.BAFO_WAF_RATE_LIMIT }}
+        run: |
+          args=()
+          if [ -n "$INPUT_TAG" ]; then args+=(--tag "$INPUT_TAG"); fi
+          if [ "$INPUT_SKIP_BUILD" = "true" ]; then args+=(--skip-build); fi
+          scripts/aws/deploy.sh "${args[@]}"

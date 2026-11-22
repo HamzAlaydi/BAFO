@@ -24,3 +24,23 @@ it('rate limits the contact form with guest-forms', function () {
     expect(app(Router::class)->getRoutes()->getByName('app.v1.contact.store')?->middleware())
         ->toContain('throttle:guest-forms');
 });
+
+it('gives the public reads the web renders pages from their own per-IP limiter', function (string $name) {
+    $route = app(Router::class)->getRoutes()->getByName($name);
+    $middleware = app(Router::class)->gatherRouteMiddleware($route);
+
+    expect($route?->middleware())->toContain('throttle:public-reads')
+        ->and(implode(' ', $middleware))->toContain(':public-reads')
+        ->and(implode(' ', $middleware))->not->toContain(':app');
+})->with(['app.v1.app-config', 'app.v1.legal.show', 'app.v1.plans.index']);
+
+it('keeps serving app-config and plans to an IP whose app limit is spent', function () {
+    // A web task's server-side renders all come from its one public IP.
+    for ($i = 0; $i < 300; $i++) {
+        $this->getJson('/api/app/v1/time')->assertOk();
+    }
+
+    $this->getJson('/api/app/v1/time')->assertStatus(429);
+    $this->getJson('/api/app/v1/app-config')->assertOk();
+    $this->getJson('/api/app/v1/plans')->assertOk();
+});

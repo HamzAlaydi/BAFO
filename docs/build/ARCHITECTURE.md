@@ -1741,9 +1741,10 @@ Terminal states: `joined`, `released`, `unused`, `void`.
 | From → To | Trigger |
 |---|---|
 | pending → succeeded | Gateway confirms paid; the amount and currency equal `total_minor`/`currency` (otherwise → failed, `amount_mismatch`) |
-| pending → failed | Gateway declined, or the user cancelled on the hosted page |
+| pending → failed | Gateway declined, or the user cancelled on the hosted page. A Moyasar invoice `failed` (one declined attempt) is **not** a failure: the hosted invoice stays payable until `expired_at`, so the payment stays `pending` until the hold or Moyasar's own `expired` ends it |
 | pending → expired | Reconciler: `expires_at` passed and the gateway reports not paid |
 | expired → succeeded | Late confirmation. Fulfil if still possible; otherwise set `metadata.needs_manual_review = true` and alert the admins. |
+| failed → succeeded | Late confirmation after a gateway failure: an authentic webhook or callback (or the admin's Reconcile) re-reads a payment the gateway failed after its checkout opened (a real `gateway_reference`, not `amount_mismatch`). Fulfil if still possible, otherwise `metadata.needs_manual_review = true`, with an error log. The payer's verify and the reconciler never re-read a failed payment. |
 | succeeded → refunded | Admin records a refund done in the gateway dashboard |
 
 Fulfilment (§13) runs exactly once, on the transition into `succeeded`, under `SELECT … FOR UPDATE` on the payment row.
@@ -2630,12 +2631,12 @@ These mails are sent directly by the owning Action as Laravel `Mailable`s with t
 
 **`HandleGatewayResult`** runs under `SELECT … FOR UPDATE` on the payment:
 
-- If the status is already terminal (except the late case `expired → succeeded`), it does nothing.
+- If the status is already terminal (except the late cases `expired → succeeded` and, after a gateway failure, `failed → succeeded`, §6.4), it does nothing.
 - If the gateway amount or currency differs from `total_minor`/`currency` → `failed` (`amount_mismatch`).
 - **paid** → `succeeded` and `paid_at`, then **fulfil** (§13.2, §13.5) in the same TX, record the coupon redemption, and dispatch `PaymentSucceeded`.
 - **failed** → `failed`, cancel the pending subscription or void the pending passes, and dispatch `PaymentFailed`.
 
-**Return.** The gateway (or the fake page) redirects the browser to `return_url` with `payment={public_id}` appended as a query parameter. The payment id is not a secret. The web page polls `GET /billing/payments/{id}` every 2 s, for up to 60 s, until the status leaves `pending`.
+**Return.** The gateway (or the fake page) redirects the browser to `return_url` with `payment={public_id}` appended as a query parameter (Moyasar: `?payment={public_id}&gateway=moyasar`, so whatever query Moyasar appends lands after `payment`). The payment id is not a secret. The web page polls `GET /billing/payments/{id}` every 2 s, for up to 60 s, until the status leaves `pending`.
 
 ### 13.2 Subscription pricing and lifecycle
 

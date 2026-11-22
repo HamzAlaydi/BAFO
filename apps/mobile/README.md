@@ -9,8 +9,8 @@ The binding documents are `docs/build/BRIEF.md`, `ARCHITECTURE.md`, `API.md` and
 | Application id / bundle id | `sa.bafo.app` |
 | App label | `BAFO`, and `بافو` on Arabic devices (Android `values-ar`, iOS `ar.lproj/InfoPlist.strings`) |
 | Flutter / Dart | 3.47 / 3.13 |
-| Android | minSdk 24, target/compile SDK 36, `allowBackup=false` |
-| iOS | Generated project. It is not built on this machine because the Xcode toolchain is missing. |
+| Android | minSdk 24, target/compile SDK 36 (Google Play's level from 31 August 2026), `allowBackup=false`, no storage or media permissions |
+| iOS | iOS 15+, `PrivacyInfo.xcprivacy`, `ITSAppUsesNonExemptEncryption=false`. Builds with Xcode 27 (`flutter build ios --no-codesign`); no signing team yet. |
 
 ## Run it
 
@@ -38,11 +38,29 @@ flutter run --dart-define-from-file=env/dev.json
 
 | Key | Default | Notes |
 |---|---|---|
-| `API_BASE_URL` | `http://10.0.2.2:8000/api/app/v1` (iOS: `http://localhost:8000/api/app/v1`) | First-party API root |
+| `API_BASE_URL` | `http://10.0.2.2:8000/api/app/v1` (iOS: `http://localhost:8000/api/app/v1`) | First-party API root. **Required in release builds**, as `https://…`: without it a release build stops at start with a `StateError` instead of using the dev default (`lib/core/config/env.dart`) |
 | `REVERB_AUTH_URL` | `{API origin}/broadcasting/auth` | Channel auth (API.md §0.1) |
 | `REVERB_APP_KEY`, `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME` | empty: the values of `GET /app-config` | Set one only to override the server (a tunnel, a phone on the LAN). `https`/`wss` switches to TLS. |
 
-You can also pass single values, for example `flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000/api/app/v1` for a physical phone on the LAN. Cleartext HTTP is allowed **only** in Android debug builds and **only** for `10.0.2.2` and `localhost` (`android/app/src/debug/res/xml/network_security_config.xml`). On a real device, use HTTPS or a debug build with an adjusted config. On iOS, `NSAllowsLocalNetworking` permits local HTTP.
+You can also pass single values, for example `flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000/api/app/v1` for a physical phone on the LAN. Cleartext HTTP is allowed **only** in Android debug builds and **only** for `10.0.2.2` and `localhost` (`android/app/src/debug/res/xml/network_security_config.xml`). On a real device, use HTTPS or a debug build with an adjusted config. On iOS, `NSAllowsLocalNetworking` permits local HTTP in Debug builds only: the Runner build phase «Release ATS: HTTPS only» removes it from Release and Profile builds.
+
+### Production build
+
+`scripts/build-mobile-prod.sh` (repository root) builds the release APK and the Play app bundle against the AWS API, with `--obfuscate` and `--split-debug-info`, and checks both the APK and the AAB (no storage/media permissions, HTTPS only, 16 KB aligned native libraries, signer). `--help` lists every option.
+
+```bash
+ANDROID_KEYSTORE_PATH=/secure/upload.jks ANDROID_KEY_ALIAS=upload ANDROID_KEYSTORE_PASSWORD=… \
+  scripts/build-mobile-prod.sh --api-host api.bafo.sa --build-number 2
+#   API_BASE_URL=https://api.bafo.sa/api/app/v1
+```
+
+- **API host.** It is compiled into the build for the lifetime of every install, so store builds should use the final domain. The script refuses IP addresses and local names, and warns about a `*.cloudfront.net` host: a store build made on it keeps calling that distribution until users update, so keep the distribution and attach the domain to it as an alternate domain name. `--api-base-url` must be exactly `https://<api-host>/api/app/v1`.
+- **Realtime.** Store builds pass only the API host: the app takes Reverb from `GET /app-config` (the API's `REVERB_PUBLIC_HOST/PORT/SCHEME` and `REVERB_APP_KEY`), so a new ws host or a key rotation needs no release. `--ws-host`/`--reverb-key` would pin those values over app-config for the life of the build; the script refuses them without `--pin-realtime` (test builds only).
+- **Guards outside the script.** A release build signed with the upload key fails in Gradle (`preReleaseBuild`) without an `https` `API_BASE_URL` define, and an iOS archive (`flutter build ipa`, Xcode Archive) fails in the «Release ATS: HTTPS only» build phase. Any other release build stops at start (`StateError`).
+- **JDK.** Gradle uses `flutter config --jdk-dir` when it is set (it overrides `JAVA_HOME`); the script stops early if that directory does not exist.
+- **Signing.** `android/app/build.gradle.kts` signs release builds with the upload key from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, or from the git-ignored `android/key.properties`. Without them it falls back to the debug key, and the script refuses unless `--allow-debug-signing`.
+- **iOS.** `--ios` runs `flutter build ipa` with the same defines on a Mac with the Apple team's signing. The script prints the command.
+- **Keep with each release.** The output folder (`build/prod/<name>+<number>/`) holds the R8 `mapping.*.txt`, the Dart `symbols/` and the obfuscation maps. `flutter symbolize` needs them to read crash stack traces.
 
 ## Verify
 
@@ -201,6 +219,7 @@ Every screen of SCREENS.md §3.3 is built (phase 2). `docs/build/handoff/mobile.
 - Dead files to delete (unreachable since phase 2; the review could not delete them): `lib/features/competitions/presentation/competition_overview_screen.dart`, `competition_overview_cubit.dart`, `competition_routes.dart`, `issued_competitions_screen.dart`, `participating_competitions_screen.dart`, and `lib/features/profile/presentation/profile_screen.dart`. With them go the `CompetitionOverviewCubit` group of `test/features/overview_and_billing_cubits_test.dart`, `competitionDetailRoute` in the router, the overview fallback of `IssuerCompetitionScreen`, and the ARB keys only they use (handoff §8.3).
 - `FirebasePushService` (CONVENTIONS §5.1) waits for a Firebase project. When it lands, also add the FCM meta-data for `ic_stat_bafo`, register the device (`DevicesRepository`) and store its id under `PreferenceKeys.pushDeviceId`.
 - **Secure storage.** `flutter_secure_storage` 11 has no `encryptedSharedPreferences` option any more. Its default is Keystore-wrapped AES-GCM, and backups are excluded by the manifest.
-- `file_picker` picks the avatar and the logo from the photo library: `NSPhotoLibraryUsageDescription` is in `ios/Runner/Info.plist` (localised in `ar.lproj`/`en.lproj`). A camera option would need `image_picker` and `NSCameraUsageDescription`.
-- iOS is not built on this machine; the new plugins (`device_info_plus`, `path_provider`, `open_filex`) need a first `pod install`/SPM resolution on a Mac with Xcode.
-- Release signing (Android keystore, iOS team) is not configured. Debug keys sign release builds for now.
+- `file_picker` picks the avatar and the logo through the system picker (Android `ACTION_GET_CONTENT`, iOS `PHPicker`), so neither platform asks for a storage permission. `NSPhotoLibraryUsageDescription` is in `ios/Runner/Info.plist` (localised in `ar.lproj`/`en.lproj`). A camera option would need `image_picker` and `NSCameraUsageDescription`.
+- **Attachments.** Files are downloaded into the app's cache and opened through `open_filex`'s FileProvider. The storage and media permissions that `open_filex` declares are removed in `AndroidManifest.xml` (`tools:node="remove"`, Google Play photo and video permissions policy); `test/platform_release_config_test.dart` guards this. `open_filex` is the one plugin that still needs CocoaPods (no Swift Package Manager support), and Flutter warns that this will become an error.
+- **Privacy manifest.** `ios/Runner/PrivacyInfo.xcprivacy` declares the required-reason APIs that the app and the plugins without their own manifest use: UserDefaults `CA92.1`, file timestamps `C617.1` (`package_info_plus`) and disk space `E174.1` (`device_info_plus`). The Flutter engine ships its own manifest. Re-check the list when a plugin is added, for example with `nm -u` on `Runner.app/Runner`.
+- **Release signing.** The client's Android upload keystore (Play App Signing) and the iOS team, certificates and profiles do not exist yet.

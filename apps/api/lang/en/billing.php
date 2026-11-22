@@ -36,6 +36,8 @@ return [
         'invalid_webhook' => 'The webhook signature is not valid.',
         'gateway_error' => 'The payment gateway did not respond. Try again.',
         'gateway_not_configured' => 'Online payment is not available right now.',
+        'einvoicing_not_configured' => 'E-invoicing is not configured right now.',
+        'credit_note_not_issued' => 'A credit note can only be recorded for an issued tax invoice. This invoice has not been issued (pending, rejected or failed).',
         'invitation_cutoff_passed' => 'The time to invite participants has passed.',
     ],
 
@@ -115,7 +117,11 @@ return [
 
     'invoice' => [
         'title' => 'Tax invoice',
+        'credit_note_title' => 'Credit note',
         'number' => 'Invoice number',
+        'credit_note_number' => 'Credit note number',
+        'original_invoice' => 'Original invoice',
+        'original_issue_date' => 'Original invoice date',
         'issue_date' => 'Issue date',
         'supply_date' => 'Supply date',
         'issued_at' => 'Issued at',
@@ -132,6 +138,21 @@ return [
         'taxable' => 'Taxable amount',
         'vat' => 'VAT :rate%',
         'total' => 'Total incl. VAT',
+    ],
+
+    // Why a tax invoice is held as pending (stored in einvoice_last_error, read by ops).
+    'einvoicing' => [
+        'held' => [
+            'seller_vat_missing' => 'The seller VAT number (SELLER_VAT_NUMBER) is not set or still the placeholder, so the tax invoice is held until it is.',
+            'seller_vat_invalid' => 'The seller VAT number (SELLER_VAT_NUMBER) is invalid: it must be 15 digits starting and ending with 3.',
+            'seller_name_missing' => 'The seller name (SELLER_NAME_AR) is not set or still the placeholder.',
+            'seller_name_too_long' => 'The seller name (SELLER_NAME_AR) is longer than the QR code allows (255 bytes).',
+            'seller_name_en_placeholder' => 'The seller English name (SELLER_NAME_EN) is still the placeholder: set it, or leave it empty to print the Arabic name.',
+            'seller_address_missing' => 'The seller address (SELLER_ADDRESS) is not set or still the placeholder.',
+            'seller_cr_placeholder' => 'The seller CR number (SELLER_CR_NUMBER) is still the placeholder.',
+            'driver_refused' => 'The e-invoicing driver ":driver" is refused in production. Set EINVOICING_DRIVER=phase1.',
+            'driver_unknown' => 'Unknown e-invoicing driver ":driver". Check EINVOICING_DRIVER.',
+        ],
     ],
 
     'enums' => [
@@ -254,6 +275,7 @@ return [
         ],
         'e_invoice_status' => [
             'pending' => 'Pending',
+            'generated' => 'Generated locally (phase 1)',
             'cleared' => 'Cleared',
             'reported' => 'Reported',
             'rejected' => 'Rejected',
