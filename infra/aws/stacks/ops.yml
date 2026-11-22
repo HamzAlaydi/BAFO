@@ -1,0 +1,371 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - operations (stack bafo-prod-ops, me-central-1): AWS Backup of the database and
+  the files bucket (daily, 35 days, copied to the DR vault of bafo-prod-backup-dr in eu-central-1),
+  the e-mail alert when GuardDuty finds malware in the files bucket, and the CloudWatch dashboard.
+  Deployed after the app stack by scripts/aws/deploy.sh; restore drill in docs/build/AWS_DEPLOY.md
+  section 9.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+  NetworkStack:
+    Type: String
+    Default: bafo-prod-network
+  DataStack:
+    Type: String
+    Default: bafo-prod-data
+  DrVaultArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws[a-z-]*:backup:[a-z0-9-]+:[0-9]{12}:backup-vault:.+$'
+    Description: Output VaultArn of bafo-prod-backup-dr (other region). Empty = no DR copy.
+  RetentionDays:
+    Type: Number
+    Default: 35
+    MinValue: 1
+    Description: Days each daily recovery point is kept, in both vaults.
+  AlertEmail:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+$'
+    Description: Optional. Subscribed to backup failures and malware findings (confirm each AWS e-mail).
+  # Dashboard and the malware alert text (deploy.sh reads them from the cdn and app stacks).
+  WebDistributionId: { Type: String, Default: '' }
+  ApiDistributionId: { Type: String, Default: '' }
+  WsDistributionId: { Type: String, Default: '' }
+  ApiTargetGroupFullName: { Type: String, Default: '' }
+  WebTargetGroupFullName: { Type: String, Default: '' }
+  ReverbTargetGroupFullName: { Type: String, Default: '' }
+
+Conditions:
+  HasDrVault: !Not [!Equals [!Ref DrVaultArn, '']]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+  HasApiDistributionId: !Not [!Equals [!Ref ApiDistributionId, '']]
+
+Resources:
+  # ---------------------------------------------------------------- AWS Backup
+  # Customer managed key of the vault (S3 recovery points are encrypted with it; RDS snapshots keep
+  # the database's own key). Retained: deleting it would make the backups unreadable.
+  BackupKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: BAFO production - AWS Backup vault
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountAdministers
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: 'kms:*'
+            Resource: '*'
+
+  BackupKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/${Prefix}-backup'
+      TargetKeyId: !Ref BackupKey
+
+  # Failed or expired backup/copy/restore jobs and S3 objects that could not be backed up.
+  BackupAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Prefix}-backup-alerts'
+      DisplayName: BAFO production backups
+
+  BackupAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref BackupAlertsTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountOwnerManagesTopic
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: ['sns:Publish', 'sns:Subscribe', 'sns:GetTopicAttributes', 'sns:SetTopicAttributes', 'sns:ListSubscriptionsByTopic']
+            Resource: !Ref BackupAlertsTopic
+          - Sid: AwsBackupPublishes
+            Effect: Allow
+            Principal: { Service: backup.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref BackupAlertsTopic
+            Condition: { StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId } }
+
+  BackupAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref BackupAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  BackupVault:
+    Type: AWS::Backup::BackupVault
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    DependsOn: BackupAlertsTopicPolicy
+    Properties:
+      BackupVaultName: !Ref Prefix
+      EncryptionKeyArn: !GetAtt BackupKey.Arn
+      Notifications:
+        SNSTopicArn: !Ref BackupAlertsTopic
+        # Failures only (AWS Backup guide, "Notification options with AWS Backup").
+        BackupVaultEvents: [BACKUP_JOB_FAILED, BACKUP_JOB_EXPIRED, COPY_JOB_FAILED, RESTORE_JOB_FAILED, S3_BACKUP_OBJECT_FAILED, S3_RESTORE_OBJECT_FAILED]
+      # Recovery points end with their lifecycle; only the account root user can delete one earlier.
+      AccessPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyDeleteRecoveryPoint
+            Effect: Deny
+            Principal: '*'
+            Action: backup:DeleteRecoveryPoint
+            Resource: '*'
+            Condition:
+              ArnNotEquals: { 'aws:PrincipalArn': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+
+  # Fixed name: the files bucket policy (data.yml, BackupRoleName) lets it read and restore objects
+  # that the malware scan blocked for everyone else.
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${Prefix}-backup'
+      Description: AWS Backup - BAFO database and files bucket (backup, cross-region copy, restore)
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: backup.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AWSBackupServiceRolePolicyForS3Backup'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AWSBackupServiceRolePolicyForS3Restore'
+
+  # 01:30 UTC (04:30 Riyadh): clear of the RDS backup window (23:00-23:30) and maintenance window
+  # (Friday 00:00-00:30); AWS Backup fails RDS jobs that start during or one hour before them.
+  # RDS keeps its own 14-day point-in-time backups besides these.
+  BackupPlan:
+    Type: AWS::Backup::BackupPlan
+    Properties:
+      BackupPlan:
+        BackupPlanName: !Ref Prefix
+        BackupPlanRule:
+          - RuleName: daily
+            TargetBackupVault: !Ref BackupVault
+            ScheduleExpression: cron(30 1 * * ? *)
+            StartWindowMinutes: 60
+            CompletionWindowMinutes: 720
+            Lifecycle: { DeleteAfterDays: !Ref RetentionDays }
+            CopyActions: !If
+              - HasDrVault
+              - [{ DestinationBackupVaultArn: !Ref DrVaultArn, Lifecycle: { DeleteAfterDays: !Ref RetentionDays } }]
+              - !Ref AWS::NoValue
+            RecoveryPointTags: { Project: bafo, Environment: production }
+
+  BackupSelection:
+    Type: AWS::Backup::BackupSelection
+    Properties:
+      BackupPlanId: !Ref BackupPlan
+      BackupSelection:
+        SelectionName: database-and-files
+        IamRoleArn: !GetAtt BackupRole.Arn
+        Resources:
+          - !Sub ['arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${Db}', { Db: { 'Fn::ImportValue': !Sub '${DataStack}-DbInstanceId' } }]
+          - { 'Fn::ImportValue': !Sub '${DataStack}-FilesBucketArn' }
+
+  # ---------------------------------------------------------------- malware verdicts
+  # GuardDuty Malware Protection (plan in data.yml) sends every scan result to the default event
+  # bus of this region. THREATS_FOUND on the files bucket -> e-mail. The bucket policy already
+  # blocks the object, but CloudFront keeps serving a public/ object it cached before the verdict
+  # (managed policy CachingOptimized, 1 day) until it is invalidated: the message says how.
+  SecurityAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Prefix}-security-alerts'
+      DisplayName: BAFO production security
+
+  SecurityAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref SecurityAlertsTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountOwnerManagesTopic
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: ['sns:Publish', 'sns:Subscribe', 'sns:GetTopicAttributes', 'sns:SetTopicAttributes', 'sns:ListSubscriptionsByTopic']
+            Resource: !Ref SecurityAlertsTopic
+          # The rule's ARN is built from its fixed name so that the rule can wait for this policy.
+          - Sid: MalwareFoundRulePublishes
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref SecurityAlertsTopic
+            Condition:
+              ArnEquals: { 'aws:SourceArn': !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${Prefix}-malware-found' }
+
+  SecurityAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref SecurityAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # Event shape: GuardDuty guide, "Monitoring S3 object scans with Amazon EventBridge".
+  MalwareFoundRule:
+    Type: AWS::Events::Rule
+    DependsOn: SecurityAlertsTopicPolicy
+    Properties:
+      Name: !Sub '${Prefix}-malware-found'
+      Description: GuardDuty Malware Protection found a threat in an object of the files bucket
+      State: ENABLED
+      EventPattern:
+        source: [aws.guardduty]
+        detail-type: [GuardDuty Malware Protection Object Scan Result]
+        detail:
+          scanResultDetails:
+            scanResultStatus: [THREATS_FOUND]
+          s3ObjectDetails:
+            bucketName: [{ 'Fn::ImportValue': !Sub '${DataStack}-FilesBucketName' }]
+      Targets:
+        - Id: security-alerts
+          Arn: !Ref SecurityAlertsTopic
+          InputTransformer:
+            InputPathsMap:
+              bucket: $.detail.s3ObjectDetails.bucketName
+              key: $.detail.s3ObjectDetails.objectKey
+              version: $.detail.s3ObjectDetails.versionId
+              time: $.time
+            # A JSON string: EventBridge escapes the values inside it. No other angle brackets.
+            InputTemplate: !Sub
+              - '"BAFO ${Prefix}: GuardDuty Malware Protection found a threat in s3://<bucket>/<key> (version <version>, scan result at <time>). The files bucket policy now blocks it: the API answers 403 file_blocked_by_malware_scan. If the key starts with public/, CloudFront may still serve a copy it cached before the verdict (up to 1 day): aws cloudfront create-invalidation --distribution-id ${Distribution} --paths /<key> . False positive or clean-up: docs/build/AWS_DEPLOY.md, Malware scanning of stored files."'
+              - Distribution: !If [HasApiDistributionId, !Ref ApiDistributionId, 'ApiDistributionId-output-of-the-cdn-stack']
+
+  # ---------------------------------------------------------------- dashboard
+  # One page for an incident: edge (CloudFront, WAF in us-east-1), ALB, ECS, errors, RDS, Valkey,
+  # and the latest ERROR lines. Metrics of other regions carry their own "region".
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Ref Prefix
+      DashboardBody: !Sub
+        - |
+          {
+            "start": "-PT12H",
+            "periodOverride": "inherit",
+            "widgets": [
+              {"type": "text", "x": 0, "y": 0, "width": 24, "height": 2, "properties": {"markdown": "## BAFO production (${Prefix})\nAlarms: SNS ${Prefix}-alerts (app), ${Prefix}-health-alerts (us-east-1), ${Prefix}-mail-alerts (SES region), ${Prefix}-backup-alerts, ${Prefix}-security-alerts (malware found). Runbook: docs/build/AWS_DEPLOY.md"}},
+
+              {"type": "metric", "x": 0, "y": 2, "width": 8, "height": 6, "properties": {"title": "CloudFront requests", "region": "us-east-1", "view": "timeSeries", "stat": "Sum", "period": 300, "metrics": [
+                ["AWS/CloudFront", "Requests", "DistributionId", "${WebDistributionId}", "Region", "Global", {"label": "web"}],
+                ["AWS/CloudFront", "Requests", "DistributionId", "${ApiDistributionId}", "Region", "Global", {"label": "api"}],
+                ["AWS/CloudFront", "Requests", "DistributionId", "${WsDistributionId}", "Region", "Global", {"label": "ws"}]]}},
+              {"type": "metric", "x": 8, "y": 2, "width": 8, "height": 6, "properties": {"title": "CloudFront 5xx error rate (%)", "region": "us-east-1", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/CloudFront", "5xxErrorRate", "DistributionId", "${WebDistributionId}", "Region", "Global", {"label": "web"}],
+                ["AWS/CloudFront", "5xxErrorRate", "DistributionId", "${ApiDistributionId}", "Region", "Global", {"label": "api"}],
+                ["AWS/CloudFront", "5xxErrorRate", "DistributionId", "${WsDistributionId}", "Region", "Global", {"label": "ws"}]]}},
+              {"type": "metric", "x": 16, "y": 2, "width": 8, "height": 6, "properties": {"title": "WAF blocked requests", "region": "us-east-1", "view": "timeSeries", "stat": "Sum", "period": 300, "metrics": [
+                ["AWS/WAFV2", "BlockedRequests", "WebACL", "bafo-prod-acl", "Rule", "bafo-prod-rate-per-ip", {"label": "rate per IP"}],
+                ["AWS/WAFV2", "BlockedRequests", "WebACL", "bafo-prod-acl", "Rule", "bafo-prod-rate-auth-per-ip", {"label": "sign-in rate per IP"}],
+                ["AWS/WAFV2", "BlockedRequests", "WebACL", "bafo-prod-acl", "Rule", "bafo-prod-ip-reputation", {"label": "IP reputation"}],
+                ["AWS/WAFV2", "BlockedRequests", "WebACL", "bafo-prod-acl", "Rule", "bafo-prod-known-bad-inputs", {"label": "known bad inputs"}],
+                ["AWS/WAFV2", "BlockedRequests", "WebACL", "bafo-prod-acl", "Rule", "bafo-prod-common", {"label": "common rules"}]]}},
+
+              {"type": "metric", "x": 0, "y": 8, "width": 8, "height": 6, "properties": {"title": "ALB requests per service", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Sum", "period": 300, "metrics": [
+                ["AWS/ApplicationELB", "RequestCount", "TargetGroup", "${ApiTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "api"}],
+                ["AWS/ApplicationELB", "RequestCount", "TargetGroup", "${WebTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "web"}],
+                ["AWS/ApplicationELB", "RequestCount", "TargetGroup", "${ReverbTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "reverb"}]]}},
+              {"type": "metric", "x": 8, "y": 8, "width": 8, "height": 6, "properties": {"title": "5xx (ALB and targets)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Sum", "period": 300, "metrics": [
+                ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", "${Alb}", {"label": "ALB itself"}],
+                ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "TargetGroup", "${ApiTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "api"}],
+                ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "TargetGroup", "${WebTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "web"}],
+                ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "TargetGroup", "${ReverbTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "reverb"}]]}},
+              {"type": "metric", "x": 16, "y": 8, "width": 8, "height": 6, "properties": {"title": "Target response time p95 (s)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "p95", "period": 300, "metrics": [
+                ["AWS/ApplicationELB", "TargetResponseTime", "TargetGroup", "${ApiTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "api"}],
+                ["AWS/ApplicationELB", "TargetResponseTime", "TargetGroup", "${WebTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "web"}]]}},
+
+              {"type": "metric", "x": 0, "y": 14, "width": 8, "height": 6, "properties": {"title": "ECS CPU per service (%)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/ECS", "CPUUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-api", {"label": "api"}],
+                ["AWS/ECS", "CPUUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-web", {"label": "web"}],
+                ["AWS/ECS", "CPUUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-reverb", {"label": "reverb"}],
+                ["AWS/ECS", "CPUUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-horizon", {"label": "horizon"}],
+                ["AWS/ECS", "CPUUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-scheduler", {"label": "scheduler"}]]}},
+              {"type": "metric", "x": 8, "y": 14, "width": 8, "height": 6, "properties": {"title": "ECS memory per service (%)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/ECS", "MemoryUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-api", {"label": "api"}],
+                ["AWS/ECS", "MemoryUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-web", {"label": "web"}],
+                ["AWS/ECS", "MemoryUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-reverb", {"label": "reverb"}],
+                ["AWS/ECS", "MemoryUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-horizon", {"label": "horizon"}],
+                ["AWS/ECS", "MemoryUtilization", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-scheduler", {"label": "scheduler"}]]}},
+              {"type": "metric", "x": 16, "y": 14, "width": 8, "height": 6, "properties": {"title": "Running tasks", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 60, "metrics": [
+                ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-api", {"label": "api"}],
+                ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-web", {"label": "web"}],
+                ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-reverb", {"label": "reverb"}],
+                ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-horizon", {"label": "horizon"}],
+                ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "${Prefix}", "ServiceName", "${Prefix}-scheduler", {"label": "scheduler"}]]}},
+
+              {"type": "metric", "x": 0, "y": 20, "width": 8, "height": 6, "properties": {"title": "ERROR+ log lines per role", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Sum", "period": 300, "metrics": [
+                ["${Prefix}/app", "api-error-logs", {"label": "api"}],
+                ["${Prefix}/app", "horizon-error-logs", {"label": "horizon"}],
+                ["${Prefix}/app", "scheduler-error-logs", {"label": "scheduler"}],
+                ["${Prefix}/app", "reverb-error-logs", {"label": "reverb"}]]}},
+              {"type": "metric", "x": 8, "y": 20, "width": 8, "height": 6, "properties": {"title": "Healthy targets", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Minimum", "period": 60, "metrics": [
+                ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${ApiTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "api"}],
+                ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${WebTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "web"}],
+                ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${ReverbTargetGroupFullName}", "LoadBalancer", "${Alb}", {"label": "reverb"}]]}},
+              {"type": "metric", "x": 16, "y": 20, "width": 8, "height": 6, "properties": {"title": "Backup jobs", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Sum", "period": 3600, "metrics": [
+                ["AWS/Backup", "NumberOfBackupJobsCompleted", "BackupVaultName", "${Prefix}", {"label": "completed"}],
+                ["AWS/Backup", "NumberOfBackupJobsFailed", "BackupVaultName", "${Prefix}", {"label": "failed"}],
+                ["AWS/Backup", "NumberOfBackupJobsExpired", "BackupVaultName", "${Prefix}", {"label": "expired"}]]}},
+
+              {"type": "metric", "x": 0, "y": 26, "width": 6, "height": 6, "properties": {"title": "RDS CPU (%)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "${Db}"]]}},
+              {"type": "metric", "x": 6, "y": 26, "width": 6, "height": 6, "properties": {"title": "RDS connections", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Maximum", "period": 300, "metrics": [
+                ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", "${Db}"]]}},
+              {"type": "metric", "x": 12, "y": 26, "width": 6, "height": 6, "properties": {"title": "RDS free storage (bytes)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Minimum", "period": 300, "metrics": [
+                ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", "${Db}"]]}},
+              {"type": "metric", "x": 18, "y": 26, "width": 6, "height": 6, "properties": {"title": "RDS latency (s)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/RDS", "ReadLatency", "DBInstanceIdentifier", "${Db}", {"label": "read"}],
+                ["AWS/RDS", "WriteLatency", "DBInstanceIdentifier", "${Db}", {"label": "write"}]]}},
+
+              {"type": "metric", "x": 0, "y": 32, "width": 8, "height": 6, "properties": {"title": "Valkey engine CPU (%)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Average", "period": 300, "metrics": [
+                ["AWS/ElastiCache", "EngineCPUUtilization", "CacheClusterId", "${Redis}-001", {"label": "node 001"}],
+                ["AWS/ElastiCache", "EngineCPUUtilization", "CacheClusterId", "${Redis}-002", {"label": "node 002"}]]}},
+              {"type": "metric", "x": 8, "y": 32, "width": 8, "height": 6, "properties": {"title": "Valkey memory (% of maxmemory, noeviction)", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Maximum", "period": 300, "metrics": [
+                ["AWS/ElastiCache", "DatabaseMemoryUsagePercentage", "CacheClusterId", "${Redis}-001", {"label": "node 001"}],
+                ["AWS/ElastiCache", "DatabaseMemoryUsagePercentage", "CacheClusterId", "${Redis}-002", {"label": "node 002"}]]}},
+              {"type": "metric", "x": 16, "y": 32, "width": 8, "height": 6, "properties": {"title": "Valkey connections", "region": "${AWS::Region}", "view": "timeSeries", "stat": "Maximum", "period": 300, "metrics": [
+                ["AWS/ElastiCache", "CurrConnections", "CacheClusterId", "${Redis}-001", {"label": "node 001"}],
+                ["AWS/ElastiCache", "CurrConnections", "CacheClusterId", "${Redis}-002", {"label": "node 002"}]]}},
+
+              {"type": "log", "x": 0, "y": 38, "width": 24, "height": 8, "properties": {"title": "Latest ERROR+ log lines", "region": "${AWS::Region}", "view": "table",
+                "query": "SOURCE '/ecs/${Prefix}/api' | SOURCE '/ecs/${Prefix}/horizon' | SOURCE '/ecs/${Prefix}/scheduler' | SOURCE '/ecs/${Prefix}/reverb' | fields @timestamp, @log, level_name, message | filter level >= 400 | sort @timestamp desc | limit 50"}}
+            ]
+          }
+        - Alb: { 'Fn::ImportValue': !Sub '${NetworkStack}-AlbFullName' }
+          Db: { 'Fn::ImportValue': !Sub '${DataStack}-DbInstanceId' }
+          Redis: { 'Fn::ImportValue': !Sub '${DataStack}-RedisReplicationGroupId' }
+
+Outputs:
+  BackupVaultName:
+    Value: !Ref BackupVault
+  BackupVaultArn:
+    Value: !GetAtt BackupVault.BackupVaultArn
+  BackupPlanId:
+    Value: !Ref BackupPlan
+  BackupRoleArn:
+    Description: For on-demand backups and restores (docs/build/AWS_DEPLOY.md section 9).
+    Value: !GetAtt BackupRole.Arn
+  BackupAlertsTopicArn:
+    Value: !Ref BackupAlertsTopic
+  SecurityAlertsTopicArn:
+    Description: GuardDuty found malware in the files bucket (rule <Prefix>-malware-found).
+    Value: !Ref SecurityAlertsTopic
+  DashboardUrl:
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/${Prefix}'

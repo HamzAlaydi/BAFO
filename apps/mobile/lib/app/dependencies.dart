@@ -10,6 +10,8 @@ import 'package:bafo/core/files/file_download_service.dart';
 import 'package:bafo/core/l10n/locale_cubit.dart';
 import 'package:bafo/core/lookups/lookups_repository.dart';
 import 'package:bafo/core/network/network_status_cubit.dart';
+import 'package:bafo/core/push/firebase_push_service.dart';
+import 'package:bafo/core/push/push_registrar.dart';
 import 'package:bafo/core/push/push_service.dart';
 import 'package:bafo/core/realtime/competition_channel_hub.dart';
 import 'package:bafo/core/realtime/realtime_client.dart';
@@ -49,6 +51,7 @@ final class AppDependencies {
     required this.api,
     required this.realtime,
     required this.push,
+    required this.pushRegistrar,
     required this.repositories,
     required this.lookups,
     required this.appConfigRepository,
@@ -66,8 +69,10 @@ final class AppDependencies {
     required this._watches,
   });
 
-  /// Production wiring: secure storage, shared preferences, Reverb, no-op
-  /// push, the device model as the token name ("Pixel 8 · android").
+  /// Production wiring: secure storage, shared preferences, Reverb, push
+  /// through Firebase Cloud Messaging when the build carries its
+  /// configuration (no-op otherwise), the device model as the token name
+  /// ("Pixel 8 · android").
   static Future<AppDependencies> create(Env env) async {
     final preferences = await SharedPreferencesStore.create();
     final info = await PackageInfo.fromPlatform();
@@ -81,6 +86,7 @@ final class AppDependencies {
       preferences: preferences,
       client: ClientInfo(platform: platform, appVersion: info.version),
       deviceName: '$model · $platform',
+      push: await createPushService(platform: platform),
     );
   }
 
@@ -151,13 +157,23 @@ final class AppDependencies {
     final apiRepositories = Repositories.api(api, deviceName: deviceName);
     final repos = repositories?.call(apiRepositories) ?? apiRepositories;
     final appConfigRepository = ApiAppConfigRepository(api, preferences);
+    final pushService = push ?? const NoopPushService();
+    final pushRegistrar = PushRegistrar(
+      push: pushService,
+      devices: repos.devices,
+      preferences: preferences,
+      client: clientInfo,
+      deviceName: deviceName,
+    );
 
     final session = SessionCubit(
       tokens: tokens,
       unauthorized: unauthorized.stream,
       fetchMe: repos.account.me,
       revokeToken: repos.auth.logout,
-      beforeSignOut: () => _unregisterDevice(repos.devices, preferences),
+      // Sign-out step 1 (SCREENS.md §3.6): `DELETE /devices/{id}` while the
+      // token still works.
+      beforeSignOut: pushRegistrar.unregister,
     );
     final appConfig = AppConfigCubit(
       repository: appConfigRepository,
@@ -172,20 +188,31 @@ final class AppDependencies {
     );
 
     // Private channels belong to the signed-in user: follow the user channel
-    // while signed in, drop every channel on sign-out. Cancelled in
-    // [dispose].
+    // while signed in, drop every channel on sign-out. Push: register this
+    // device on every new session when the OS already allows notifications;
+    // after an actual sign-in (not a restored session) offer push once. A
+    // session the API rejected (expired, or revoked by a password reset or
+    // change elsewhere) cannot `DELETE /devices`: invalidate the push token
+    // so this phone shows nothing more of that user. Cancelled in [dispose].
+    var wasAuthenticated = session.state.isAuthenticated;
+    var wasSignedOut = session.state is SessionUnauthenticated;
     // ignore: cancel_subscriptions
     final sessionWatch = session.stream.listen((state) {
+      if (state.isAuthenticated && !wasAuthenticated) {
+        if (wasSignedOut) pushRegistrar.offerAfterSignIn();
+        unawaited(pushRegistrar.syncIfPermitted());
+      }
+      wasAuthenticated = state.isAuthenticated;
+      wasSignedOut = state is SessionUnauthenticated;
       switch (state) {
         case SessionAuthenticated(:final me?):
           unread.start(
             userId: me.user.id,
             initialCount: me.unreadNotificationsCount,
           );
-        case SessionUnauthenticated():
-          unawaited(
-            unread.stop().whenComplete(realtimeClient.disconnect),
-          );
+        case SessionUnauthenticated(:final expired):
+          unawaited(unread.stop().whenComplete(realtimeClient.disconnect));
+          if (expired) unawaited(pushRegistrar.discardToken());
         default:
           break;
       }
@@ -206,6 +233,22 @@ final class AppDependencies {
       );
     });
 
+    // A new platform token replaces the registered one. Cancelled in
+    // [dispose].
+    // ignore: cancel_subscriptions
+    final tokenWatch = pushService.onTokenRefresh.listen((token) {
+      if (!session.state.isAuthenticated) return;
+      unawaited(
+        pushRegistrar
+            .register(token)
+            .then<void>(
+              (_) {},
+              onError: (Object error) =>
+                  debugPrint('Push token refresh not registered: $error'),
+            ),
+      );
+    });
+
     return AppDependencies._(
       env: env,
       client: clientInfo,
@@ -214,7 +257,8 @@ final class AppDependencies {
       clock: serverClock,
       api: api,
       realtime: realtimeClient,
-      push: push ?? const NoopPushService(),
+      push: pushService,
+      pushRegistrar: pushRegistrar,
       repositories: repos,
       lookups: ApiLookupsRepository(
         api,
@@ -233,20 +277,8 @@ final class AppDependencies {
       liveFeedback:
           liveFeedback ?? AudioLiveFeedbackService(preferences: preferences),
       unauthorized: unauthorized,
-      watches: [sessionWatch, localeWatch],
+      watches: [sessionWatch, localeWatch, tokenWatch],
     );
-  }
-
-  /// Sign-out step 1 (SCREENS.md §3.6): `DELETE /devices/{id}` while the
-  /// token still works.
-  static Future<void> _unregisterDevice(
-    DevicesRepository devices,
-    PreferencesStore preferences,
-  ) async {
-    final id = preferences.getString(PreferenceKeys.pushDeviceId);
-    if (id == null || id.isEmpty) return;
-    await devices.unregister(id);
-    await preferences.remove(PreferenceKeys.pushDeviceId);
   }
 
   final Env env;
@@ -257,6 +289,10 @@ final class AppDependencies {
   final ApiClient api;
   final RealtimeClient realtime;
   final PushService push;
+
+  /// This device's push registration on the API (sign-in, token refresh,
+  /// sign-out).
+  final PushRegistrar pushRegistrar;
   final Repositories repositories;
   final LookupsRepository lookups;
   final AppConfigRepository appConfigRepository;

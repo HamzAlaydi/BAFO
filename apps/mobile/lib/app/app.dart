@@ -11,6 +11,7 @@ import 'package:bafo/core/l10n/l10n.dart';
 import 'package:bafo/core/l10n/locale_cubit.dart';
 import 'package:bafo/core/lookups/lookups_repository.dart';
 import 'package:bafo/core/network/network_status_cubit.dart';
+import 'package:bafo/core/push/push_registrar.dart';
 import 'package:bafo/core/push/push_service.dart';
 import 'package:bafo/core/realtime/competition_channel_hub.dart';
 import 'package:bafo/core/realtime/realtime_client.dart';
@@ -135,6 +136,7 @@ class _BafoAppState extends State<BafoApp> {
         RepositoryProvider<RealtimeClient>.value(value: deps.realtime),
         RepositoryProvider<CompetitionChannelHub>.value(value: deps.hub),
         RepositoryProvider<PushService>.value(value: deps.push),
+        RepositoryProvider<PushRegistrar>.value(value: deps.pushRegistrar),
         RepositoryProvider<PreferencesStore>.value(value: deps.preferences),
         RepositoryProvider<LookupsRepository>.value(value: deps.lookups),
         RepositoryProvider<FileDownloadService>.value(value: deps.downloads),

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Anthropic\Bedrock\MantleClient;
+use Anthropic\Core\Exceptions\PermissionDeniedException;
 use App\Modules\Billing\Enums\AssistantStage;
 use App\Modules\Billing\Enums\ErpSystem;
 use App\Modules\Billing\Enums\LeadSource;
@@ -10,7 +12,9 @@ use App\Modules\Billing\Mail\EnterpriseLeadReceivedMail;
 use App\Modules\Billing\Models\EnterpriseAssistantConversation;
 use App\Modules\Billing\Models\EnterpriseLead;
 use App\Modules\Billing\Services\Assistant\AssistantUnavailable;
+use App\Modules\Billing\Services\Assistant\EnterpriseAssistantManager;
 use App\Support\Audit\AuditLog;
+use Aws\Exception\CredentialsException;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
@@ -25,8 +29,8 @@ use Tests\Support\Billing\RecordingAnthropicTransport;
 |--------------------------------------------------------------------------
 |
 | POST /enterprise-assistant/messages, GET /enterprise-assistant/conversations/{id}. The fake
-| driver walks whole conversations; the anthropic driver runs the real SDK against a recording
-| transport (no key, no network).
+| driver walks whole conversations; the anthropic and bedrock drivers run the real SDK against a
+| recording transport (no key, no AWS, no network).
 |
 */
 
@@ -66,6 +70,33 @@ function assistantConversation(array $messages, ?string &$conversationId = null,
     }
 
     return $response;
+}
+
+/**
+ * Sets (a string) or unsets (null) process environment variables, in getenv() and $_ENV; returns
+ * what to pass back to restore them.
+ *
+ * @param  array<string, array{0: string|false, 1: mixed}|string|null>  $values
+ * @return array<string, array{0: string|false, 1: mixed}>
+ */
+function swapProcessEnvironment(array $values): array
+{
+    $previous = [];
+
+    foreach ($values as $name => $value) {
+        $previous[$name] = [getenv($name), $_ENV[$name] ?? null];
+        [$env, $superglobal] = is_array($value) ? $value : [$value ?? false, $value];
+
+        putenv($env === false ? $name : "{$name}={$env}");
+
+        if ($superglobal === null) {
+            unset($_ENV[$name]);
+        } else {
+            $_ENV[$name] = $superglobal;
+        }
+    }
+
+    return $previous;
 }
 
 /** The whole Arabic walk-through of the fake driver, up to the summary. */
@@ -310,7 +341,7 @@ describe('the Claude request (anthropic driver)', function () {
         'max tokens' => [['stop_reason' => 'max_tokens', 'content' => [['type' => 'text', 'text' => '{"reply": "trunc']]]],
     ]);
 
-    it('answers 503 assistant_unavailable on API and network errors without leaking them', function (Closure $response) {
+    it('answers 503 assistant_unavailable on API and network errors without leaking them', function (Closure $response, string $level) {
         Exceptions::fake();
         Log::spy();
         RecordingAnthropicTransport::install()->queue($response);
@@ -326,17 +357,215 @@ describe('the Claude request (anthropic driver)', function () {
 
         // Logged once by type (never the visitor's text or the key), not reported as a bug.
         Exceptions::assertNotReported(AssistantUnavailable::class);
-        Log::shouldHaveReceived('log')->once()->withArgs(fn (string $level, string $message, array $context): bool => $message === 'enterprise_assistant.api_error'
+        // ERROR for what we must fix (key, access, request), WARNING for an outage we wait out.
+        Log::shouldHaveReceived('log')->once()->withArgs(fn (string $logged, string $message, array $context): bool => $logged === $level
+            && $message === 'enterprise_assistant.api_error'
             && ! str_contains(json_encode($context, JSON_UNESCAPED_UNICODE) ?: '', 'الشركة الوطنية')
             && ! str_contains(json_encode($context) ?: '', 'sk-ant'));
     })->with([
-        'rate limited' => [fn (): mixed => RecordingAnthropicTransport::error(429, 'rate_limit_error')],
-        'overloaded' => [fn (): mixed => RecordingAnthropicTransport::error(529, 'overloaded_error')],
-        'server error' => [fn (): mixed => RecordingAnthropicTransport::error(500, 'api_error')],
-        'bad key' => [fn (): mixed => RecordingAnthropicTransport::error(401, 'authentication_error')],
-        'bad request' => [fn (): mixed => RecordingAnthropicTransport::error(400, 'invalid_request_error')],
-        'network' => [fn (RequestInterface $request): mixed => throw new ConnectException('timed out', $request)],
+        'rate limited' => [fn (): mixed => RecordingAnthropicTransport::error(429, 'rate_limit_error'), 'warning'],
+        'overloaded' => [fn (): mixed => RecordingAnthropicTransport::error(529, 'overloaded_error'), 'warning'],
+        'server error' => [fn (): mixed => RecordingAnthropicTransport::error(500, 'api_error'), 'warning'],
+        'bad key' => [fn (): mixed => RecordingAnthropicTransport::error(401, 'authentication_error'), 'error'],
+        'no access to the model' => [fn (): mixed => RecordingAnthropicTransport::error(403, 'permission_error'), 'error'],
+        'bad request' => [fn (): mixed => RecordingAnthropicTransport::error(400, 'invalid_request_error'), 'error'],
+        'network' => [fn (RequestInterface $request): mixed => throw new ConnectException('timed out', $request), 'warning'],
     ]);
+});
+
+describe('the Bedrock request (bedrock driver)', function () {
+    beforeEach(function () {
+        // The default AWS credential chain finds these first (the environment), as it finds the
+        // task role's temporary credentials on ECS. Nothing may switch the SDK to an API key or
+        // another endpoint.
+        $this->awsEnvironment = swapProcessEnvironment([
+            'AWS_ACCESS_KEY_ID' => 'AKIDTESTNOTAREALKEY',
+            'AWS_SECRET_ACCESS_KEY' => 'test-secret-not-a-real-key',
+            'AWS_SESSION_TOKEN' => 'test-session-token',
+            'AWS_BEARER_TOKEN_BEDROCK' => null,
+            'ANTHROPIC_AWS_API_KEY' => null,
+            'ANTHROPIC_BEDROCK_MANTLE_BASE_URL' => null,
+        ]);
+    });
+
+    afterEach(function () {
+        swapProcessEnvironment($this->awsEnvironment);
+    });
+
+    it('sends the shared request to Bedrock Mantle, signed by the default AWS credential chain', function () {
+        $transport = RecordingAnthropicTransport::installBedrock()
+            ->queue(RecordingAnthropicTransport::message([
+                'model' => 'anthropic.claude-opus-5-5',
+                'content' => [
+                    ['type' => 'thinking', 'thinking' => '', 'signature' => 'test-signature'],
+                    ['type' => 'text', 'text' => json_encode(['reply' => 'شكراً. ما اسم مسؤول التواصل؟', 'fields' => RecordingAnthropicTransport::fields(['company_name' => 'الشركة الوطنية']), 'stage' => 'collecting'], JSON_UNESCAPED_UNICODE)],
+                ],
+            ]));
+        $transport->queueTurn('شكراً. ما البريد الإلكتروني للتواصل؟', ['company_name' => 'الشركة الوطنية', 'contact_name' => 'خالد']);
+
+        $first = assistantSay('الشركة الوطنية')->assertOk()
+            ->assertJsonPath('data.reply', 'شكراً. ما اسم مسؤول التواصل؟')
+            ->assertJsonPath('data.fields.company_name', 'الشركة الوطنية')
+            ->assertJsonPath('data.fallback', false);
+        assistantSay('خالد', $first->json('data.conversation_id'))->assertOk()->assertJsonPath('data.fields.contact_name', 'خالد');
+
+        $request = $transport->requests[0];
+        $body = $transport->body(0);
+
+        // Bedrock Mantle in eu-central-1 (Bedrock is not offered in me-central-1), the Messages API
+        // without the beta surface.
+        expect((string) $request->getUri())->toBe('https://bedrock-mantle.eu-central-1.api.aws/anthropic/v1/messages')
+            ->and($request->getMethod())->toBe('POST')
+            // SigV4 for the bedrock-mantle service with the chain's temporary credentials: no key.
+            ->and($request->getHeaderLine('Authorization'))->toStartWith('AWS4-HMAC-SHA256 Credential=AKIDTESTNOTAREALKEY/')
+            ->and($request->getHeaderLine('Authorization'))->toContain('/eu-central-1/bedrock-mantle/aws4_request')
+            ->and($request->getHeaderLine('X-Amz-Security-Token'))->toBe('test-session-token')
+            ->and($request->hasHeader('x-api-key'))->toBeFalse()
+            // No betas and no server-side fallback on Bedrock.
+            ->and($request->hasHeader('anthropic-beta'))->toBeFalse()
+            ->and($body)->not->toHaveKeys(['fallbacks', 'fallback', 'betas', 'thinking', 'temperature', 'top_p', 'top_k', 'tool_choice', 'tools'])
+            ->and($body['model'])->toBe('anthropic.claude-opus-5-5')
+            ->and($body['max_tokens'])->toBe(4000)
+            ->and($body['output_config']['effort'])->toBe('low')
+            ->and($body['output_config']['format']['type'])->toBe('json_schema')
+            ->and($body['output_config']['format']['schema']['required'])->toBe(['reply', 'fields', 'stage'])
+            ->and($body['system'])->toHaveCount(2)
+            ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral'])
+            ->and($body['system'][0]['text'])->toContain('The page language is Arabic')
+            ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
+            ->and($body['messages'])->toBe([['role' => 'user', 'content' => 'الشركة الوطنية']]);
+
+        // The same request as the anthropic driver, minus the Claude API's fallback.
+        $anthropic = RecordingAnthropicTransport::install()->queueTurn('ok');
+        assistantSay('الشركة الوطنية')->assertOk();
+        $claudeApi = $anthropic->body();
+        unset($claudeApi['fallbacks']);
+
+        expect([...$claudeApi, 'model' => 'anthropic.claude-opus-5-5'])->toBe($body)
+            // Turn 2: the transcript, assistant turns as their JSON text only.
+            ->and(array_column($transport->body(1)['messages'], 'role'))->toBe(['user', 'assistant', 'user'])
+            ->and($transport->body(1)['messages'][2])->toBe(['role' => 'user', 'content' => 'خالد']);
+    });
+
+    it('uses the configured region and model', function () {
+        config(['bafo.ai.bedrock.region' => 'us-east-1', 'bafo.ai.bedrock.model' => 'anthropic.claude-sonnet-5-5']);
+        $transport = RecordingAnthropicTransport::installBedrock()->queueTurn('ok');
+
+        assistantSay('الشركة الوطنية')->assertOk();
+
+        expect($transport->requests[0]->getUri()->getHost())->toBe('bedrock-mantle.us-east-1.api.aws')
+            ->and($transport->requests[0]->getHeaderLine('Authorization'))->toContain('/us-east-1/bedrock-mantle/aws4_request')
+            ->and($transport->body()['model'])->toBe('anthropic.claude-sonnet-5-5');
+    });
+
+    it('answers a refusal with the form fallback, without retrying on another model', function () {
+        $transport = RecordingAnthropicTransport::installBedrock()->queue(RecordingAnthropicTransport::message([
+            'model' => 'anthropic.claude-opus-5-5',
+            'stop_reason' => 'refusal',
+            'stop_details' => ['type' => 'refusal', 'category' => 'cyber', 'explanation' => 'declined'],
+        ]));
+
+        assistantSay('الشركة الوطنية')->assertOk()
+            ->assertJsonPath('data.fallback', true)
+            ->assertJsonPath('data.conversation_id', null)
+            ->assertJsonPath('data.reply', __('billing.assistant.fallback', [], 'ar'));
+
+        expect($transport->requests)->toHaveCount(1)
+            ->and(EnterpriseAssistantConversation::query()->count())->toBe(0);
+    });
+
+    it('answers 503 assistant_unavailable on Bedrock errors and logs the AWS error code only', function (Closure $response, string $reason, ?string $code, string $level) {
+        Exceptions::fake();
+        Log::spy();
+        RecordingAnthropicTransport::installBedrock()->queue($response);
+
+        $body = assistantSay('الشركة الوطنية')->assertStatus(503)
+            ->assertJsonPath('code', 'assistant_unavailable')
+            ->getContent();
+
+        expect($body)->not->toContain('upstream detail')
+            ->and($body)->not->toContain('bedrock')
+            ->and($body)->not->toContain('AKID')
+            ->and(EnterpriseAssistantConversation::query()->count())->toBe(0);
+
+        Exceptions::assertNotReported(AssistantUnavailable::class);
+        Log::shouldHaveReceived('log')->once()->withArgs(function (string $logged, string $message, array $context) use ($reason, $code, $level): bool {
+            $json = json_encode($context, JSON_UNESCAPED_UNICODE) ?: '';
+
+            return $logged === $level
+                && $message === 'enterprise_assistant.api_error'
+                && $context['reason'] === $reason
+                && $context['model'] === 'anthropic.claude-opus-5-5'
+                && ($context['aws_error_code'] ?? null) === $code
+                && ! str_contains($json, 'الشركة الوطنية')
+                && ! str_contains($json, 'upstream detail')
+                && ! str_contains($json, 'test-secret')
+                && ! str_contains($json, 'AKID');
+        });
+    })->with([
+        // Until the account is granted the model: expected, so WARNING (production pages on ERROR).
+        'access denied' => [fn (): mixed => RecordingAnthropicTransport::awsError(403, 'AccessDeniedException', message: 'anthropic.claude-opus-5-5 is not available for this account'), 'auth', 'AccessDeniedException', 'warning'],
+        'access denied (in the body)' => [fn (): mixed => RecordingAnthropicTransport::awsError(403, 'AccessDeniedException', inBody: true), 'auth', 'AccessDeniedException', 'warning'],
+        'permission error (Messages API error)' => [fn (): mixed => RecordingAnthropicTransport::error(403, 'permission_error'), 'auth', 'permission_error', 'warning'],
+        'bad signature' => [fn (): mixed => RecordingAnthropicTransport::awsError(401, 'UnrecognizedClientException'), 'auth', 'UnrecognizedClientException', 'error'],
+        'model not found' => [fn (): mixed => RecordingAnthropicTransport::awsError(404, 'ResourceNotFoundException'), 'request', 'ResourceNotFoundException', 'error'],
+        'invalid model id' => [fn (): mixed => RecordingAnthropicTransport::awsError(400, 'ValidationException', inBody: true), 'request', 'ValidationException', 'error'],
+        'throttled' => [fn (): mixed => RecordingAnthropicTransport::awsError(429, 'ThrottlingException', inBody: true), 'rate_limited', 'ThrottlingException', 'warning'],
+        'service unavailable' => [fn (): mixed => RecordingAnthropicTransport::awsError(503, 'ServiceUnavailableException'), 'server', 'ServiceUnavailableException', 'warning'],
+        'overloaded (Messages API error)' => [fn (): mixed => RecordingAnthropicTransport::error(529, 'overloaded_error'), 'server', 'overloaded_error', 'warning'],
+        'network' => [fn (RequestInterface $request): mixed => throw new ConnectException('timed out', $request), 'connection', null, 'warning'],
+    ]);
+
+    it('logs the AWS request id with the error code, the expected 403 at warning', function () {
+        Log::spy();
+        RecordingAnthropicTransport::installBedrock()->queue(RecordingAnthropicTransport::awsError(403, 'AccessDeniedException'));
+
+        assistantSay('الشركة الوطنية')->assertStatus(503);
+
+        Log::shouldHaveReceived('log')->once()->with('warning', 'enterprise_assistant.api_error', [
+            'reason' => 'auth',
+            'exception' => PermissionDeniedException::class,
+            'status' => 403,
+            'type' => null,
+            'model' => 'anthropic.claude-opus-5-5',
+            'aws_error_code' => 'AccessDeniedException',
+            'aws_request_id' => 'test-aws-request-id',
+        ]);
+    });
+
+    it('answers 503 when the AWS credential chain finds no credentials', function () {
+        Log::spy();
+        $restore = swapProcessEnvironment(['AWS_CONFIG_FILE' => '/nonexistent/bafo-test/config', 'AWS_SHARED_CREDENTIALS_FILE' => '/nonexistent/bafo-test/credentials']);
+        $transport = RecordingAnthropicTransport::installBedrock();
+        // A profile that resolves nowhere: the chain fails without a network call.
+        app()->instance(MantleClient::class, new MantleClient(
+            awsProfile: 'bafo-test-no-such-profile',
+            awsRegion: 'eu-central-1',
+            requestOptions: ['transporter' => $transport, 'maxRetries' => 0],
+        ));
+
+        try {
+            assistantSay('الشركة الوطنية')->assertStatus(503)->assertJsonPath('code', 'assistant_unavailable');
+        } finally {
+            swapProcessEnvironment($restore);
+        }
+
+        expect($transport->requests)->toBeEmpty();
+        Log::shouldHaveReceived('log')->once()->withArgs(fn (string $level, string $message, array $context): bool => $level === 'error'
+            && $message === 'enterprise_assistant.api_error'
+            && $context['reason'] === 'credentials'
+            && $context['exception'] === CredentialsException::class);
+    });
+
+    it('builds the client for the configured region without credentials of its own', function () {
+        config(['bafo.ai.driver' => 'bedrock', 'bafo.ai.bedrock.region' => 'eu-west-3']);
+
+        $client = app(EnterpriseAssistantManager::class)->bedrockClient();
+        $baseUrl = (fn (): string => (string) $this->getBaseUrl())->call($client);
+
+        expect(app(EnterpriseAssistantManager::class)->driverName())->toBe('bedrock')
+            ->and($baseUrl)->toBe('https://bedrock-mantle.eu-west-3.api.aws/anthropic');
+    });
 });
 
 describe('the server decides the stage', function () {
@@ -462,6 +691,8 @@ describe('when the assistant is disabled', function () {
     })->with([
         'driver disabled' => [['bafo.ai.driver' => 'disabled']],
         'anthropic without a key' => [['bafo.ai.driver' => 'anthropic', 'bafo.ai.anthropic_key' => '']],
+        'bedrock without a region' => [['bafo.ai.driver' => 'bedrock', 'bafo.ai.bedrock.region' => '']],
+        'bedrock without a model' => [['bafo.ai.driver' => 'bedrock', 'bafo.ai.bedrock.model' => ' ']],
         'unknown driver' => [['bafo.ai.driver' => 'openai']],
     ]);
 
@@ -473,6 +704,17 @@ describe('when the assistant is disabled', function () {
 
         expect($config->json('data.features.enterprise_assistant'))->toBeTrue()
             ->and($config->getContent())->not->toContain('sk-ant');
+    });
+
+    it('is on in app-config with the bedrock driver, whose access is only known per request', function () {
+        // The defaults: eu-central-1 and anthropic.claude-opus-5-5, no credentials checked here
+        // (a denial answers 503 on the message and the web falls back to the form).
+        config(['bafo.ai.driver' => 'bedrock']);
+
+        $config = $this->getJson('/api/app/v1/app-config')->assertOk()->assertJsonPath('data.features.enterprise_assistant', true);
+
+        expect($config->getContent())->not->toContain('bedrock')
+            ->and(app(EnterpriseAssistantManager::class)->driverName())->toBe('bedrock');
     });
 
     it('keeps the form leads as form leads', function () {

@@ -250,8 +250,8 @@ return [
         'id', 'type', 'notifiable_type', 'notifiable_id', 'data', 'read_at', 'created_at', 'updated_at',
     ],
     'device_tokens' => [
-        'id', 'public_id', 'user_id', 'token', 'platform', 'device_name', 'app_version', 'locale',
-        'last_seen_at', 'created_at', 'updated_at',
+        'id', 'public_id', 'user_id', 'personal_access_token_id', 'token', 'platform', 'device_name',
+        'app_version', 'locale', 'sns_endpoint_arn', 'last_seen_at', 'created_at', 'updated_at',
     ],
     'admins' => [
         'id', 'public_id', 'name', 'email', 'password', 'role', 'is_active', 'app_authentication_secret',

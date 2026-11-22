@@ -55,7 +55,7 @@ All API roles run the same image `bafo/api`, chosen by `ROLE`:
 | `reverb` | `php artisan reverb:start --host=0.0.0.0 --port=8080` | 8080 | 1 | 0.25 / 0.5 |
 | `horizon` | `php artisan horizon` | - | 1 | 0.5 / 1 |
 | `scheduler` | `php artisan schedule:work` | - | 1 (never more) | 0.25 / 0.5 |
-| `migrate` | one-off: `migrate --force --isolated=1`, then `platform:bootstrap --isolated=1` (a held lock fails the task), then the read-only `billing:check-einvoicing` report | - | task | 0.5 / 1 |
+| `migrate` | one-off: `migrate --force --isolated=1`, then `platform:bootstrap --isolated=1` (a held lock fails the task; creates missing reference rows only, never changes rows edited in `/admin`, and the seed admin only while no active super admin exists), then the read-only `billing:check-einvoicing` report | - | task | 0.5 / 1 |
 | `artisan` | one-off: `php artisan "$@"` | - | task | 0.5 / 1 |
 
 The web image `bafo/web` (Nuxt SSR, `node .output/server/index.mjs`, port 3000) runs 2 tasks
@@ -64,7 +64,8 @@ The web image `bafo/web` (Nuxt SSR, `node .output/server/index.mjs`, port 3000) 
 runs with `nofile` 65535 (Reverb holds one descriptor per WebSocket; the image's ext-ev event loop
 has no 1024 limit).
 
-Tasks run in public subnets with a public IP (egress for ECR, Anthropic, SES; no NAT gateway);
+Tasks run in public subnets with a public IP (egress for ECR, Bedrock and SES in eu-central-1, SNS,
+the Claude API with the `anthropic` driver; no NAT gateway);
 their security groups only admit the ALB. Reverb registers in Cloud Map as
 `reverb.bafo.internal:8080` so the API and Horizon publish events inside the VPC.
 
@@ -79,7 +80,12 @@ their security groups only admit the ALB. Reverb registers in Cloud Map as
   transit encryption (TLS) + AUTH token (Secrets Manager `bafo-prod/app` key `REDIS_PASSWORD`),
   at-rest encryption, parameter group `maxmemory-policy noeviction` (queues live in Redis).
 - S3 bucket `bafo-prod-files-<account>-<region>`: block public access, SSE-S3, versioning,
-  noncurrent versions expire after 90 days, TLS only.
+  noncurrent versions expire after 90 days, TLS only. GuardDuty Malware Protection for S3 scans
+  every new object under `private/` and `public/` and tags it `GuardDutyMalwareScanStatus`; the
+  bucket policy denies `GetObject` on `THREATS_FOUND` to everyone but the scanner and AWS Backup,
+  and the API answers such a download `403 file_blocked_by_malware_scan` (it reads the tag with
+  `s3:GetObjectTagging`). AWS Backup copies the database and the bucket daily (35 days, plus a copy
+  in eu-central-1).
 
 ## Secrets (Secrets Manager, never in the repo)
 
@@ -94,6 +100,10 @@ Generated once by `scripts/aws/bootstrap-secrets.sh` (values never printed).
 
 ```
 ROLE=api|reverb|horizon|scheduler|migrate|artisan
+APP_NAME=BAFO                         # the default; the Redis (bafo-database-), cache (bafo-cache-),
+                                      # Horizon (bafo_horizon:) and session cookie (bafo-session)
+                                      # names are pinned in config/, and an older image derives the
+                                      # same names from this value
 APP_ENV=production
 APP_DEBUG=false
 APP_URL=https://<api-host>
@@ -151,8 +161,9 @@ PASSPORT_PRIVATE_KEY=<secret>
 PASSPORT_PUBLIC_KEY=<secret>
 APP_KEY=<secret>
 
-ADMIN_SEED_EMAIL=<ops admin e-mail>
-ADMIN_SEED_PASSWORD=<secret>
+ADMIN_SEED_EMAIL=<ops admin e-mail>    # platform:bootstrap creates this super admin only while no
+ADMIN_SEED_PASSWORD=<secret>          # active super admin exists, never changes it; blank the
+                                      # secret key after the first sign-in (set-secret.sh)
 ADMIN_MFA_REQUIRED=true
 DEMO_MAIL_PREVIEW=false
 
@@ -173,10 +184,36 @@ SELLER_NAME_AR=... SELLER_NAME_EN=... SELLER_VAT_NUMBER=... SELLER_CR_NUMBER=...
                                       # `php artisan billing:check-einvoicing`: exit 1 = new
                                       # invoices would be held (the migrate task prints it)
 
-PUSH_DRIVER=log                       # until FCM exists
-ANTHROPIC_API_KEY=<secret, may be empty>
-BAFO_AI_DRIVER=anthropic
+PUSH_DRIVER=sns                       # log | sns: deploy.sh sets sns when the SNS platform
+                                      # application <prefix>-fcm exists in the region and the
+                                      # image has the sns driver (else log; BAFO_PUSH_DRIVER wins).
+                                      # One PublishPush job per device (queue notifications, 1 try,
+                                      # 50 s); log lines push.queued/sent/failed/skipped/device_gone
+SNS_REGION=<region>                   # SNS mobile push (FCM HTTP v1, APNs later), task role
+SNS_FCM_PLATFORM_APPLICATION_ARN=arn:aws:sns:<region>:<account>:app/GCM/bafo-prod-fcm   # may be empty
+SNS_APNS_PLATFORM_APPLICATION_ARN=    # arn:...:app/APNS/bafo-prod-apns later; empty skips iOS
+                                      # (names must start with bafo-prod-: the task role publishes
+                                      # only to endpoints of those platform applications)
+ANTHROPIC_API_KEY=<secret, may be empty>   # only for BAFO_AI_DRIVER=anthropic
+BAFO_AI_DRIVER=bedrock                # bedrock | anthropic | disabled
+BAFO_AI_BEDROCK_REGION=eu-central-1   # Bedrock is not offered in me-central-1; task role, SigV4
+BAFO_AI_BEDROCK_MODEL=anthropic.claude-opus-5-5
+                                      # until the account is granted the model, Bedrock answers
+                                      # AccessDenied and the assistant answers 503 (form only)
 ```
+
+Task role additions for these (app.yml): `bedrock-mantle:CreateInference` (+ GetModel,
+ListModels) on `arn:aws:bedrock-mantle:<BAFO_AI_BEDROCK_REGION>:<account>:project/*` and
+`bedrock:InvokeModel*` on the Claude Opus 5.5 / 4.8 models; `aws-marketplace:Subscribe` and
+`aws-marketplace:ViewSubscriptions` on `*` only when `aws:CalledViaLast` is
+`bedrock-mantle.amazonaws.com` or `bedrock.amazonaws.com` (Anthropic models are third-party
+Marketplace models: the account's first invocation creates the subscription as the caller, as in
+the AWS managed policy `AmazonBedrockMantleInferenceAccess`); `sns:CreatePlatformEndpoint`,
+`GetEndpointAttributes`, `SetEndpointAttributes`, `DeleteEndpoint` in the region (no resource-level
+permissions exist for them) and `sns:Publish` on `endpoint/*/bafo-prod-*/*` only;
+`s3:GetObjectTagging` on the files bucket. SES sends through the configuration set `bafo-prod`
+(stack bafo-prod-mail in `SES_REGION`), the default configuration set of the domain identity; no
+variable is needed.
 
 ## Web environment (Nuxt runtime config, read at container start, no rebuild per host)
 

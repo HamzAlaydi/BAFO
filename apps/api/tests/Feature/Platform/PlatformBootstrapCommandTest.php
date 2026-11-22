@@ -7,6 +7,9 @@ use App\Modules\Admin\Models\Admin;
 use App\Modules\Billing\Models\Plan;
 use App\Modules\Billing\Models\Subscription;
 use App\Modules\Catalog\Models\Category;
+use App\Modules\Catalog\Models\CloseReason;
+use App\Modules\Catalog\Models\CompetitionPreset;
+use App\Modules\Catalog\Models\Region;
 use App\Modules\Competitions\Models\Competition;
 use App\Modules\Identity\Models\Organization;
 use App\Modules\Identity\Models\User;
@@ -24,8 +27,9 @@ use Illuminate\Support\Facades\Hash;
 | php artisan platform:bootstrap (the `migrate` role, after migrate --force)
 |--------------------------------------------------------------------------
 |
-| Reference data and the ops admin of ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD; never demo data;
-| safe on every deploy.
+| Reference data (missing rows only: panel edits survive every deploy; --sync-reference resets
+| them) and the first ops admin of ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD (only while no active
+| super admin exists); never demo data.
 |
 */
 
@@ -43,11 +47,45 @@ afterEach(function () {
 /**
  * @return array{0: int, 1: string}
  */
-function platformBootstrap(): array
+function platformBootstrap(array $options = []): array
 {
-    $exitCode = Artisan::call('platform:bootstrap');
+    $exitCode = Artisan::call('platform:bootstrap', $options);
 
     return [$exitCode, Artisan::output()];
+}
+
+/**
+ * What an ops admin changes in the panel after the first deploy: a retired category and region, a
+ * re-sorted category, an edited preset rule, a deactivated close reason and a rewritten plan
+ * feature list.
+ */
+function editReferenceDataInThePanel(): void
+{
+    Category::query()->where('code', 'it_hardware')->sole()->update(['is_active' => false, 'sort_order' => 50]);
+    Region::query()->where('code', 'RIY')->sole()->update(['is_active' => false]);
+    CloseReason::query()->where('code', 'void_other')->sole()->update(['is_active' => false]);
+
+    $preset = CompetitionPreset::query()->where('code', 'standard_live_tender')->sole();
+    $preset->update(['rules' => [...$preset->rules, 'min_participants' => 7]]);
+
+    Plan::query()->where('code', 'pro')->sole()->update(['features' => [['ar' => 'ميزة', 'en' => 'Edited in the panel']]]);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function referenceDataEdits(): array
+{
+    $category = Category::query()->where('code', 'it_hardware')->sole();
+
+    return [
+        'category active' => $category->is_active,
+        'category sort' => $category->sort_order,
+        'region active' => Region::query()->where('code', 'RIY')->sole()->is_active,
+        'close reason active' => CloseReason::query()->where('code', 'void_other')->sole()->is_active,
+        'preset min participants' => CompetitionPreset::query()->where('code', 'standard_live_tender')->sole()->rules['min_participants'],
+        'plan features' => Plan::query()->where('code', 'pro')->sole()->features,
+    ];
 }
 
 it('seeds the reference data and creates the ops admin, without any demo data', function () {
@@ -94,6 +132,116 @@ it('is idempotent', function () {
 
     expect($exitCode)->toBe(0)
         ->and($counts())->toBe($before)
+        ->and($output)->toContain('exists, left unchanged');
+});
+
+it('keeps the reference data edited in the panel (every deploy runs it)', function () {
+    platformBootstrap();
+    editReferenceDataInThePanel();
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('creating missing reference rows only')
+        ->and(referenceDataEdits())->toBe([
+            'category active' => false,
+            'category sort' => 50,
+            'region active' => false,
+            'close reason active' => false,
+            'preset min participants' => 7,
+            'plan features' => [['ar' => 'ميزة', 'en' => 'Edited in the panel']],
+        ]);
+});
+
+it('still creates the reference rows that are missing', function () {
+    platformBootstrap();
+    $categories = Category::query()->count();
+    Category::query()->where('code', 'surplus_scrap')->sole()->delete();
+    Region::query()->where('code', 'JOU')->sole()->delete();
+
+    [$exitCode] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Category::query()->count())->toBe($categories)
+        ->and(Category::query()->where('code', 'surplus_scrap')->sole()->is_active)->toBeTrue()
+        ->and(Region::query()->where('code', 'JOU')->exists())->toBeTrue();
+});
+
+it('resets the reference data to the seeded values only with --sync-reference', function () {
+    platformBootstrap();
+    editReferenceDataInThePanel();
+
+    [$exitCode, $output] = platformBootstrap(['--sync-reference' => true]);
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('syncing existing reference rows')
+        ->and(referenceDataEdits())->toMatchArray([
+            'category active' => true,
+            'category sort' => 1,
+            'region active' => true,
+            'close reason active' => true,
+            'preset min participants' => 2,
+        ])
+        ->and(referenceDataEdits()['plan features'])->not->toBe([['ar' => 'ميزة', 'en' => 'Edited in the panel']]);
+});
+
+it('leaves later updates in the same process alone (the guard is switched off after the run)', function () {
+    platformBootstrap();
+
+    $category = Category::query()->where('code', 'it_hardware')->sole();
+
+    expect($category->update(['sort_order' => 42]))->toBeTrue()
+        ->and($category->fresh()?->sort_order)->toBe(42);
+});
+
+it('never recreates a seed admin deleted in the panel while another super admin is active', function () {
+    platformBootstrap();
+    $personal = Admin::factory()->superAdmin()->create(['email' => 'person@bafo.test']);
+    Admin::query()->where('email', 'ops@bafo.test')->sole()->delete();
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Admin::query()->pluck('email')->all())->toBe([$personal->email])
+        ->and($output)->toContain('Reference data: Admin', 'skipped: an active super admin exists')
+        ->and($output)->toContain('o***@bafo.test', 'absent, not recreated');
+});
+
+it('does not create a second super admin when ADMIN_SEED_EMAIL changes', function () {
+    platformBootstrap();
+    config()->set('bafo.admin.seed.email', 'someone-else@bafo.test');
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Admin::query()->pluck('email')->all())->toBe(['ops@bafo.test'])
+        ->and($output)->toContain('s***@bafo.test', 'absent, not recreated');
+});
+
+it('creates the seed admin when no active super admin is left (recovery)', function () {
+    Admin::factory()->superAdmin()->inactive()->create(['email' => 'former@bafo.test']);
+    Admin::factory()->create(['email' => 'operator@bafo.test']);
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Admin::query()->where('email', 'ops@bafo.test')->sole()->is_active)->toBeTrue()
+        ->and($output)->toContain('o***@bafo.test', 'created');
+});
+
+it('trims ADMIN_SEED_EMAIL', function () {
+    config()->set('bafo.admin.seed.email', "  Ops@Bafo.test \n");
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Admin::query()->sole()->email)->toBe('ops@bafo.test')
+        ->and($output)->toContain('created');
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and(Admin::query()->count())->toBe(1)
         ->and($output)->toContain('exists, left unchanged');
 });
 

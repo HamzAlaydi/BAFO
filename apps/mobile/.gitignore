@@ -61,3 +61,10 @@ app.*.map.json
 *.mobileprovision
 *.provisionprofile
 key.properties
+
+# Firebase configuration (push notifications). Per project, from the Firebase console; never
+# committed. Copy them in for a build with push (README "Push notifications"):
+#   android/app/google-services.json, ios/Runner/GoogleService-Info.plist
+/android/app/google-services.json
+/ios/Runner/GoogleService-Info.plist
+/lib/firebase_options.dart

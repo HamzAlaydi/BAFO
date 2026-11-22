@@ -111,7 +111,12 @@ final class InvoiceResource extends AdminResource
                 ->action(static function (Invoice $record): ?StreamedResponse {
                     $file = File::query()->find($record->pdf_file_id);
 
-                    return $file instanceof File ? app(FileStorage::class)->download($file) : null;
+                    // A refusal (403 file_blocked_by_malware_scan: the S3 malware scan found a
+                    // threat in the PDF) is a danger notification with the localised message,
+                    // not Livewire's generic server error: the API error renderer covers /api only.
+                    return $file instanceof File
+                        ? ModuleAction::run(static fn (): StreamedResponse => app(FileStorage::class)->download($file))
+                        : null;
                 }),
             Action::make('retryEInvoice')
                 ->label(Lang::get('resources.invoices.actions.retry'))

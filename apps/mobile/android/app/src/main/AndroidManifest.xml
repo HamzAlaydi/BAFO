@@ -2,6 +2,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Push notifications (Android 13+ runtime permission; asked after sign-in, never at
+         start). Also declared by firebase_messaging; stated here for review. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Google Play photo and video permissions policy: open_filex declares
          these storage/media permissions, but the app never needs them.
@@ -60,6 +63,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Push notifications shown by Firebase Cloud Messaging while the app is in the
+             background: the monochrome status-bar mark and the brand accent. The channel is
+             FCM's default one, labelled by fcm_fallback_notification_channel_label. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_bafo" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color" />
         <!-- Used by the Flutter tool to generate GeneratedPluginRegistrant.java. -->
         <meta-data
             android:name="flutterEmbedding"

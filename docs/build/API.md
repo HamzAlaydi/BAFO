@@ -943,7 +943,7 @@ Retention: conversations without a lead are pruned after 30 days (`model:prune`,
 | `POST /notifications/read-all` | user | `app.v1.notifications.read-all` | – | `{"unread_count": 0}` |
 | `DELETE /notifications/{notification}` | user | `app.v1.notifications.destroy` | – | 204 |
 | `DELETE /notifications` | user | `app.v1.notifications.destroy-all` | – | 204 |
-| `POST /devices` | user | `app.v1.devices.store` | `token` (required, max:512), `platform` (in:ios,android,web), `device_name` (nullable, max:120), `app_version` (nullable, semver) | 201 `Device` (§2.11). **Upsert by token**: an existing token is re-assigned to this user and `last_seen_at` is updated. |
+| `POST /devices` | user | `app.v1.devices.store` | `token` (required, max:512), `platform` (in:ios,android,web), `device_name` (nullable, max:120), `app_version` (nullable, semver) | 201 `Device` (§2.11). **Upsert by token**: an existing token is re-assigned to this user and `last_seen_at` is updated. The device is linked to the session (bearer token) of the request: signing out, changing the password (other sessions) or resetting it (all sessions) deletes it, and no push goes to a device whose session expired. A user keeps at most 10 devices (this one plus the most recently seen others; the rest are removed). |
 | `DELETE /devices/{device}` | user (the owner) | `app.v1.devices.destroy` | – | 204 |
 
 ### 1.9 Integrations (dashboard)

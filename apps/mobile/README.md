@@ -62,6 +62,38 @@ ANDROID_KEYSTORE_PATH=/secure/upload.jks ANDROID_KEY_ALIAS=upload ANDROID_KEYSTO
 - **iOS.** `--ios` runs `flutter build ipa` with the same defines on a Mac with the Apple team's signing. The script prints the command.
 - **Keep with each release.** The output folder (`build/prod/<name>+<number>/`) holds the R8 `mapping.*.txt`, the Dart `symbols/` and the obfuscation maps. `flutter symbolize` needs them to read crash stack traces.
 
+## Push notifications
+
+The API sends push through Amazon SNS (`PUSH_DRIVER=sns`, `apps/api/app/Modules/Notifications`): FCM HTTP v1 for Android, APNs for iOS. The app uses `firebase_core` + `firebase_messaging` (`lib/core/push/`).
+
+**Off unless configured.** The Firebase files are per project and never committed (`.gitignore`):
+
+| File | Where | From |
+|---|---|---|
+| `google-services.json` | `android/app/google-services.json` | Firebase console, project `bafo-prod`, Android app `sa.bafo.app` |
+| `GoogleService-Info.plist` | `ios/Runner/GoogleService-Info.plist`, copied into the app bundle by a build script, **never added to the Runner target** | the same project's iOS app `sa.bafo.app` (to be created) |
+
+Without them everything builds and runs as before with push simply off: Gradle applies the `com.google.gms.google-services` plugin only when `android/app/google-services.json` exists, `Firebase.initializeApp()` fails at start, and `createPushService()` falls back to `NoopPushService` (no prompt, no token, nothing sent). A store build with push: copy the file in, then build as usual (`scripts/build-mobile-prod.sh`).
+
+**iOS: keep `project.pbxproj` free of the plist.** Adding `GoogleService-Info.plist` to the Runner target (Xcode's "Add Files…", or dragging it in) writes a file reference into the tracked `ios/Runner.xcodeproj/project.pbxproj`, and every build without the git-ignored file then fails with "Build input file cannot be found" (CI, other developers, push-off builds). When iOS push is switched on (paid Apple account, APNs), copy it the way Gradle applies its plugin, only when it exists: a Run Script build phase on Runner, after "Copy Bundle Resources", with no input or output files and "Based on dependency analysis" unchecked:
+
+```sh
+plist="${SRCROOT}/Runner/GoogleService-Info.plist"
+if [ -f "$plist" ]; then
+  cp "$plist" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist"
+fi
+```
+
+Then check that `grep GoogleService ios/Runner.xcodeproj/project.pbxproj` finds only that script, and that `flutter build ios --no-codesign` still succeeds without the file.
+
+**Flow.**
+
+- `PushRegistrar` (`lib/core/push/push_registrar.dart`) keeps the registration in step: on every sign-in or restored session it registers the token silently (`POST /devices {token, platform, device_name, app_version}`) when the OS already allows notifications (Android 12 and older, or granted earlier); a token refresh registers the new token and removes the old device; sign-out deletes the device (`DELETE /devices/{id}`, a 404 counts as done).
+- A session that ends without that `DELETE` (the API answers 401 because the session expired or was revoked by a password reset or change elsewhere, or the sign-out `DELETE` failed offline) invalidates the FCM token (`PushRegistrar.discardToken`), so the phone shows nothing more of that user; the API also deletes a device together with the session that registered it. An iOS APNs token cannot be retired from the app: there the API's session link does it.
+- Right after a sign-in (not a restored session), in release scope `full` only (`MobileSurface.pushPrompts`, RELEASE_SCOPE.md §4.1), the shell offers push once per device: the M50 explainer, then the OS prompt (Android 13+ `POST_NOTIFICATIONS`, the iOS prompt) and the registration (`showPushExplainerAfterSignIn`). The minimal `core` app never prompts; it still registers a device whose OS already allows notifications. The in-context offer after a first join or publish and the settings card are unchanged.
+- In the background the system shows the notification (Android: `@drawable/ic_stat_bafo`, channel «إشعارات بافو»). In the foreground the shell shows a snack bar with «فتح». A tap, from either, opens `data.route` through `DeepLinkRouter` (competition, its live room or Q&A, billing, notifications) and marks the notification read; a tap that launched the app is handled once the session is restored.
+- iOS registers the **APNs** device token (`getAPNSToken`), since SNS sends to APNs directly; the API's APNs payload carries `gcm.message_id` so firebase_messaging hands it to the app. iOS push also needs a paid Apple Developer account: the Push Notifications capability (`aps-environment` entitlement) on the Runner target, an APNs key, and the SNS APNs platform application (`scripts/aws/setup-push.sh --apns-key …`).
+
 ## Verify
 
 ```bash
@@ -105,7 +137,7 @@ lib/
     models/                 shared domain: enums, Rules, lookups, FileRef, OrganizationSummary, Me
     money/                  Money (integer halalas), Vat, MoneyFormat, parseAmountInput
     network/                NetworkStatusCubit + interceptor (offline banner)
-    push/                   PushService + NoopPushService (no Firebase yet)
+    push/                   PushService, FirebasePushService / NoopPushService, PushRegistrar
     realtime/               RealtimeClient + ReverbRealtimeClient, CompetitionChannelHub, UnreadCountCubit
     router/                 go_router (auth/gate redirects, 5-tab shell, root-navigator routes),
                             DeepLinkRouter (S11), gate screens
@@ -174,7 +206,7 @@ tool/brand/generate_brand_assets.py   launcher icons, notification icon, splash 
 - **Deep links.** `DeepLinkRouter.map(route)` is the S11 table (unknown → `/notifications`); `open` marks the notification read and pushes the location (signed out, it goes through the login `from`).
 - **Files.** `FileDownloadService` downloads `download_path` with the bearer header to the temporary directory and opens it with the system viewer (`AttachmentTile`).
 - **Dates.** `BafoDateFormat`: long date, time, date-time, deadline («… بتوقيت الرياض»), relative (< 7 days), machine (`… (KSA)`), Riyadh picker conversions; Western digits always (R-M3).
-- **Push.** Only `PushService` / `NoopPushService` exist until a Firebase project exists. Ask for notification permission in context, never at start-up.
+- **Push.** See [Push notifications](#push-notifications): `FirebasePushService` when the build carries the Firebase configuration, `NoopPushService` otherwise. The permission is asked in context (after a sign-in, a first join or publish, or from settings), never at start-up.
 
 ## Design system
 

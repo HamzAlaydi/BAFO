@@ -14,7 +14,11 @@ cd "$(git -C "$here" rev-parse --show-toplevel)/infra/aws/stacks"
 failed=0
 for template in *.yml; do
   region="$AWS_REGION"
-  [ "$template" = "waf.yml" ] && region="$WAF_REGION"
+  case "$template" in
+    waf.yml | health.yml) region="$WAF_REGION" ;;            # CloudFront WAF, Route 53 health metrics
+    mail.yml) region="$SES_REGION" ;;                         # SES is not in me-central-1
+    backup-dr.yml) region="$BACKUP_DR_REGION" ;;              # cross-region copy destination
+  esac
   size="$(wc -c <"$template" | tr -d ' ')"
   if [ "$size" -gt 51200 ]; then
     printf 'FAIL %-16s %6s bytes: over 51,200 (split it or nest it, see app-role.yml)\n' "$template" "$size"

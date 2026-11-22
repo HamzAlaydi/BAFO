@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Modules\Notifications\Actions;
 
 use App\Modules\Identity\Models\User;
+use App\Modules\Notifications\Jobs\DeletePushEndpoints;
 use App\Modules\Notifications\Models\DeviceToken;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -13,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  * removed by the Notifications listener on `AccountDeleted`").
  *
  * Identity dispatches `AccountDeleted` once per deleted user. As a safety net (a lost event, a
- * user soft-deleted by other means), the tokens of every soft-deleted user are removed too.
+ * user soft-deleted by other means), the tokens of every soft-deleted user are removed too. Their
+ * SNS endpoints are deleted after commit (`sns` driver).
  */
 final class RemoveDeletedAccountDevices
 {
@@ -22,9 +25,14 @@ final class RemoveDeletedAccountDevices
      */
     public function handle(int $userId): int
     {
-        return DB::transaction(static fn (): int => DeviceToken::query()
-            ->where('user_id', $userId)
-            ->orWhereIn('user_id', User::onlyTrashed()->select('id'))
-            ->delete());
+        return DB::transaction(static function () use ($userId): int {
+            $devices = static fn (): Builder => DeviceToken::query()->where(static fn (Builder $query): Builder => $query
+                ->where('user_id', $userId)
+                ->orWhereIn('user_id', User::onlyTrashed()->select('id')));
+
+            DeletePushEndpoints::dispatchFor($devices()->whereNotNull('sns_endpoint_arn')->pluck('sns_endpoint_arn'));
+
+            return $devices()->delete();
+        });
     }
 }

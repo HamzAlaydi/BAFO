@@ -9,7 +9,9 @@ export AWS_REGION="${AWS_REGION:-me-central-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
 export AWS_PAGER=""
 PREFIX="${PREFIX:-bafo-prod}"
-WAF_REGION="us-east-1" # CloudFront-scope WAF lives there
+WAF_REGION="us-east-1" # CloudFront-scope WAF and Route 53 health check metrics live there
+SES_REGION="${BAFO_SES_REGION:-eu-central-1}"             # SES is not offered in me-central-1
+BACKUP_DR_REGION="${BAFO_BACKUP_DR_REGION:-eu-central-1}" # copies of the daily backups
 
 # Private temp directory removed on exit. bash 3.2 (macOS) hands an EXIT trap status 0 after a
 # `set -u` or ${x:?} error, so a script that has a work dir and did not call script_done exits 1.
@@ -84,7 +86,8 @@ deploy_stack() { # <stack> <template> <region> [Key=Value ...]
     --no-fail-on-empty-changeset
     --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND
     --tags Project=bafo Environment=production)
-  [ -n "${CFN_BUCKET:-}" ] && args+=(--s3-bucket "$CFN_BUCKET" --s3-prefix cloudformation)
+  # The build bucket is in AWS_REGION; CloudFormation only reads templates from its own region.
+  [ -n "${CFN_BUCKET:-}" ] && [ "$region" = "$AWS_REGION" ] && args+=(--s3-bucket "$CFN_BUCKET" --s3-prefix cloudformation)
   [ $# -gt 0 ] && args+=(--parameter-overrides "$@")
   if ! aws "${args[@]}"; then
     show_stack_failures "$stack" "$region"

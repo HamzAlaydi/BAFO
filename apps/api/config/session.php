@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
-
 return [
 
     /*
@@ -131,10 +129,8 @@ return [
     |
     */
 
-    'cookie' => env(
-        'SESSION_COOKIE',
-        Str::slug((string) env('APP_NAME', 'laravel')).'-session'
-    ),
+    // Pinned (not derived from APP_NAME): renaming the app must not sign every admin out.
+    'cookie' => env('SESSION_COOKIE', 'bafo-session'),
 
     /*
     |--------------------------------------------------------------------------

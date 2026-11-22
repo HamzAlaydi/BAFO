@@ -1,0 +1,156 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - external health checks (stack bafo-prod-health, deployed in us-east-1, where
+  Route 53 publishes health check metrics): HTTPS checks of the three public hosts from Route 53's
+  checkers around the world, through CloudFront, WAF and the ALB exactly like a visitor, with a
+  CloudWatch alarm each and their own SNS topic. Deployed after the app stack by deploy.sh.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+  WebHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+    Description: Public web host (CloudFront domain now, bafo.sa later).
+  ApiHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  WsHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  AlertEmail:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+$'
+    Description: Optional. Subscribed to the health alerts topic (confirm the AWS e-mail).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Resources:
+  # Each check needs a 2xx/3xx answer within 4 s that contains the string in its first 5,120 bytes,
+  # every 30 s, from every checker region; 3 failures in a row mark a checker's view unhealthy.
+  # The strings are produced only by the intended process, so a 200 from anything else in the path
+  # (a CloudFront error page, a catch-all route) does not count as healthy.
+  WebHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS_STR_MATCH
+        FullyQualifiedDomainName: !Ref WebHost
+        Port: 443
+        ResourcePath: /healthz # Nitro answers `ok` without rendering a page or calling the API
+        SearchString: ok
+        EnableSNI: true
+        RequestInterval: 30
+        FailureThreshold: 3
+      HealthCheckTags:
+        - { Key: Name, Value: !Sub '${Prefix}-web' }
+
+  ApiHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS_STR_MATCH
+        FullyQualifiedDomainName: !Ref ApiHost
+        Port: 443
+        ResourcePath: /up # Laravel's health page: "Application up", 500 when a check fails
+        SearchString: Application up
+        EnableSNI: true
+        RequestInterval: 30
+        FailureThreshold: 3
+      HealthCheckTags:
+        - { Key: Name, Value: !Sub '${Prefix}-api' }
+
+  WsHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS_STR_MATCH
+        FullyQualifiedDomainName: !Ref WsHost
+        Port: 443
+        ResourcePath: /up # Reverb answers {"health":"OK"}
+        SearchString: '"health":"OK"'
+        EnableSNI: true
+        RequestInterval: 30
+        FailureThreshold: 3
+      HealthCheckTags:
+        - { Key: Name, Value: !Sub '${Prefix}-ws' }
+
+  HealthAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Prefix}-health-alerts'
+      DisplayName: BAFO production availability
+
+  HealthAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref HealthAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # HealthCheckStatus is 1 while more than 18 % of the checkers see the host healthy. Down for 2
+  # consecutive minutes pages; no data (checks gone) counts as down.
+  WebDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-web-down'
+      AlarmDescription: !Sub 'https://${WebHost}/healthz fails from Route 53 health checkers for 2 minutes.'
+      Namespace: AWS/Route53
+      MetricName: HealthCheckStatus
+      Dimensions: [{ Name: HealthCheckId, Value: !Ref WebHealthCheck }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref HealthAlertsTopic]
+      OKActions: [!Ref HealthAlertsTopic]
+
+  ApiDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-api-down'
+      AlarmDescription: !Sub 'https://${ApiHost}/up fails from Route 53 health checkers for 2 minutes.'
+      Namespace: AWS/Route53
+      MetricName: HealthCheckStatus
+      Dimensions: [{ Name: HealthCheckId, Value: !Ref ApiHealthCheck }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref HealthAlertsTopic]
+      OKActions: [!Ref HealthAlertsTopic]
+
+  WsDownAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-ws-down'
+      AlarmDescription: !Sub 'https://${WsHost}/up (Reverb) fails from Route 53 health checkers for 2 minutes.'
+      Namespace: AWS/Route53
+      MetricName: HealthCheckStatus
+      Dimensions: [{ Name: HealthCheckId, Value: !Ref WsHealthCheck }]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref HealthAlertsTopic]
+      OKActions: [!Ref HealthAlertsTopic]
+
+Outputs:
+  HealthAlertsTopicArn:
+    Value: !Ref HealthAlertsTopic
+  WebHealthCheckId:
+    Value: !Ref WebHealthCheck
+  ApiHealthCheckId:
+    Value: !Ref ApiHealthCheck
+  WsHealthCheckId:
+    Value: !Ref WsHealthCheck

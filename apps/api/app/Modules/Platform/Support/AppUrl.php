@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\URL;
  * - pinRequest() (Platform's TrustProxies, first in the global middleware) gives every request the
  *   scheme, host and port of APP_URL and drops X-Forwarded-Proto/Host/Port/Prefix and Forwarded.
  *   Nothing a proxy or client sends can make a request http (secure session cookie, HSTS, signed
- *   URLs such as the admin panel's Livewire uploads) or point generated URLs at another host.
+ *   URLs such as Livewire's upload and preview routes, used when its temporary upload disk is not
+ *   S3: config/filesystems.php) or point generated URLs at another host.
  * - forceUrlGeneration() (AppServiceProvider) makes every generated URL start with APP_URL in
  *   https, in queued jobs and commands too.
  *

@@ -24,6 +24,13 @@ Parameters:
   SellerCrNumber: { Type: String }
   SellerAddress: { Type: String }
   LogLevel: { Type: String }
+  # Wave 2 (AWS-native services). Defaults keep a parent that does not pass them working.
+  AiDriver: { Type: String, Default: disabled }
+  BedrockRegion: { Type: String, Default: eu-central-1 }
+  BedrockModel: { Type: String, Default: anthropic.claude-opus-5-5 }
+  PushDriver: { Type: String, Default: log }
+  SnsFcmPlatformApplicationArn: { Type: String, Default: '' }
+  SnsApnsPlatformApplicationArn: { Type: String, Default: '' }
   AppSecretArn: { Type: String }
   DbSecretArn: { Type: String }
   ExecutionRoleArn: { Type: String }
@@ -42,6 +49,8 @@ Mappings:
 Conditions:
   # api (nginx + php-fpm) and reverb listen on 8080; the other roles have no port.
   HasPort: !Or [!Equals [!Ref Role, api], !Equals [!Ref Role, reverb]]
+  # Long-running services (not the one-off migrate/artisan tasks): error-log metric per role.
+  IsService: !Not [!Or [!Equals [!Ref Role, migrate], !Equals [!Ref Role, artisan]]]
 
 Resources:
   Logs:
@@ -49,6 +58,24 @@ Resources:
     Properties:
       LogGroupName: !Sub '/ecs/${Prefix}/${Role}'
       RetentionInDays: 30
+
+  # Laravel logs one JSON object per line (LOG_STDERR_FORMATTER=JsonFormatter, php-fpm undecorated):
+  # Monolog level >= 400 is ERROR, CRITICAL, ALERT or EMERGENCY. nginx access lines (JSON without
+  # `level`) and plain lines never match. Metric <Prefix>/app <role>-error-logs (0 when quiet);
+  # the alarm on the sum of the four services is in app.yml (ErrorLogsAlarm).
+  ErrorLogsMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Condition: IsService
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterName: !Sub '${Prefix}-${Role}-error-logs'
+      FilterPattern: '{ $.level >= 400 }'
+      MetricTransformations:
+        - MetricNamespace: !Sub '${Prefix}/app'
+          MetricName: !Sub '${Role}-error-logs'
+          MetricValue: '1'
+          DefaultValue: 0
+          Unit: Count
 
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -76,6 +103,9 @@ Resources:
             Options: { awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
           Environment:
             - { Name: ROLE, Value: !Ref Role }
+            # The app's default since wave 2; written down so an image older than the pinned Redis,
+            # cache, Horizon and session names (a rollback) derives the same bafo-* names from it.
+            - { Name: APP_NAME, Value: BAFO }
             - { Name: APP_ENV, Value: production }
             - { Name: APP_DEBUG, Value: 'false' }
             - { Name: APP_URL, Value: !Sub 'https://${ApiHost}' }
@@ -133,8 +163,19 @@ Resources:
             - { Name: SELLER_CR_NUMBER, Value: !Ref SellerCrNumber }
             # Required for a tax invoice: empty (or the placeholder) holds invoices as pending.
             - { Name: SELLER_ADDRESS, Value: !Ref SellerAddress }
-            - { Name: PUSH_DRIVER, Value: log }
-            - { Name: BAFO_AI_DRIVER, Value: anthropic }
+            # Mobile push through Amazon SNS (FCM HTTP v1 now, APNs later): `sns` once a platform
+            # application exists (deploy.sh looks up <Prefix>-fcm), else `log`. An empty ARN skips
+            # that platform. The platform applications live in this region.
+            - { Name: PUSH_DRIVER, Value: !Ref PushDriver }
+            - { Name: SNS_REGION, Value: !Ref AWS::Region }
+            - { Name: SNS_FCM_PLATFORM_APPLICATION_ARN, Value: !Ref SnsFcmPlatformApplicationArn }
+            - { Name: SNS_APNS_PLATFORM_APPLICATION_ARN, Value: !Ref SnsApnsPlatformApplicationArn }
+            # «مساعد بافو»: Claude on Bedrock (Mantle) in another region through the task role;
+            # until the account is granted the model the assistant answers 503 and the web shows
+            # the form. `anthropic` uses ANTHROPIC_API_KEY instead, `disabled` turns it off.
+            - { Name: BAFO_AI_DRIVER, Value: !Ref AiDriver }
+            - { Name: BAFO_AI_BEDROCK_REGION, Value: !Ref BedrockRegion }
+            - { Name: BAFO_AI_BEDROCK_MODEL, Value: !Ref BedrockModel }
           # valueFrom = secret ARN + JSON key (ECS injects the value; nothing is in the image or here).
           Secrets:
             - { Name: APP_KEY, ValueFrom: !Sub '${AppSecretArn}:APP_KEY::' }

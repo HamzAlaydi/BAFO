@@ -13,6 +13,9 @@
 #   7. migrate      first deploy: app stack created with 0 tasks (Bootstrap=true); later: a migrate
 #                   task definition revision with the new image. One-off task, logs, exit code.
 #   8. app          bafo-prod-app with ImageTag=TAG (needs the CloudFront hosts), services stable
+#   9. operations   bafo-prod-backup-dr (DR vault, BAFO_BACKUP_DR_REGION), bafo-prod-ops (AWS Backup
+#                   plan + dashboard), bafo-prod-health (Route 53 health checks, us-east-1),
+#                   bafo-prod-mail (SES configuration set, SES region)
 #
 # --skip-build  deploy images that are already in ECR (--tag, default: the current commit)
 # --tag TAG     image tag (default: short commit, plus -dirty-<UTC time> for uncommitted changes)
@@ -32,6 +35,20 @@
 #   BAFO_SELLER_ADDRESS  seller on ZATCA tax invoices (name AR, VAT number and address are required;
 #                      until they are set, invoices are held as pending)
 #   BAFO_WAF_RATE_LIMIT  requests per IP per 5 minutes (waf stack)
+#   BAFO_WAF_AUTH_RATE_LIMIT  sign-in POSTs per IP per 5 minutes (waf stack, default 100)
+#   BAFO_ALERT_EMAIL   subscribes this address to every alert topic (app, backup, security,
+#                      health, mail; AWS sends one confirmation e-mail per topic)
+#   BAFO_AI_DRIVER     bedrock (template default) | anthropic | disabled;
+#                      BAFO_AI_BEDROCK_REGION (default eu-central-1), BAFO_AI_BEDROCK_MODEL
+#   BAFO_PUSH_DRIVER   log | sns (default: sns when an SNS platform application exists and the
+#                      image has the sns driver, else log)
+#   BAFO_SNS_FCM_ARN, BAFO_SNS_APNS_ARN  platform applications (default: looked up by name,
+#                      <PREFIX>-fcm (GCM) and <PREFIX>-apns (APNS or APNS_SANDBOX), in AWS_REGION;
+#                      names must start with <PREFIX>-: the task role publishes only to their endpoints)
+#   BAFO_MALWARE_SCANNING  enabled (default) | disabled: GuardDuty Malware Protection for S3
+#   BAFO_BACKUP_DR_REGION  region of the backup copies (default eu-central-1)
+#   BAFO_BACKUP_RETENTION_DAYS  days each daily backup is kept (default 35)
+#   BAFO_SENDER_DOMAIN SES domain identity with Easy DKIM (mail stack), e.g. bafo.sa
 #   AWS_PROFILE (default bafo), AWS_REGION (default me-central-1), PREFIX (default bafo-prod: the
 #                      stack names; resource names in the templates assume it, ENV_CONTRACT.md)
 set -euo pipefail
@@ -90,6 +107,7 @@ db_secret_arn="$(secret_arn bafo-prod/db)"
 # ---------------------------------------------------------------- 2. waf (us-east-1)
 waf_params=()
 [ -n "${BAFO_WAF_RATE_LIMIT:-}" ] && waf_params+=("RateLimit=$BAFO_WAF_RATE_LIMIT")
+[ -n "${BAFO_WAF_AUTH_RATE_LIMIT:-}" ] && waf_params+=("AuthRateLimit=$BAFO_WAF_AUTH_RATE_LIMIT")
 deploy_stack "$PREFIX-waf" "$stacks/waf.yml" "$WAF_REGION" ${waf_params[@]+"${waf_params[@]}"}
 web_acl_arn="$(stack_output "$PREFIX-waf" WebAclArn "$WAF_REGION")"
 [ -n "$web_acl_arn" ] || die "no WebAclArn output on $PREFIX-waf"
@@ -106,8 +124,9 @@ distribution_arn=""
 if [ "$(stack_status "$PREFIX-cdn")" != "NONE" ]; then
   distribution_arn="$(stack_output "$PREFIX-cdn" ApiDistributionArn)"
 fi
-data_params=("NetworkStack=$PREFIX-network")
+data_params=("NetworkStack=$PREFIX-network" "BackupRoleName=$PREFIX-backup")
 [ -n "$distribution_arn" ] && data_params+=("PublicFilesDistributionArn=$distribution_arn")
+[ -n "${BAFO_MALWARE_SCANNING:-}" ] && data_params+=("MalwareScanning=$BAFO_MALWARE_SCANNING")
 deploy_stack "$PREFIX-data" "$stacks/data.yml" "$AWS_REGION" "${data_params[@]}"
 
 # ---------------------------------------------------------------- 5. cdn
@@ -189,6 +208,55 @@ add_param SellerNameEn "${BAFO_SELLER_NAME_EN:-}"
 add_param SellerVatNumber "${BAFO_SELLER_VAT_NUMBER:-}"
 add_param SellerCrNumber "${BAFO_SELLER_CR_NUMBER:-}"
 add_param SellerAddress "${BAFO_SELLER_ADDRESS:-}"
+add_param AiDriver "${BAFO_AI_DRIVER:-}"
+add_param BedrockRegion "${BAFO_AI_BEDROCK_REGION:-}"
+add_param BedrockModel "${BAFO_AI_BEDROCK_MODEL:-}"
+add_param AlertEmail "${BAFO_ALERT_EMAIL:-}"
+
+# Mobile push (SNS): explicit ARN, else the platform application named <PREFIX>-fcm / -apns in this
+# region (scripts/aws/setup-push.sh), else what the stack has. PUSH_DRIVER follows unless set.
+platform_app() { # <ARN suffix regex> -> ARN or ""
+  aws sns list-platform-applications --query 'PlatformApplications[].PlatformApplicationArn' \
+    --output text | tr '\t' '\n' | grep -E ":app/$1\$" | head -n 1 || true
+}
+check_platform_arn() { # <arn> <expected platform regex>
+  [[ "$1" =~ ^arn:aws[a-z-]*:sns:([a-z0-9-]+):[0-9]{12}:app/($2)/(.+)$ ]] || die "not an SNS $2 platform application ARN: $1"
+  [ "${BASH_REMATCH[1]}" = "$AWS_REGION" ] || die "$1 is not in $AWS_REGION (SNS_REGION is the stack region)"
+  [[ "${BASH_REMATCH[3]}" == "$PREFIX-"* ]] || die "$1: the name must start with $PREFIX- (task role policy)"
+}
+fcm_arn="${BAFO_SNS_FCM_ARN:-$(platform_app "GCM/$PREFIX-fcm")}"
+apns_arn="${BAFO_SNS_APNS_ARN:-$(platform_app "APNS(_SANDBOX)?/$PREFIX-apns")}"
+if [ "$app_status" != "NONE" ]; then
+  [ -n "$fcm_arn" ] || fcm_arn="$(stack_param "$PREFIX-app" SnsFcmPlatformApplicationArn)"
+  [ -n "$apns_arn" ] || apns_arn="$(stack_param "$PREFIX-app" SnsApnsPlatformApplicationArn)"
+fi
+[ -z "$fcm_arn" ] || check_platform_arn "$fcm_arn" GCM
+[ -z "$apns_arn" ] || check_platform_arn "$apns_arn" 'APNS|APNS_SANDBOX'
+# An API image without the sns driver fails every push job with PUSH_DRIVER=sns ("Unknown push
+# driver [sns]"), e.g. a rollback with --skip-build --tag <older tag>. The driver must be provably
+# in the image: the checkout being built, or the tag's commit (a -dirty- tag counts as its base
+# commit). Otherwise push stays log unless BAFO_PUSH_DRIVER says sns.
+sns_driver_file="apps/api/app/Modules/Notifications/Services/SnsPushNotifier.php"
+image_has_sns_driver() {
+  if [ "$skip_build" = false ]; then
+    [ -f "$sns_driver_file" ]
+  else
+    git cat-file -e "${tag%%-dirty-*}:$sns_driver_file" 2>/dev/null
+  fi
+}
+push_driver="${BAFO_PUSH_DRIVER:-}"
+if [ -z "$push_driver" ]; then
+  if [ -z "$fcm_arn" ] && [ -z "$apns_arn" ]; then
+    push_driver=log
+  elif image_has_sns_driver; then
+    push_driver=sns
+  else
+    push_driver=log
+    note "bafo/api:$tag has no sns push driver ($sns_driver_file not in ${tag%%-dirty-*}): PUSH_DRIVER=log (BAFO_PUSH_DRIVER=sns overrides)"
+  fi
+fi
+app_params+=("PushDriver=$push_driver" "SnsFcmPlatformApplicationArn=$fcm_arn" "SnsApnsPlatformApplicationArn=$apns_arn")
+note "push: PUSH_DRIVER=$push_driver, FCM ${fcm_arn:-none}, APNs ${apns_arn:-none}"
 if [ "$app_status" = "NONE" ]; then
   [ -n "${BAFO_ADMIN_EMAIL:-}" ] || die "first deploy: set BAFO_ADMIN_EMAIL (ops admin e-mail, ADMIN_SEED_EMAIL)"
   add_param AdminEmail "$BAFO_ADMIN_EMAIL"
@@ -264,10 +332,53 @@ aws ecs describe-services --cluster "$cluster" --services "${services[@]}" \
   sed 's/^/    /' >&2
 
 log "deployed bafo/api:$tag and bafo/web:$tag"
+
+# ---------------------------------------------------------------- 9. operations
+alert_params=()
+[ -n "${BAFO_ALERT_EMAIL:-}" ] && alert_params+=("AlertEmail=$BAFO_ALERT_EMAIL")
+
+# Backups: the DR vault first (other region), then the plan that copies into it.
+deploy_stack "$PREFIX-backup-dr" "$stacks/backup-dr.yml" "$BACKUP_DR_REGION" "Prefix=$PREFIX"
+dr_vault_arn="$(stack_output "$PREFIX-backup-dr" VaultArn "$BACKUP_DR_REGION")"
+[ -n "$dr_vault_arn" ] || die "no VaultArn output on $PREFIX-backup-dr ($BACKUP_DR_REGION)"
+ops_params=("Prefix=$PREFIX" "NetworkStack=$PREFIX-network" "DataStack=$PREFIX-data" "DrVaultArn=$dr_vault_arn"
+  "WebDistributionId=$(stack_output "$PREFIX-cdn" WebDistributionId)"
+  "ApiDistributionId=$(stack_output "$PREFIX-cdn" ApiDistributionId)"
+  "WsDistributionId=$(stack_output "$PREFIX-cdn" WsDistributionId)"
+  "ApiTargetGroupFullName=$(stack_output "$PREFIX-app" ApiTargetGroupFullName)"
+  "WebTargetGroupFullName=$(stack_output "$PREFIX-app" WebTargetGroupFullName)"
+  "ReverbTargetGroupFullName=$(stack_output "$PREFIX-app" ReverbTargetGroupFullName)")
+[ -n "${BAFO_BACKUP_RETENTION_DAYS:-}" ] && ops_params+=("RetentionDays=$BAFO_BACKUP_RETENTION_DAYS")
+deploy_stack "$PREFIX-ops" "$stacks/ops.yml" "$AWS_REGION" "${ops_params[@]}" ${alert_params[@]+"${alert_params[@]}"}
+
+# External health checks of the public hosts (Route 53 metrics are in us-east-1).
+deploy_stack "$PREFIX-health" "$stacks/health.yml" "$WAF_REGION" \
+  "Prefix=$PREFIX" "WebHost=$web_host" "ApiHost=$api_host" "WsHost=$ws_host" ${alert_params[@]+"${alert_params[@]}"}
+
+# SES configuration set (and the domain identity once BAFO_SENDER_DOMAIN is set), where the app sends.
+mail_region="${BAFO_SES_REGION:-$(stack_param "$PREFIX-app" SesRegion)}"
+mail_region="${mail_region:-eu-central-1}"
+mail_params=("Prefix=$PREFIX")
+[ -n "${BAFO_SENDER_DOMAIN:-}" ] && mail_params+=("SenderDomain=$BAFO_SENDER_DOMAIN")
+deploy_stack "$PREFIX-mail" "$stacks/mail.yml" "$mail_region" "${mail_params[@]}" ${alert_params[@]+"${alert_params[@]}"}
+dkim="$(aws cloudformation describe-stacks --stack-name "$PREFIX-mail" --region "$mail_region" \
+  --query "Stacks[0].Outputs[?starts_with(OutputKey, 'Dkim') || starts_with(OutputKey, 'MailFrom') || OutputKey=='DmarcRecord'].OutputValue" \
+  --output text | tr '\t' '\n')"
+
 cat <<EOF
     web   https://$web_host
     api   https://$api_host   (ops panel /admin, health /up)
     ws    wss://$ws_host
-    alerts SNS topic: $(stack_output "$PREFIX-app" AlertsTopicArn) (subscribe an address once, see docs/build/AWS_DEPLOY.md)
+    dashboard  $(stack_output "$PREFIX-ops" DashboardUrl)
+    alert topics (subscribe once with BAFO_ALERT_EMAIL, or aws sns subscribe; docs/build/AWS_DEPLOY.md):
+      $(stack_output "$PREFIX-app" AlertsTopicArn)
+      $(stack_output "$PREFIX-ops" BackupAlertsTopicArn)
+      $(stack_output "$PREFIX-ops" SecurityAlertsTopicArn)
+      $(stack_output "$PREFIX-health" HealthAlertsTopicArn "$WAF_REGION")
+      $(stack_output "$PREFIX-mail" MailAlertsTopicArn "$mail_region")
 EOF
+if [ -n "$dkim" ]; then
+  printf '    DNS records for the SES domain (publish them once):\n' >&2
+  printf '%s\n' "$dkim" | sed 's/^/      /' >&2
+fi
 script_done

@@ -13,6 +13,15 @@ Parameters:
       Requests per client IP per 5 minutes before the IP is blocked (static /_nuxt/, /_i18n/ and
       /public/ files are not counted). Generous on purpose: companies and Saudi mobile carriers put
       many users behind one address (NAT).
+  AuthRateLimit:
+    Type: Number
+    Default: 100
+    MinValue: 10
+    Description: >-
+      POST requests per client IP per 5 minutes to the sign-in endpoints (/api/app/v1/auth/*:
+      login, register, OTP send/verify/check, password forgot/reset, team invitations; and the
+      ERP token endpoint /api/public/v1/oauth/token) before that IP gets 429 on them for a while.
+      The API limits these further itself (`auth`: 10/min per IP and 5/min per e-mail).
 
 Resources:
   WebAcl:
@@ -26,6 +35,14 @@ Resources:
         SampledRequestsEnabled: true
         CloudWatchMetricsEnabled: true
         MetricName: bafo-prod-acl
+      # The API's own error envelope (ApiExceptionRenderer), so the web and the mobile app show
+      # their usual "too many attempts" state. ACAO * lets the browser read it (the API uses bearer
+      # tokens, no credentialed CORS); OPTIONS preflights are never counted or blocked.
+      CustomResponseBodies:
+        too-many-requests:
+          ContentType: APPLICATION_JSON
+          # The Arabic is \u-escaped (any client decodes it, whatever charset it assumes).
+          Content: '{"message":"\u0637\u0644\u0628\u0627\u062a \u0643\u062b\u064a\u0631\u0629. \u064a\u064f\u0631\u062c\u0649 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0628\u0639\u062f \u0642\u0644\u064a\u0644. / Too many requests. Please try again shortly.","code":"too_many_requests","errors":{},"details":{"retry_after_seconds":300}}'
       Rules:
         - Name: ip-reputation
           Priority: 0
@@ -129,6 +146,52 @@ Resources:
             SampledRequestsEnabled: true
             CloudWatchMetricsEnabled: true
             MetricName: bafo-prod-common
+
+        # Stricter per-IP limit on the sign-in endpoints only (credential stuffing, OTP and SMS/e-mail
+        # flooding), blocked at the edge before Laravel. POST only: CORS preflights pass. The path
+        # is URL-decoded and lowercased first (Laravel matches the decoded path). Everything else
+        # keeps rate-per-ip alone. Admin (Filament) sign-in is a Livewire POST that this does not
+        # cover; Filament limits it to 5 attempts per minute itself.
+        - Name: rate-auth-per-ip
+          Priority: 4
+          Action:
+            Block:
+              CustomResponse:
+                ResponseCode: 429
+                CustomResponseBodyKey: too-many-requests
+                ResponseHeaders:
+                  - { Name: Retry-After, Value: '300' }
+                  - { Name: Access-Control-Allow-Origin, Value: '*' }
+                  - { Name: Cache-Control, Value: no-store }
+          Statement:
+            RateBasedStatement:
+              Limit: !Ref AuthRateLimit
+              EvaluationWindowSec: 300
+              AggregateKeyType: IP
+              ScopeDownStatement:
+                AndStatement:
+                  Statements:
+                    - ByteMatchStatement:
+                        FieldToMatch: { Method: {} }
+                        PositionalConstraint: EXACTLY
+                        SearchString: POST
+                        TextTransformations: [{ Priority: 0, Type: NONE }]
+                    - OrStatement:
+                        Statements:
+                          - ByteMatchStatement:
+                              FieldToMatch: { UriPath: {} }
+                              PositionalConstraint: CONTAINS
+                              SearchString: /api/app/v1/auth/
+                              TextTransformations: [{ Priority: 0, Type: URL_DECODE }, { Priority: 1, Type: LOWERCASE }]
+                          - ByteMatchStatement:
+                              FieldToMatch: { UriPath: {} }
+                              PositionalConstraint: CONTAINS
+                              SearchString: /api/public/v1/oauth/token
+                              TextTransformations: [{ Priority: 0, Type: URL_DECODE }, { Priority: 1, Type: LOWERCASE }]
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: bafo-prod-rate-auth-per-ip
 
   # Only blocked and counted requests are logged (cheap), so COUNT rules can be reviewed before
   # turning any of them back to BLOCK. The log group name must start with aws-waf-logs-.

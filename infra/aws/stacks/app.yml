@@ -70,10 +70,53 @@ Parameters:
   DbSecretArn:
     Type: String
     AllowedPattern: '^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:bafo-prod/db-[A-Za-z0-9]{6}$'
+  # ---------------------------------------------------------------- wave 2 (AWS-native services)
+  AiDriver:
+    Type: String
+    Default: bedrock
+    AllowedValues: [bedrock, anthropic, disabled]
+    Description: >-
+      BAFO_AI_DRIVER. bedrock = Claude on Amazon Bedrock (Mantle) in BedrockRegion through the task
+      role (no key); answers 503 assistant_unavailable until the account is granted the model.
+  BedrockRegion:
+    Type: String
+    Default: eu-central-1
+    AllowedPattern: '^[a-z]{2}(-[a-z]+)+-[0-9]$'
+    Description: BAFO_AI_BEDROCK_REGION (Bedrock is not offered in me-central-1).
+  BedrockModel:
+    Type: String
+    Default: anthropic.claude-opus-5-5
+    AllowedPattern: '^anthropic\.[a-z0-9.:-]+$'
+    Description: BAFO_AI_BEDROCK_MODEL, the Bedrock model id.
+  PushDriver:
+    Type: String
+    Default: log
+    AllowedValues: [log, sns]
+    Description: >-
+      PUSH_DRIVER. deploy.sh sets sns when the SNS platform application <Prefix>-fcm exists in this
+      region (scripts/aws/setup-push.sh), else log.
+  SnsFcmPlatformApplicationArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:app/GCM/[A-Za-z0-9_.-]+$'
+    Description: >-
+      SNS_FCM_PLATFORM_APPLICATION_ARN (Android). Its name must start with <Prefix>- (the task role
+      may only publish to endpoints of those platform applications).
+  SnsApnsPlatformApplicationArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:app/APNS(_SANDBOX)?/[A-Za-z0-9_.-]+$'
+    Description: SNS_APNS_PLATFORM_APPLICATION_ARN (iOS, later); name starts with <Prefix>-.
+  AlertEmail:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+$'
+    Description: Optional. Subscribes this address to the alerts topic (confirm the AWS e-mail).
 
 Conditions:
   IsBootstrap: !Equals [!Ref Bootstrap, 'true']
   IsRunning: !Not [!Condition IsBootstrap]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
 
 Resources:
   # ---------------------------------------------------------------- cluster, discovery, logs
@@ -194,7 +237,8 @@ Resources:
             Statement:
               - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: [!Ref AppSecretArn, !Ref DbSecretArn] }
 
-  # What the application itself may do: files bucket, SES (other region), ECS Exec.
+  # What the application itself may do: files bucket, SES and Bedrock (other region), SNS mobile
+  # push, ECS Exec.
   TaskRole:
     Type: AWS::IAM::Role
     Properties:
@@ -216,11 +260,53 @@ Resources:
               - Effect: Allow
                 Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
                 Resource: !Sub ['${Arn}/*', { Arn: { 'Fn::ImportValue': !Sub '${Prefix}-data-FilesBucketArn' } }]
+              # Reading the GuardDuty scan tag tells "blocked by the malware scan" (bucket policy in
+              # data.yml denies GetObject on THREATS_FOUND) apart from a missing file. Read only.
+              - Effect: Allow
+                Action: s3:GetObjectTagging
+                Resource: !Sub ['${Arn}/*', { Arn: { 'Fn::ImportValue': !Sub '${Prefix}-data-FilesBucketArn' } }]
               - Effect: Allow
                 Action: [ses:SendEmail, ses:SendRawEmail]
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:ses:${SesRegion}:${AWS::AccountId}:identity/*'
                   - !Sub 'arn:${AWS::Partition}:ses:${SesRegion}:${AWS::AccountId}:configuration-set/*'
+              # Claude on Bedrock: the Mantle Messages API (bedrock-mantle.<region>.api.aws, SigV4
+              # service bedrock-mantle) authorizes CreateInference on the account's project(s), as
+              # the managed policy AmazonBedrockMantleInferenceAccess does (it has no CountTokens
+              # action: IAM Access Analyzer rejects it).
+              - Effect: Allow
+                Action: [bedrock-mantle:CreateInference, bedrock-mantle:GetModel, bedrock-mantle:ListModels]
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock-mantle:${BedrockRegion}:${AWS::AccountId}:project/*'
+              # The classic bedrock-runtime path for the same models (direct or through a
+              # cross-region inference profile, which may serve the call in another region).
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-opus-5-5*'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-opus-4-8*'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/*anthropic.claude-opus-5-5*'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/*anthropic.claude-opus-4-8*'
+              # Anthropic models are third-party (AWS Marketplace) models: the first invocation in
+              # the account subscribes it on behalf of the caller, so without these the first call
+              # after AWS grants access still fails AccessDenied (503 forever). Only through
+              # Bedrock (aws:CalledViaLast), as in the AWS managed policies
+              # AmazonBedrockMantleInferenceAccess and AmazonBedrockLimitedAccess; no Unsubscribe.
+              - Effect: Allow
+                Action: [aws-marketplace:Subscribe, aws-marketplace:ViewSubscriptions]
+                Resource: '*'
+                Condition:
+                  StringEquals: { 'aws:CalledViaLast': [bedrock-mantle.amazonaws.com, bedrock.amazonaws.com] }
+              # SNS mobile push. The endpoint actions have no resource-level permissions in IAM
+              # (service authorization reference: no resource type), so they are limited to this
+              # region. Publishing (resource-level) only reaches endpoints of the platform
+              # applications named <Prefix>-* (endpoint/<platform>/<app name>/<id>), never a topic.
+              - Effect: Allow
+                Action: [sns:CreatePlatformEndpoint, sns:GetEndpointAttributes, sns:SetEndpointAttributes, sns:DeleteEndpoint]
+                Resource: '*'
+                Condition: { StringEquals: { 'aws:RequestedRegion': !Ref AWS::Region } }
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:endpoint/*/${Prefix}-*/*'
               - Effect: Allow
                 Action: [ssmmessages:CreateControlChannel, ssmmessages:CreateDataChannel, ssmmessages:OpenControlChannel, ssmmessages:OpenDataChannel]
                 Resource: '*'
@@ -249,6 +335,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -275,6 +367,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -301,6 +399,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -327,6 +431,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -353,6 +463,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -379,6 +495,12 @@ Resources:
         SellerCrNumber: !Ref SellerCrNumber
         SellerAddress: !Ref SellerAddress
         LogLevel: !Ref LogLevel
+        AiDriver: !Ref AiDriver
+        BedrockRegion: !Ref BedrockRegion
+        BedrockModel: !Ref BedrockModel
+        PushDriver: !Ref PushDriver
+        SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
+        SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
         AppSecretArn: !Ref AppSecretArn
         DbSecretArn: !Ref DbSecretArn
         ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
@@ -612,12 +734,43 @@ Resources:
         ScaleInCooldown: 300
 
   # ---------------------------------------------------------------- alarms
-  # No subscription here: aws sns subscribe --topic-arn <AlertsTopicArn> --protocol email ...
+  # Subscription: AlertEmail (deploy.sh BAFO_ALERT_EMAIL), or aws sns subscribe --topic-arn
+  # <AlertsTopicArn> --protocol email ... AWS sends a confirmation e-mail either way.
   AlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub '${Prefix}-alerts'
       DisplayName: BAFO production alerts
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ERROR or worse in the JSON logs of api, reverb, horizon and scheduler (metric filters in
+  # app-role.yml). A single failed job or 500 is not paged; a burst is.
+  ErrorLogsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-error-logs'
+      AlarmDescription: >-
+        More than 10 ERROR/CRITICAL log lines in 5 minutes (api, reverb, horizon, scheduler). Logs
+        Insights on /ecs/<prefix>/<role>: filter level >= 400.
+      Metrics:
+        - { Id: api, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: !Sub '${Prefix}/app', MetricName: api-error-logs } } }
+        - { Id: reverb, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: !Sub '${Prefix}/app', MetricName: reverb-error-logs } } }
+        - { Id: horizon, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: !Sub '${Prefix}/app', MetricName: horizon-error-logs } } }
+        - { Id: scheduler, ReturnData: false, MetricStat: { Period: 300, Stat: Sum, Metric: { Namespace: !Sub '${Prefix}/app', MetricName: scheduler-error-logs } } }
+        - { Id: errors, Expression: 'SUM([FILL(api, 0), FILL(reverb, 0), FILL(horizon, 0), FILL(scheduler, 0)])', Label: error log lines, ReturnData: true }
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
 
   AlbElb5xxAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -932,3 +1085,11 @@ Outputs:
     Value: !Ref ImageTag
   AlertsTopicArn:
     Value: !Ref AlertsTopic
+  # For the dashboard in ops.yml (deploy.sh passes them; no export, so the target groups stay free
+  # to be replaced).
+  ApiTargetGroupFullName:
+    Value: !GetAtt ApiTargetGroup.TargetGroupFullName
+  WebTargetGroupFullName:
+    Value: !GetAtt WebTargetGroup.TargetGroupFullName
+  ReverbTargetGroupFullName:
+    Value: !GetAtt ReverbTargetGroup.TargetGroupFullName

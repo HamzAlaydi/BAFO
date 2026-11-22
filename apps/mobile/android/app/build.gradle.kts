@@ -7,6 +7,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications (Firebase Cloud Messaging, sent by the API through Amazon SNS). The Firebase
+// project's android/app/google-services.json is not in the repository (git-ignored); copy it here
+// to build with push. Without it the google-services plugin is not applied, the build is the same
+// as before, and the app runs with push off (lib/core/push/firebase_push_service.dart).
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.lifecycle("google-services.json not found in android/app: building without Firebase (push off)")
+}
+
 // Release signing with the Play upload key. Each value comes from an environment variable
 // (CI) or from android/key.properties (local, git-ignored); never from the repository.
 //

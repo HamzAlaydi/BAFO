@@ -37,8 +37,24 @@ Parameters:
       the very first deploy (the distribution does not exist yet); scripts/aws/deploy.sh redeploys
       this stack with the ARN right after the cdn stack, which opens public/* to that distribution.
 
+  MalwareScanning:
+    Type: String
+    Default: enabled
+    AllowedValues: [enabled, disabled]
+    Description: >-
+      Amazon GuardDuty Malware Protection for S3 on the private/ and public/ prefixes of the files
+      bucket: every new object is scanned and tagged GuardDutyMalwareScanStatus; the bucket policy
+      refuses to serve objects tagged THREATS_FOUND (billed per GB scanned and per object).
+  BackupRoleName:
+    Type: String
+    Default: bafo-prod-backup
+    Description: >-
+      IAM role of AWS Backup (ops.yml, RoleName <Prefix>-backup). Like GuardDuty, it may still read
+      and restore objects (with their scan tag) that the bucket policy blocks for everyone else.
+
 Conditions:
   HasPublicFilesDistribution: !Not [!Equals [!Ref PublicFilesDistributionArn, '']]
+  HasMalwareScanning: !Equals [!Ref MalwareScanning, enabled]
 
 Resources:
   # ---------------------------------------------------------------- PostgreSQL
@@ -180,7 +196,11 @@ Resources:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
-      VersioningConfiguration: { Status: Enabled }
+      VersioningConfiguration: { Status: Enabled } # also required by AWS Backup for S3 (ops.yml)
+      # Object events to EventBridge: GuardDuty Malware Protection (and AWS Backup) rely on them.
+      # Written here so that a stack update never turns them off again.
+      NotificationConfiguration:
+        EventBridgeConfiguration: { EventBridgeEnabled: true }
       LifecycleConfiguration:
         Rules:
           - Id: expire-noncurrent-versions
@@ -188,6 +208,74 @@ Resources:
             NoncurrentVersionExpiration: { NoncurrentDays: 90 }
             ExpiredObjectDeleteMarker: true
             AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+
+  # ---------------------------------------------------------------- malware scanning
+  # Role that GuardDuty Malware Protection for S3 assumes (permissions as in the GuardDuty guide,
+  # "Create or update IAM role policy"), limited to the two scanned prefixes. Always present (no
+  # cost): the bucket policy below names it.
+  MalwareScanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GuardDuty Malware Protection for S3 - scans and tags new objects of the files bucket
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: malware-protection-plan.guardduty.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: malware-protection-s3
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowManagedRuleToSendS3EventsToGuardDuty
+                Effect: Allow
+                Action: [events:PutRule, events:DeleteRule, events:PutTargets, events:RemoveTargets]
+                Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*'
+                Condition: { StringLike: { 'events:ManagedBy': malware-protection-plan.guardduty.amazonaws.com } }
+              - Sid: AllowGuardDutyToMonitorEventBridgeManagedRule
+                Effect: Allow
+                Action: [events:DescribeRule, events:ListTargetsByRule]
+                Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*'
+              - Sid: AllowPostScanTag
+                Effect: Allow
+                Action: [s3:PutObjectTagging, s3:GetObjectTagging, s3:PutObjectVersionTagging, s3:GetObjectVersionTagging]
+                Resource: [!Sub '${FilesBucket.Arn}/private/*', !Sub '${FilesBucket.Arn}/public/*']
+              - Sid: AllowEnableS3EventBridgeEvents
+                Effect: Allow
+                Action: [s3:PutBucketNotification, s3:GetBucketNotification]
+                Resource: !GetAtt FilesBucket.Arn
+              - Sid: AllowPutValidationObject
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${FilesBucket.Arn}/malware-protection-resource-validation-object'
+              - Sid: AllowCheckBucketOwnership
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt FilesBucket.Arn
+              - Sid: AllowMalwareScan
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${FilesBucket.Arn}/private/*', !Sub '${FilesBucket.Arn}/public/*']
+              # SSE-S3 bucket: no KMS statement needed.
+
+  # Scans each object created under private/ or public/ (uploads, generated PDFs, imports) and tags
+  # it GuardDutyMalwareScanStatus = NO_THREATS_FOUND | THREATS_FOUND | UNSUPPORTED | ACCESS_DENIED
+  # | FAILED. Results also go to the default EventBridge bus. Status: aws guardduty
+  # list-malware-protection-plans / get-malware-protection-plan (ACTIVE expected).
+  MalwareProtectionPlan:
+    Type: AWS::GuardDuty::MalwareProtectionPlan
+    Condition: HasMalwareScanning
+    # After the policy that names the role: also gives the new role a moment to propagate in IAM
+    # before GuardDuty assumes it to validate the bucket.
+    DependsOn: FilesBucketPolicy
+    Properties:
+      Role: !GetAtt MalwareScanRole.Arn
+      ProtectedResource:
+        S3Bucket:
+          BucketName: !Ref FilesBucket
+          ObjectPrefixes: [private/, public/]
+      Actions:
+        Tagging: { Status: ENABLED }
 
   FilesBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -202,6 +290,35 @@ Resources:
             Action: 's3:*'
             Resource: [!GetAtt FilesBucket.Arn, !Sub '${FilesBucket.Arn}/*']
             Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+          # Malware: an object GuardDuty tagged THREATS_FOUND is readable by nobody (the API task
+          # role, CloudFront for public/, administrators) except the scanner and AWS Backup. The
+          # API answers 403 file_blocked_by_malware_scan (FileStorage::download). Objects not yet
+          # scanned (the first seconds after an upload) stay readable. A false positive is
+          # released by an administrator: aws s3api delete-object-tagging (AWS_DEPLOY.md).
+          - Sid: DenyReadingInfectedObjects
+            Effect: Deny
+            Principal: '*'
+            Action: [s3:GetObject, s3:GetObjectVersion]
+            Resource: !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              StringEquals: { 's3:ExistingObjectTag/GuardDutyMalwareScanStatus': THREATS_FOUND }
+              ArnNotEquals:
+                'aws:PrincipalArn':
+                  - !GetAtt MalwareScanRole.Arn
+                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BackupRoleName}'
+          # Only GuardDuty (and an AWS Backup restore, which writes the saved tags back) sets the
+          # scan tag, so nobody can mark an object clean.
+          - Sid: OnlyScannerSetsScanStatus
+            Effect: Deny
+            Principal: '*'
+            Action: [s3:PutObjectTagging, s3:PutObjectVersionTagging]
+            Resource: !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              'ForAnyValue:StringEquals': { 's3:RequestObjectTagKeys': GuardDutyMalwareScanStatus }
+              ArnNotEquals:
+                'aws:PrincipalArn':
+                  - !GetAtt MalwareScanRole.Arn
+                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${BackupRoleName}'
           - !If
             - HasPublicFilesDistribution
             - Sid: CloudFrontReadsPublicPrefix
@@ -243,3 +360,8 @@ Outputs:
   PublicFilesDistributionArn:
     Description: Distribution allowed to read public/* (empty until the cdn stack exists).
     Value: !Ref PublicFilesDistributionArn
+  MalwareScanRoleArn:
+    Value: !GetAtt MalwareScanRole.Arn
+  MalwareProtectionPlanId:
+    Condition: HasMalwareScanning
+    Value: !GetAtt MalwareProtectionPlan.MalwareProtectionPlanId

@@ -51,10 +51,14 @@ use App\Modules\Notifications\Models\DeviceToken;
 use App\Modules\Notifications\Policies\DeviceTokenPolicy;
 use App\Modules\Notifications\Policies\NotificationPolicy;
 use App\Modules\Notifications\Services\LogPushNotifier;
+use App\Modules\Notifications\Services\SnsPlatformEndpoints;
+use App\Modules\Notifications\Services\SnsPushNotifier;
 use App\Modules\Notifications\Support\MailPreviewGate;
 use App\Modules\Notifications\Support\MailPreviewRegistry;
+use App\Modules\Notifications\Support\PushDriver;
 use App\Modules\Notifications\Support\SampleNotifications;
 use App\Support\Modules\ModuleServiceProvider;
+use Aws\Sns\SnsClient;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -73,8 +77,8 @@ use InvalidArgumentException;
  * Notifications module.
  *
  * The notification catalogue (ARCHITECTURE §11), in-app notifications and the unread counter
- * (`user.{id}` channel), device tokens, push through PushNotifier (`log`), and the shared mail
- * theme (`resources/views/vendor/mail`).
+ * (`user.{id}` channel), device tokens, push through PushNotifier (`log`, or `sns`: Amazon SNS
+ * mobile push), and the shared mail theme (`resources/views/vendor/mail`).
  *
  * Contract bound here (§15.1): PushNotifier. Channel added: `push`. Broadcast channel: `user.{id}`.
  * HTTP routes: routes/app_v1/notifications.php. Web routes: the mail logo and, outside production
@@ -140,14 +144,50 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
         $this->app->singleton(MailPreviewRegistry::class);
 
         $this->app->singleton(PushNotifier::class, static function (Application $app): PushNotifier {
-            $driver = config('bafo.notifications.push.driver', 'log');
-            $channel = config('bafo.notifications.push.log_channel', 'push');
+            $driver = PushDriver::current();
 
             return match ($driver) {
-                'log' => new LogPushNotifier($app->make(LogManager::class), is_string($channel) ? $channel : 'push'),
-                default => throw new InvalidArgumentException('Unknown push driver ['.(is_string($driver) ? $driver : '?').'] (bafo.notifications.push.driver).'),
+                PushDriver::LOG => new LogPushNotifier($app->make(LogManager::class), self::pushLogChannel()),
+                PushDriver::SNS => new SnsPushNotifier(
+                    $app->make(SnsPlatformEndpoints::class),
+                    $app->make(LogManager::class)->channel(self::pushLogChannel()),
+                ),
+                default => throw new InvalidArgumentException('Unknown push driver ['.$driver.'] (bafo.notifications.push.driver).'),
             };
         });
+
+        // The `sns` driver's endpoints. The client uses the default AWS credential chain (the ECS
+        // task role in production); creating it makes no call.
+        $this->app->singleton(SnsPlatformEndpoints::class, static function (Application $app): SnsPlatformEndpoints {
+            $config = config('bafo.notifications.push.sns');
+            $config = is_array($config) ? $config : [];
+            $string = static fn (string $key, string $default = ''): string => isset($config[$key]) && is_string($config[$key]) && $config[$key] !== ''
+                ? trim($config[$key])
+                : $default;
+            $number = static fn (string $key, int $default): int => isset($config[$key]) && is_numeric($config[$key]) ? (int) $config[$key] : $default;
+
+            return new SnsPlatformEndpoints(
+                client: new SnsClient([
+                    'version' => '2010-03-31',
+                    'region' => $string('region', 'me-central-1'),
+                    'http' => [
+                        'connect_timeout' => $number('connect_timeout', 2),
+                        'timeout' => $number('timeout', 5),
+                    ],
+                    'retries' => ['mode' => 'standard', 'max_attempts' => max(1, $number('max_attempts', 2))],
+                ]),
+                fcmApplicationArn: $string('fcm_platform_application_arn'),
+                apnsApplicationArn: $string('apns_platform_application_arn'),
+                log: $app->make(LogManager::class)->channel(self::pushLogChannel()),
+            );
+        });
+    }
+
+    private static function pushLogChannel(): string
+    {
+        $channel = config('bafo.notifications.push.log_channel', 'push');
+
+        return is_string($channel) && $channel !== '' ? $channel : 'push';
     }
 
     public function boot(): void

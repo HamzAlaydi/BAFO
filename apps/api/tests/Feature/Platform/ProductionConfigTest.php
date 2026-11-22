@@ -238,11 +238,76 @@ describe('logging', function () {
         expect($handler->getFormatter())->toBeInstanceOf(JsonFormatter::class);
     });
 
+    it('keeps exception stack traces (and the previous exceptions) in the JSON lines', function () {
+        config()->set('logging.channels.json-probe', [
+            ...EnvConfig::load('config/logging.php', awsContractEnv())['channels']['stderr'],
+            'handler_with' => ['stream' => 'php://memory'],
+        ]);
+
+        $logger = app('log')->channel('json-probe')->getLogger();
+        $logger->error('wrapper', ['exception' => new LogicException('wrapper', 0, new RuntimeException('boom'))]);
+
+        $stream = $logger->getHandlers()[0]->getStream();
+        rewind($stream);
+        $line = json_decode((string) stream_get_contents($stream), true, flags: JSON_THROW_ON_ERROR);
+        $exception = $line['context']['exception'];
+
+        expect($exception['class'])->toBe(LogicException::class)
+            ->and($exception['trace'])->toBeArray()->not->toBeEmpty()
+            ->and($exception['previous']['class'])->toBe(RuntimeException::class)
+            ->and($exception['previous']['trace'])->toBeArray()->not->toBeEmpty()
+            ->and(implode("\n", $exception['trace']))->toContain('vendor/pestphp');
+    });
+
+    it('takes the formatter class with or without a leading backslash, and the default without one', function () {
+        $stderr = fn (?string $formatter): array => EnvConfig::load('config/logging.php', awsContractEnv(['LOG_STDERR_FORMATTER' => $formatter]))['channels']['stderr'];
+
+        expect($stderr('\\'.JsonFormatter::class))->toMatchArray(['formatter' => JsonFormatter::class, 'formatter_with' => ['includeStacktraces' => true]])
+            ->and($stderr(null))->toMatchArray(['formatter' => null, 'formatter_with' => []])
+            ->and($stderr(''))->toMatchArray(['formatter' => null, 'formatter_with' => []]);
+    });
+
     it('keeps daily files for the dedicated channels locally', function () {
         $logging = EnvConfig::load('config/logging.php', awsContractEnv(['LOG_CHANNEL' => 'stack']));
 
         expect($logging['channels']['push']['driver'])->toBe('daily')
             ->and($logging['channels']['api_access']['driver'])->toBe('daily');
+    });
+});
+
+describe('names and key prefixes', function () {
+    it('pins the Redis, cache, Horizon and session-cookie names whatever APP_NAME is', function (?string $appName) {
+        $env = awsContractEnv([
+            'APP_NAME' => $appName,
+            'REDIS_PREFIX' => null,
+            'CACHE_PREFIX' => null,
+            'HORIZON_PREFIX' => null,
+            'SESSION_COOKIE' => null,
+        ]);
+
+        expect(EnvConfig::load('config/database.php', $env)['redis']['options']['prefix'])->toBe('bafo-database-')
+            ->and(EnvConfig::load('config/cache.php', $env)['prefix'])->toBe('bafo-cache-')
+            ->and(EnvConfig::load('config/horizon.php', $env)['prefix'])->toBe('bafo_horizon:')
+            ->and(EnvConfig::load('config/session.php', $env)['cookie'])->toBe('bafo-session')
+            ->and(EnvConfig::load('config/app.php', $env)['name'])->toBe($appName ?? 'BAFO');
+    })->with([
+        'unset (the AWS task definitions, the hosted demo)' => [null],
+        'BAFO (.env.example)' => ['BAFO'],
+        'renamed' => ['Something Else'],
+    ]);
+
+    it('still takes explicit prefixes from the environment', function () {
+        $env = awsContractEnv([
+            'REDIS_PREFIX' => 'bafo-test-',
+            'CACHE_PREFIX' => 'bafo-test-cache-',
+            'HORIZON_PREFIX' => 'bafo_test_horizon:',
+            'SESSION_COOKIE' => 'bafo-test-session',
+        ]);
+
+        expect(EnvConfig::load('config/database.php', $env)['redis']['options']['prefix'])->toBe('bafo-test-')
+            ->and(EnvConfig::load('config/cache.php', $env)['prefix'])->toBe('bafo-test-cache-')
+            ->and(EnvConfig::load('config/horizon.php', $env)['prefix'])->toBe('bafo_test_horizon:')
+            ->and(EnvConfig::load('config/session.php', $env)['cookie'])->toBe('bafo-test-session');
     });
 });
 

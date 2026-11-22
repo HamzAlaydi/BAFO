@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
-
 return [
 
     /*
@@ -69,10 +67,8 @@ return [
     |
     */
 
-    'prefix' => env(
-        'HORIZON_PREFIX',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_horizon:'
-    ),
+    // Pinned (not derived from APP_NAME), like the Redis key prefix in config/database.php.
+    'prefix' => env('HORIZON_PREFIX', 'bafo_horizon:'),
 
     /*
     |--------------------------------------------------------------------------

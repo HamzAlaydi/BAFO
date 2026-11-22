@@ -10,9 +10,9 @@ use App\Modules\Billing\Services\Assistant\AssistantUnavailable;
 
 /**
  * «مساعد بافو», the enterprise request-a-quote assistant: one reply per visitor message. Drivers
- * (EnterpriseAssistantManager, `bafo.ai.driver`): `anthropic` (the Claude API) and `fake`
- * (deterministic scripted replies). A driver only proposes; SendEnterpriseAssistantMessage
- * validates the fields, decides the stage and creates the lead.
+ * (EnterpriseAssistantManager, `bafo.ai.driver`): `anthropic` (the Claude API), `bedrock`
+ * (Claude on Amazon Bedrock) and `fake` (deterministic scripted replies). A driver only proposes;
+ * SendEnterpriseAssistantMessage validates the fields, decides the stage and creates the lead.
  */
 interface EnterpriseAssistant
 {

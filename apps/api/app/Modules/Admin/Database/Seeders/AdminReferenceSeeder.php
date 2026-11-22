@@ -49,6 +49,9 @@ final class AdminReferenceSeeder extends Seeder
     {
         $email = config('bafo.admin.seed.email');
         $password = config('bafo.admin.seed.password');
+        // A stray space in ADMIN_SEED_EMAIL (the AWS stack parameter, a pasted value) would store
+        // an e-mail nobody can sign in with.
+        $email = is_string($email) ? trim($email) : $email;
 
         if (is_string($email) && $email !== '' && is_string($password) && $password !== '') {
             return ['email' => $email, 'password' => $password, 'name' => DemoSeeder::ADMIN_NAME];

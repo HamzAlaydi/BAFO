@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace App\Support\Files;
 
 use App\Support\Exceptions\ApiException;
+use Aws\Exception\AwsException;
 use Closure;
 use finfo;
 use Illuminate\Contracts\Filesystem\Factory as FilesystemFactory;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use League\Flysystem\UnableToCheckExistence;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -130,13 +134,31 @@ final readonly class FileStorage
 
     /**
      * Streams the file with `Content-Disposition: attachment` (RFC 5987 `filename*` for
-     * non-ASCII names). 404 when the bytes are missing.
+     * non-ASCII names). 404 when the bytes are missing; 403 `file_blocked_by_malware_scan`
+     * when the malware scan found a threat in them.
      */
     public function download(File $file): StreamedResponse
     {
         $disk = $this->disk($file->disk);
 
-        if (! $disk->exists($file->path)) {
+        try {
+            $exists = $disk->exists($file->path);
+        } catch (UnableToCheckExistence $e) {
+            // S3 answers HEAD with 403 when the bucket policy denies the object, which the AWS SDK
+            // raises instead of answering "missing". A malware verdict is the expected reason.
+            if ($this->blockedByMalwareScan($disk, $file->path)) {
+                Log::warning('Download refused: the malware scan found a threat in the file.', [
+                    'file' => $file->public_id,
+                    'purpose' => $file->purpose->value,
+                ]);
+
+                throw new ApiException(errorCode: 'file_blocked_by_malware_scan', status: 403, previous: $e);
+            }
+
+            throw $e;
+        }
+
+        if (! $exists) {
             throw new NotFoundHttpException;
         }
 
@@ -219,6 +241,41 @@ final readonly class FileStorage
     private function disk(string $name): Filesystem
     {
         return $this->filesystems->disk($name);
+    }
+
+    /**
+     * On S3, Amazon GuardDuty Malware Protection tags every new object with its verdict, and the
+     * files bucket policy (infra/aws/stacks/data.yml) denies GetObject (and so HEAD) on objects
+     * tagged THREATS_FOUND. The tag itself stays readable (s3:GetObjectTagging is allowed to the
+     * task role), so it tells a blocked file apart from any other access error. Any other disk, a
+     * missing object or a failed lookup is not blocked.
+     */
+    private function blockedByMalwareScan(Filesystem $disk, string $path): bool
+    {
+        if (! $disk instanceof AwsS3V3Adapter) {
+            return false;
+        }
+
+        try {
+            $tags = $disk->getClient()->getObjectTagging([
+                'Bucket' => $disk->getConfig()['bucket'] ?? '',
+                'Key' => $disk->path($path),
+            ])->get('TagSet');
+        } catch (AwsException $e) {
+            if ($e->getStatusCode() !== 404) {
+                report($e);
+            }
+
+            return false;
+        }
+
+        foreach (is_array($tags) ? $tags : [] as $tag) {
+            if (is_array($tag) && ($tag['Key'] ?? null) === 'GuardDutyMalwareScanStatus' && ($tag['Value'] ?? null) === 'THREATS_FOUND') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -10,6 +10,8 @@ declare(strict_types=1);
 | «مساعد بافو» on /enterprise (the enterprise request-a-quote assistant, Billing). Drivers:
 |
 |   anthropic  the Claude API through the official PHP SDK (anthropic-ai/sdk)
+|   bedrock    Claude on Amazon Bedrock through the same SDK (Bedrock Mantle client), signed with
+|              SigV4 by the default AWS credential chain: the ECS task role, no key in the env
 |   fake       deterministic scripted replies (tests, local, demo; no key, no network)
 |   disabled   no assistant: GET /app-config says features.enterprise_assistant = false, the
 |              endpoints answer 503 assistant_unavailable and the web shows the form only
@@ -28,8 +30,8 @@ return [
 
     'anthropic_key' => $anthropicKey,
 
-    // Claude Opus 5.5 (the default). Thinking is always on for this model (adaptive): the request
-    // never sends `thinking`; depth is controlled with `output_config.effort`.
+    // The anthropic driver's model: Claude Opus 5.5 (the default). Thinking is always on for this
+    // model (adaptive): the request never sends `thinking`; depth is `output_config.effort`.
     'model' => (string) env('BAFO_AI_MODEL', 'claude-opus-5-5'),
 
     'effort' => (string) env('BAFO_AI_EFFORT', 'low'),
@@ -46,8 +48,22 @@ return [
 
     // Server-side refusal fallbacks (beta `server-side-fallback-2026-07-01`, `fallbacks: "default"`):
     // a policy decline is retried on Anthropic's recommended model instead of failing the turn.
-    // Claude API only; turn off for platforms without server-side fallback.
+    // Claude API only (the anthropic driver); the bedrock driver never sends it.
     'fallbacks' => (bool) env('BAFO_AI_FALLBACKS', true),
+
+    // The bedrock driver: Claude through https://bedrock-mantle.{region}.api.aws/anthropic.
+    // Bedrock is not offered in me-central-1 (the runtime region), so it is called in another
+    // region; the task role needs `bedrock-mantle:CreateInference` there and, for Anthropic
+    // (third-party) models, `aws-marketplace:Subscribe` + `aws-marketplace:ViewSubscriptions` on `*`
+    // under the condition `aws:CalledViaLast = bedrock-mantle.amazonaws.com` (as the AWS managed
+    // policy AmazonBedrockMantleInferenceAccess grants). Until the account has access to the model
+    // every message answers 503 and is logged at WARNING (a 403 is expected, it does not page).
+    // `model` is the Bedrock id (provider prefix `anthropic.`) and replaces `model` above. `effort`,
+    // `max_tokens`, the timeouts and the retries above apply to both drivers.
+    'bedrock' => [
+        'region' => (string) env('BAFO_AI_BEDROCK_REGION', 'eu-central-1'),
+        'model' => (string) env('BAFO_AI_BEDROCK_MODEL', 'anthropic.claude-opus-5-5'),
+    ],
 
     'enterprise_assistant' => [
         // Visitor messages per conversation (the confirmation included).

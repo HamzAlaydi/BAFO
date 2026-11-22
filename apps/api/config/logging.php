@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -9,6 +10,12 @@ use Monolog\Processor\PsrLogMessageProcessor;
 
 // Containers (AWS, LOG_CHANNEL=stderr) keep no log files: everything goes to stderr, one JSON object
 // per line with LOG_STDERR_FORMATTER=Monolog\Formatter\JsonFormatter, which CloudWatch Logs collects.
+// JsonFormatter drops exception stack traces by default; they are switched on here (each frame is
+// `file:line`, no arguments), as Laravel's default line format has them.
+$stderrFormatter = is_string(env('LOG_STDERR_FORMATTER')) && env('LOG_STDERR_FORMATTER') !== ''
+    ? ltrim((string) env('LOG_STDERR_FORMATTER'), '\\')
+    : null;
+
 $stderr = [
     'driver' => 'monolog',
     'level' => env('LOG_LEVEL', 'debug'),
@@ -16,7 +23,8 @@ $stderr = [
     'handler_with' => [
         'stream' => 'php://stderr',
     ],
-    'formatter' => env('LOG_STDERR_FORMATTER'),
+    'formatter' => $stderrFormatter,
+    'formatter_with' => $stderrFormatter === JsonFormatter::class ? ['includeStacktraces' => true] : [],
     'processors' => [PsrLogMessageProcessor::class],
 ];
 
@@ -120,7 +128,7 @@ return [
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
-            'username' => env('LOG_SLACK_USERNAME', env('APP_NAME', 'Laravel')),
+            'username' => env('LOG_SLACK_USERNAME', env('APP_NAME', 'BAFO')),
             'emoji' => env('LOG_SLACK_EMOJI', ':boom:'),
             'level' => env('LOG_LEVEL', 'critical'),
             'replace_placeholders' => true,

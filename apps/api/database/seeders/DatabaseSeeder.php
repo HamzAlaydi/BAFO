@@ -9,7 +9,10 @@ use Illuminate\Database\Seeder;
 /**
  * Entry point for `php artisan db:seed` (ARCHITECTURE §17): runs every module's
  * App\Modules\<Module>\Database\Seeders\<Module>ReferenceSeeder that exists, in module
- * (foreign key) order. Reference seeders are idempotent, so this is safe to re-run.
+ * (foreign key) order. Reference seeders are idempotent, so this is safe to re-run, but a run
+ * syncs the existing catalogue rows and plan feature lists back to the seeded values (panel edits
+ * are lost). Deploys run `platform:bootstrap` instead, which only creates missing rows (its
+ * `--sync-reference` flag does what this seeder does).
  *
  * Demo data is separate: `php artisan db:seed --class=DemoSeeder` (scripts/reset-db.sh runs
  * both).

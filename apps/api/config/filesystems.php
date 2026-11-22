@@ -16,6 +16,13 @@ declare(strict_types=1);
 |                  (https://<api-host>/public). Temporary files (mPDF, imports, exports) stay on the
 |                  container's local disk.
 |
+| Livewire temporary uploads (a Filament FileUpload in the ops panel; none exists today) go to
+| LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK, else to the default disk, which is S3 with BAFO_STORAGE=s3.
+| Livewire then uploads from the browser straight to the bucket with a presigned PUT: that needs a
+| CORS rule on the files bucket for the api host (infra/aws/stacks/data.yml has none). A container
+| local disk is no way out: with two or more API tasks and no sticky sessions the upload and the
+| form submit land on different tasks. Add the bucket CORS rule before adding a FileUpload.
+|
 */
 
 $onS3 = env('BAFO_STORAGE') === 's3';

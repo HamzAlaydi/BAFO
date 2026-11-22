@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">BAFO</string>
+    <!-- Name of the Android notification channel of push notifications (Firebase Cloud
+         Messaging's default channel, "Miscellaneous" otherwise). -->
+    <string name="fcm_fallback_notification_channel_label">BAFO notifications</string>
 </resources>

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
 use Pdo\Mysql;
 
 return [
@@ -98,8 +97,11 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
-            // RDS enforces TLS (rds.force_ssl=1): production sets DB_SSLMODE=require. For
-            // verify-full, DB_SSLROOTCERT names the RDS CA bundle shipped in the image.
+            // RDS enforces TLS (rds.force_ssl=1): production sets DB_SSLMODE=require, which
+            // encrypts but does not authenticate the server. verify-full also needs DB_SSLROOTCERT
+            // pointing at the RDS CA bundle (global-bundle.pem), which the production image does
+            // NOT ship yet: switching to verify-full before docker/production/Dockerfile adds it
+            // fails every connection.
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'sslrootcert' => env('DB_SSLROOTCERT'),
             'timezone' => 'UTC',
@@ -156,7 +158,9 @@ return [
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
-            'prefix' => env('REDIS_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-database-'),
+            // Pinned (not derived from APP_NAME): queues, delayed jobs and rate limits live under
+            // this prefix, and a rename would orphan every pending job.
+            'prefix' => env('REDIS_PREFIX', 'bafo-database-'),
             'persistent' => env('REDIS_PERSISTENT', false),
         ],
 

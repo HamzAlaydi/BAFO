@@ -10,32 +10,56 @@ use Illuminate\Auth\AuthManager;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Console\Isolatable;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * `platform:bootstrap` prepares an environment after `migrate --force` (the `migrate` role of
- * infra/aws/ENV_CONTRACT.md), and is safe to run on every deploy:
+ * infra/aws/ENV_CONTRACT.md), and runs on every deploy:
  *
- * - runs every module reference seeder (DatabaseSeeder::referenceSeeders(), all idempotent): the
- *   settings defaults (existing values, the release scope among them, are never overwritten),
- *   the legal documents, the catalogue, the plans and the ops admin;
- * - makes sure the ops admin of ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD exists: created when
- *   missing, never changed when it exists (its password may have been changed in the panel). App
- *   authentication (ADMIN_MFA_REQUIRED) is set up by the admin at the first sign-in;
+ * - runs every module reference seeder (DatabaseSeeder::referenceSeeders()) in **create-missing**
+ *   mode: rows the seeders do not find (by code) are created, rows that exist are never changed.
+ *   While the seeders run, Eloquent refuses every update of a row that existed before the run
+ *   (`updating` answers false), so a seeder's updateOrCreate or feature-list sync becomes a no-op
+ *   on existing rows: categories, regions, close reasons and presets deactivated or edited in the
+ *   panel, plan feature lists, settings (the release scope among them) and legal documents keep
+ *   the ops admins' values. A seeded row deleted in the panel is created again (deactivate it to
+ *   retire it);
+ * - `--sync-reference` runs the seeders without that guard, as `db:seed` does: the catalogue and
+ *   the feature lists of the synced plans go back to the seeded values (panel edits are lost);
+ * - creates the ops admin of ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD only while no active super
+ *   admin exists (the first deploy, or a recovery). Once one exists the Admin reference seeder is
+ *   skipped: an existing seed admin is never changed (its password may have been changed in the
+ *   panel), and a seed admin deleted in the panel is **not** recreated by later deploys. Blank
+ *   ADMIN_SEED_PASSWORD once the personal admins exist: the command then keeps the existing
+ *   admins. App authentication (ADMIN_MFA_REQUIRED) is set up by the admin at the first sign-in;
  * - never seeds demo data (DemoSeeder, demo:ensure).
  *
  * The summary names no secret (the admin e-mail is masked). Exit code 1 when a seeder fails, or
  * when no admin exists and none can be created.
  *
  * The admin belongs to the Admin module, which Platform must not depend on: it is read through
- * the `admins` user provider, and created by the Admin reference seeder.
+ * the `admins` user provider (columns `email`, `role`, `is_active`), and created by the Admin
+ * reference seeder.
  */
 final class PlatformBootstrapCommand extends Command implements Isolatable
 {
-    protected $signature = 'platform:bootstrap';
+    protected $signature = 'platform:bootstrap
+        {--sync-reference : Also reset existing reference rows (catalogue, plan feature lists) to the seeded values, undoing their edits in the panel}';
 
-    protected $description = 'Idempotently seed the reference data and the ops admin (never demo data); safe on every deploy';
+    protected $description = 'Create the missing reference data and the first ops admin (never demo data, never changes existing rows); runs on every deploy';
+
+    /**
+     * The Admin module's reference seeder, by basename (Platform does not import Admin classes).
+     */
+    private const string ADMIN_SEEDER = 'AdminReferenceSeeder';
+
+    /**
+     * `admins.role` of a super admin (AdminRole::SuperAdmin in the Admin module).
+     */
+    private const string SUPER_ADMIN_ROLE = 'super_admin';
 
     public function handle(FeatureFlags $flags, AuthManager $auth): int
     {
@@ -48,15 +72,37 @@ final class PlatformBootstrapCommand extends Command implements Isolatable
         }
 
         $credentials = self::adminCredentials();
-        $existed = $credentials !== null && $admins->retrieveByCredentials(['email' => $credentials['email']]) !== null;
 
-        $this->components->info('Bootstrapping ['.$this->laravel->environment().'].');
+        if ($credentials !== null) {
+            // The Admin reference seeder stores ADMIN_SEED_EMAIL as given (lower-cased only): hand
+            // it the trimmed address the summary below looks up.
+            config()->set('bafo.admin.seed.email', $credentials['email']);
+        }
+
+        $existed = $credentials !== null && $admins->retrieveByCredentials(['email' => $credentials['email']]) !== null;
+        $superAdminActive = $this->activeSuperAdminExists($admins);
+        $sync = $this->option('sync-reference') === true;
+
+        $this->components->info('Bootstrapping ['.$this->laravel->environment().'], '
+            .($sync ? 'syncing existing reference rows to the seeded values.' : 'creating missing reference rows only.'));
 
         foreach (DatabaseSeeder::referenceSeeders() as $seeder) {
             $name = Str::before(class_basename($seeder), 'ReferenceSeeder');
 
+            if ($superAdminActive && class_basename($seeder) === self::ADMIN_SEEDER) {
+                $this->components->twoColumnDetail("Reference data: {$name}", 'skipped: an active super admin exists');
+
+                continue;
+            }
+
             try {
-                $this->callSilently('db:seed', ['--class' => $seeder, '--force' => true]);
+                $seed = fn (): int => $this->callSilently('db:seed', ['--class' => $seeder, '--force' => true]);
+
+                if ($sync) {
+                    $seed();
+                } else {
+                    $this->keepingExistingRows($seed);
+                }
             } catch (Throwable $e) {
                 report($e);
                 $this->components->twoColumnDetail("Reference data: {$name}", '<fg=red;options=bold>FAILED</>');
@@ -68,7 +114,7 @@ final class PlatformBootstrapCommand extends Command implements Isolatable
             $this->components->twoColumnDetail("Reference data: {$name}", '<fg=green;options=bold>DONE</>');
         }
 
-        $result = $this->reportAdmin($admins, $credentials, $existed);
+        $result = $this->reportAdmin($admins, $credentials, $existed, $superAdminActive);
 
         $this->components->twoColumnDetail('Release scope (kept)', $flags->scope()->value);
         $this->reportPayments();
@@ -117,9 +163,55 @@ final class PlatformBootstrapCommand extends Command implements Isolatable
     }
 
     /**
+     * Runs $seed while Eloquent refuses to update any row that existed before (an `updating`
+     * listener answers false; rows created during the run may still be updated). Seeders only
+     * write through Eloquent models (updateOrCreate, firstOrCreate, save), so existing rows keep
+     * their values. The listener is switched off afterwards (it stays registered, inert, until
+     * the process ends: the dispatcher cannot remove one wildcard listener alone).
+     *
+     * @template T
+     *
+     * @param  callable(): T  $seed
+     * @return T
+     */
+    private function keepingExistingRows(callable $seed): mixed
+    {
+        $guard = new class
+        {
+            public bool $active = true;
+        };
+
+        $this->laravel->make(Dispatcher::class)->listen(
+            'eloquent.updating: *',
+            static function (string $event, array $payload) use ($guard): ?bool {
+                $model = $payload[0] ?? null;
+
+                return $guard->active && $model instanceof Model && ! $model->wasRecentlyCreated ? false : null;
+            },
+        );
+
+        try {
+            return $seed();
+        } finally {
+            $guard->active = false;
+        }
+    }
+
+    /**
+     * Whether an active super admin exists (the seed admin is then never created).
+     */
+    private function activeSuperAdminExists(EloquentUserProvider $admins): bool
+    {
+        return $admins->createModel()->newQuery()
+            ->where('role', self::SUPER_ADMIN_ROLE)
+            ->where('is_active', true)
+            ->exists();
+    }
+
+    /**
      * @param  array{email: string}|null  $credentials
      */
-    private function reportAdmin(EloquentUserProvider $admins, ?array $credentials, bool $existed): int
+    private function reportAdmin(EloquentUserProvider $admins, ?array $credentials, bool $existed, bool $superAdminActive): int
     {
         $mfaRequired = config('bafo.admin.mfa_required') === true;
 
@@ -132,18 +224,23 @@ final class PlatformBootstrapCommand extends Command implements Isolatable
 
             $this->components->twoColumnDetail('Ops admin', '<fg=yellow>ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD not set; existing admins kept</>');
         } else {
+            $label = 'Ops admin '.self::mask($credentials['email']);
             $admin = $admins->retrieveByCredentials(['email' => $credentials['email']]);
 
-            if ($admin === null) {
+            if ($admin !== null) {
+                $state = $existed ? 'exists, left unchanged' : 'created';
+                $active = method_exists($admin, 'getAttribute') && $admin->getAttribute('is_active') === false ? ' (deactivated)' : '';
+
+                $this->components->twoColumnDetail($label, $state.$active);
+            } elseif ($superAdminActive) {
+                // Deleted in the panel (or ADMIN_SEED_EMAIL changed) while another super admin is
+                // active: never recreated with the long-lived seed password and no MFA.
+                $this->components->twoColumnDetail($label, '<fg=yellow>absent, not recreated: an active super admin exists</>');
+            } else {
                 $this->components->error('The ops admin ['.self::mask($credentials['email']).'] could not be created.');
 
                 return self::FAILURE;
             }
-
-            $state = $existed ? 'exists, left unchanged' : 'created';
-            $active = method_exists($admin, 'getAttribute') && $admin->getAttribute('is_active') === false ? ' (deactivated)' : '';
-
-            $this->components->twoColumnDetail('Ops admin '.self::mask($credentials['email']), $state.$active);
         }
 
         $this->components->twoColumnDetail('Admin MFA (ADMIN_MFA_REQUIRED)', $mfaRequired ? 'required: authenticator app at the first sign-in' : 'optional');

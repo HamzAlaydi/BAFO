@@ -25,6 +25,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# Placeholders only (apps/api: the AWS production variables of infra/aws/ENV_CONTRACT.md).
+!.env.production.example
 *.pem
 *.p12
 *.jks

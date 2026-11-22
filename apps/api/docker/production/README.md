@@ -80,6 +80,16 @@ takes a lock in Redis (the default cache store, 1 hour). `=1` makes a held lock 
 (exit 1, `The [migrate] command is already running.`); a bare `--isolated` would exit 0 without
 migrating, and the deploy would roll the new image out on an unmigrated schema.
 
+`platform:bootstrap` (every deploy) only **creates missing** reference rows (catalog, billing
+plans and their features): rows edited or deactivated in `/admin` are never changed back. A seeded
+row deleted in the panel is created again, active. `platform:bootstrap --sync-reference` resets
+them to the seeded values on purpose (as `db:seed` does; through the `artisan` role,
+`scripts/aws/run-task.sh platform:bootstrap --sync-reference --isolated=1`). The seed admin
+(`ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD`, e-mail trimmed and lower-cased) is created only while
+no active super admin exists, and never changed or recreated otherwise; blank
+`ADMIN_SEED_PASSWORD` once the first sign-in is done (`scripts/aws/set-secret.sh --restart --clear
+ADMIN_SEED_PASSWORD`).
+
 When a migrate task fails that way:
 
 1. Another migrate task is still running (for example one a timed-out deploy left to finish,

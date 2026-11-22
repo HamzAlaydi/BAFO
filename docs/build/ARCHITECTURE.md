@@ -1637,7 +1637,12 @@ Index `(notifiable_type, notifiable_id, read_at)`.
 | app_version | str(20) | yes | |
 | locale | str(2) | | |
 | last_seen_at | tstz | | |
+| sns_endpoint_arn | str(255) | yes | Amazon SNS platform endpoint of the token (`sns` push driver), created or re-enabled after each registration (`SyncPushEndpoint`), else on the first push |
+| personal_access_token_id | fk → personal_access_tokens *cascade* | yes | the app session (Sanctum token) that registered the device: revoking it (sign-out, password change or reset) deletes the row; re-linked on every `POST /devices` |
 | ts | | | |
+
+At most `bafo.notifications.devices.max_per_user` (10) rows per user: `POST /devices` keeps the
+registering device and the most recently seen others.
 
 ### 5.9 Admin (`000800–000899`)
 
@@ -3257,7 +3262,7 @@ The `public-api` limiter returns both limits. Every limit returns 429 `too_many_
 |---|---|---|---|
 | `Billing\Contracts\PaymentGateway` | Billing | `fake` (default), `moyasar` | `bafo.billing.gateway.driver` |
 | `Billing\Contracts\EInvoicing` | Billing | `fake` | `bafo.billing.einvoicing.driver` |
-| `Notifications\Contracts\PushNotifier` `send(Collection<DeviceToken> $tokens, PushMessage $message): void` | Notifications | `log` (writes to the `push` log channel: title, body, data, token count) | `bafo.notifications.push.driver` |
+| `Notifications\Contracts\PushNotifier` `send(Collection<DeviceToken> $tokens, PushMessage $message): void` | Notifications | `log` (writes to the `push` log channel: title, body, data, token count), `sns` (Amazon SNS mobile push, FCM HTTP v1 / APNs, one queued `PublishPush` job per device, credentials from the AWS default chain) | `bafo.notifications.push.driver` |
 | Laravel mail | Platform | `log` (default), `smtp` | `MAIL_MAILER` |
 | `Support\Pdf\PdfRenderer` | Platform | `mpdf` | `bafo.platform.pdf.driver` |
 | SMS | – | none | – |
@@ -3277,6 +3282,7 @@ The `public-api` limiter returns both limits. Every limit returns 429 `too_many_
 | `BILLING_ALLOWED_RETURN_URLS` | `http://localhost:3000` | `bafo.billing.allowed_return_urls` | Billing |
 | `SELLER_NAME_AR` / `SELLER_NAME_EN` / `SELLER_VAT_NUMBER` / `SELLER_CR_NUMBER` / `SELLER_ADDRESS` | placeholders (`BAFO (placeholder)`, `300000000000003`, `0000000000`, …) | `bafo.billing.seller.*` | Billing |
 | `PUSH_DRIVER` | `log` | `bafo.notifications.push.driver` | Notifications |
+| `SNS_REGION` / `SNS_FCM_PLATFORM_APPLICATION_ARN` / `SNS_APNS_PLATFORM_APPLICATION_ARN` | `me-central-1` / empty ×2 | `bafo.notifications.push.sns.*` (`sns` driver; an empty ARN skips that platform) | Notifications |
 | `API_KEY_ENV` | `test` | `bafo.integrations.key_environment` | Integrations |
 | `WEBHOOKS_ALLOW_PRIVATE_TARGETS` | `true` locally, `false` in production | `bafo.integrations.webhooks.allow_private_targets` | Integrations |
 | `ADMIN_MFA_REQUIRED` | `false` | `bafo.admin.mfa_required` | Admin |
