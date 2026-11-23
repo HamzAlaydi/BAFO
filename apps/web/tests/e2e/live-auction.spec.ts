@@ -53,6 +53,7 @@ test.describe('live auction over Reverb', () => {
       minStepAmount: '10',
       mustBeat: 'own',
       rankVisibility: 'leading_flag',
+      issuerLive: true,
       showPrices: false,
       result: 'outcome_only',
       autoExtend: { windowMinutes: 2, byMinutes: 2, max: 3 },

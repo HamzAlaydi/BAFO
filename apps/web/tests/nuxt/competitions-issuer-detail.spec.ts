@@ -320,6 +320,21 @@ describe('W15 review and publish', () => {
     expect(wrapper.text()).toContain(t('sponsorship.fees.checkout.title'))
   })
 
+  it('quotes again when the refreshed competition brings the sponsorship mode saved just before (Pay and publish)', async () => {
+    const stale = makeIssuerCompetition({ sponsorship: null })
+    setContext(stale)
+    billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote())
+    const wrapper = await mountSuspended(StepReview, { props: { competition: stale, feesEnabled: true } })
+    await flush()
+    expect(billing.fetchSponsorshipQuote).not.toHaveBeenCalled()
+    expect(wrapper.findAll('button').some(button => button.text() === t('competitions.setup.review.pay_and_publish'))).toBe(false)
+
+    await wrapper.setProps({ competition: makeIssuerCompetition({ sponsorship: { mode: 'selected', status: 'draft', funded_passes: 0, free_slots: 0 } }) })
+    await flush()
+    expect(billing.fetchSponsorshipQuote).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('button').some(button => button.text() === t('competitions.setup.review.pay_and_publish'))).toBe(true)
+  })
+
   it('publishes directly when the passes are already funded', async () => {
     const sponsored = makeIssuerCompetition({ sponsorship: { mode: 'all', status: 'active', funded_passes: 2, free_slots: 2 } })
     setContext(sponsored)

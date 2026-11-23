@@ -60,6 +60,13 @@ onMounted(() => {
   void lookups.ensureLoaded().catch(() => {})
 })
 
+// The page can mount this step with a competition read before the fees section's last save
+// (two refetches in flight): quote again when the refreshed competition brings another mode, so
+// «Pay and publish» shows without a failed «Publish» first.
+watch(mode, (next, previous) => {
+  if (next !== previous) void loadQuote()
+})
+
 const needsPayment = computed(() => (quote.value?.passes_to_buy ?? 0) > 0)
 const canPurchase = computed(() => auth.can('billing.purchase'))
 const progress = computed(() => draftProgressOf(props.competition, { feesEnabled: props.feesEnabled, quotePassesToBuy: quote.value?.passes_to_buy ?? null }))

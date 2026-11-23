@@ -84,6 +84,7 @@ test.describe('tenders over Reverb', () => {
       minStepAmount: '100',
       mustBeat: 'own',
       rankVisibility: 'full',
+      issuerLive: true,
       showPrices: false,
       result: 'outcome_only',
       autoExtend: { windowMinutes: 2, byMinutes: 2, max: 2 },

@@ -33,6 +33,8 @@ export interface CompetitionPlan {
   mustBeat?: 'own' | 'best'
   rankVisibility?: 'full' | 'leading_flag' | 'none'
   showPrices?: boolean
+  /** The issuer follows the offers live (advanced rules); by default the issuer is blind until the close (FEEDBACK_R1). */
+  issuerLive?: boolean
   result?: 'none' | 'outcome_only' | 'outcome_and_amount'
   autoExtend?: { windowMinutes: number, byMinutes: number, max: number } | null
   minParticipants: number
@@ -139,8 +141,16 @@ export async function createCompetition(actor: Actor, plan: CompetitionPlan, sho
       await textbox(page, tr(locale, 'rules.min_step.amount_label')).fill(plan.minStepAmount)
     }
     if (plan.rankVisibility) {
-      const group = page.getByRole('group', { name: tr(locale, 'rules.visibility.label') })
-      await radioStartingWith(group, tr(locale, `rules.visibility.${plan.rankVisibility}`)).check()
+      // «ما يطّلع عليه المتنافسون» (FEEDBACK_R1): the participant-standing choice cards.
+      const group = page.getByRole('group', { name: tr(locale, 'rules.participants_see.rank_legend') })
+      await radioStartingWith(group, tr(locale, `rules.participants_see.options.${plan.rankVisibility}.title`)).check()
+    }
+    if (plan.issuerLive) {
+      const issuerSees = page.getByRole('combobox', { name: labelRx(tr(locale, 'rules.participants_see.issuer_label')) })
+      // UiSelect renders index values: pick the option by its label.
+      const live = tr(locale, 'rules.participants_see.issuer_options.live')
+      await issuerSees.selectOption({ label: live })
+      await expect(issuerSees.locator('option:checked')).toHaveText(live)
     }
   }
   if (plan.result) {
@@ -148,7 +158,7 @@ export async function createCompetition(actor: Actor, plan: CompetitionPlan, sho
     if (await group.count()) await radioStartingWith(group, tr(locale, `rules.result.${plan.result}`)).check()
   }
   if (plan.format === 'live') {
-    if (plan.showPrices !== undefined) await setSwitch(page, tr(locale, 'rules.show_prices.label'), plan.showPrices)
+    if (plan.showPrices !== undefined) await setSwitch(page, tr(locale, 'rules.participants_see.prices_label'), plan.showPrices)
     if (await page.getByRole('switch', { name: tr(locale, 'rules.final_window.label'), exact: true }).count()) {
       await setSwitch(page, tr(locale, 'rules.final_window.label'), false)
     }
@@ -191,6 +201,9 @@ export async function createCompetition(actor: Actor, plan: CompetitionPlan, sho
 
   // ---- Step 4 (continued): participation fees, when the sponsorship flag and the organisation feature are on ----
   const legend = page.getByRole('group', { name: tr(locale, 'sponsorship.fees.mode_legend') })
+  // The section loads its sponsorship, quote and invitations after the page: wait for either the
+  // three mode cards (advanced) or the single core switch before deciding which branch applies.
+  await legend.or(page.getByTestId('cover-fees-card')).first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
   if (await legend.count()) {
     if (plan.sponsor.length > 0) {
       // Server-controlled cards: the choice shows once `PUT …/sponsorship` answers.
@@ -200,7 +213,9 @@ export async function createCompetition(actor: Actor, plan: CompetitionPlan, sho
       for (const email of plan.sponsor) {
         const row = page.getByRole('row').filter({ hasText: email })
         const toggle = row.getByRole('switch')
-        await expect(toggle).toBeVisible()
+        // The rows follow the quote, which reloads once the page has refreshed the competition
+        // after the invitees were saved.
+        await expect(toggle).toBeVisible({ timeout: 15_000 })
         if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click()
         await expect(toggle).toHaveAttribute('aria-checked', 'true')
       }
