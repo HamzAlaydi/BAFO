@@ -42,18 +42,26 @@ const error = ref<string | null>(null)
 const cap = ref<number | null>(null)
 const rowBusy = ref<string | null>(null)
 
+/**
+ * The quote and the invitations together: the rows come from the quote and each row's switch from
+ * the invitations, so both must include invitees added on this page after the section loaded
+ * (otherwise their switch never shows the saved state).
+ */
 async function loadQuote(): Promise<void> {
-  quote.value = await fetchSponsorshipQuote(props.competition.id, editor.couponCode)
+  const [nextQuote, list] = await Promise.all([
+    fetchSponsorshipQuote(props.competition.id, editor.couponCode),
+    listInvitations(props.competition.id),
+  ])
+  quote.value = nextQuote
+  invitations.value = list.invitations
 }
 
 async function load(): Promise<void> {
   loadError.value = null
   try {
-    const [current, list] = await Promise.all([fetchSponsorship(props.competition.id), listInvitations(props.competition.id)])
+    const [current] = await Promise.all([fetchSponsorship(props.competition.id), loadQuote()])
     sponsorship.value = current
-    invitations.value = list.invitations
     cap.value = current.max_passes
-    await loadQuote()
   }
   catch (cause) {
     loadError.value = cause
@@ -64,6 +72,17 @@ async function load(): Promise<void> {
 }
 
 onMounted(load)
+
+// The page reloads the competition after invitees are added or removed above this section.
+watch(() => props.competition, async () => {
+  if (loading.value || !sponsorship.value) return
+  try {
+    await loadQuote()
+  }
+  catch (cause) {
+    error.value = message(cause)
+  }
+})
 
 watch(() => editor.couponCode, async () => {
   try {
@@ -126,7 +145,9 @@ async function toggleRow(invitationId: string, sponsored: boolean): Promise<void
   error.value = null
   try {
     const updated = await updateInvitation(props.competition.id, invitationId, { sponsored })
-    invitations.value = invitations.value.map(item => (item.id === updated.id ? updated : item))
+    invitations.value = invitations.value.some(item => item.id === updated.id)
+      ? invitations.value.map(item => (item.id === updated.id ? updated : item))
+      : [...invitations.value, updated]
     await loadQuote()
     emit('changed')
   }
