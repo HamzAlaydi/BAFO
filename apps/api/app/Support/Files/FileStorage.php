@@ -133,6 +133,31 @@ final readonly class FileStorage
     }
 
     /**
+     * The file's bytes, for a server-side consumer such as a mail attachment; null (logged as a
+     * warning) when the bytes cannot be read: missing, refused by the malware scan, or a storage
+     * error. Never throws, so a mail can still go out without the attachment.
+     */
+    public function contents(File $file): ?string
+    {
+        try {
+            $bytes = $this->disk($file->disk)->get($file->path);
+        } catch (Throwable $e) {
+            $bytes = null;
+            $error = $e::class;
+        }
+
+        if ($bytes === null) {
+            Log::warning('File bytes could not be read.', [
+                'file' => $file->public_id,
+                'purpose' => $file->purpose->value,
+                'error' => $error ?? 'missing',
+            ]);
+        }
+
+        return $bytes;
+    }
+
+    /**
      * Streams the file with `Content-Disposition: attachment` (RFC 5987 `filename*` for
      * non-ASCII names). 404 when the bytes are missing; 403 `file_blocked_by_malware_scan`
      * when the malware scan found a threat in them.

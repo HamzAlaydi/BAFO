@@ -2508,7 +2508,7 @@ In the Listeners column:
 | `subscription.expiring` | billing users | ✓ | ✓ | ✓ | T−7, T−3 and T−1 days, once each | `/billing` |
 | `subscription.expired` | billing users | ✓ | – | ✓ | – | `/billing` |
 | `payment.failed` | the paying user | ✓ | – | ✓ | – | `/billing` |
-| `invoice.issued` | billing users | ✓ | – | ✓ | the PDF is downloadable from the dashboard (no attachment) | `/billing/invoices/{id}` |
+| `invoice.issued` | billing users | ✓ | – | ✓ | the invoice PDF is attached to the mail (the invoice pages are hidden in release scope `core`); when the PDF cannot be read the mail goes without it and points to the dashboard | `/billing/invoices/{id}` |
 | `sponsorship.unused_passes` | issuer billing users | ✓ | – | ✓ | tells the issuer the admin will issue a voucher | `/competitions/{id}` |
 | `sponsorship.publish_failed` | the paying user | ✓ | – | ✓ | payment received, publish refused (code) | `/competitions/{id}` |
 | `voucher.issued` | billing users | ✓ | – | ✓ | code and value | `/billing` |

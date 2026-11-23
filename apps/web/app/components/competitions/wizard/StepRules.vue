@@ -99,14 +99,22 @@ const mustBeatOptions = computed(() => [
 const stepMode = ref<MinStepMode>(minStepMode(rules.value))
 const percentText = ref(rules.value.min_step_bps !== null ? formatBps(rules.value.min_step_bps) : '')
 const percentInvalid = ref(false)
+// The mode the issuer picked whose value is still empty. The rules then hold neither an amount
+// nor a percentage, which alone reads as «لا شيء»: without this, picking «مبلغ» over a preset's
+// percentage (the standard and protected tiers) cleared the percentage and snapped back to none.
+const pendingMode = ref<'amount' | 'percent' | null>(null)
 
 watch(() => [rules.value.min_step_minor, rules.value.min_step_bps] as const, ([minor, bps]) => {
-  if (minor !== null) stepMode.value = 'amount'
+  if (minor !== null) {
+    stepMode.value = 'amount'
+    pendingMode.value = null
+  }
   else if (bps !== null) {
     stepMode.value = 'percent'
+    pendingMode.value = null
     if (percentTextToBps(percentText.value) !== bps) percentText.value = formatBps(bps)
   }
-  else stepMode.value = 'none'
+  else stepMode.value = pendingMode.value ?? 'none'
 })
 
 const stepModeModel = computed<MinStepMode | null>({
@@ -114,6 +122,7 @@ const stepModeModel = computed<MinStepMode | null>({
   set: (value) => {
     if (!value) return
     stepMode.value = value
+    pendingMode.value = value === 'none' ? null : value
     percentInvalid.value = false
     if (value === 'none') editor.patchRules({ min_step_minor: null, min_step_bps: null })
     if (value === 'amount') editor.patchRules({ min_step_bps: null })

@@ -195,6 +195,7 @@ return [
         'mail_subject' => 'New tax invoice :number',
         'mail_intro' => 'Invoice :number has been issued.',
         'mail_action' => 'View invoice',
+        'mail_attached_hint' => 'The tax invoice is attached to this e-mail as a PDF.',
         'mail_download_hint' => 'You can download the PDF from the billing page of your dashboard.',
     ],
 

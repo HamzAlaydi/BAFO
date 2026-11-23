@@ -267,6 +267,39 @@ describe('rules step per scope (RELEASE_SCOPE §2.2, §2.4)', () => {
     await flush()
     expect(editor.form.rules.rank_visibility).toBe('none')
   })
+
+  it('switches the minimum step from the preset percentage to an amount (and back) without snapping to none', async () => {
+    const { wrapper, editor } = await mountRules('core')
+    editor.patchRules({ min_step_minor: null, min_step_bps: 50 })
+    await flush()
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await flush()
+    // Scope to the segmented control's own radio group: «none» is also a rank-visibility value.
+    const group = wrapper.get('input[type="radio"][value="amount"]').attributes('name')
+    const mode = (value: string) => wrapper.get(`input[type="radio"][name="${group}"][value="${value}"]`)
+    expect((mode('percent').element as HTMLInputElement).checked).toBe(true)
+
+    await mode('amount').setValue(true)
+    await flush()
+    expect((mode('amount').element as HTMLInputElement).checked).toBe(true)
+    expect(editor.form.rules.min_step_bps).toBeNull()
+    expect(wrapper.text()).toContain(t('rules.min_step.amount_label'))
+
+    editor.patchRules({ min_step_minor: 50_000, min_step_bps: null })
+    await flush()
+    expect((mode('amount').element as HTMLInputElement).checked).toBe(true)
+
+    await mode('none').setValue(true)
+    await flush()
+    expect((mode('none').element as HTMLInputElement).checked).toBe(true)
+    expect(editor.form.rules.min_step_minor).toBeNull()
+    expect(editor.form.rules.min_step_bps).toBeNull()
+
+    await mode('percent').setValue(true)
+    await flush()
+    expect((mode('percent').element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.text()).toContain(t('rules.min_step.percent_label'))
+  })
 })
 
 describe('schedule step (RELEASE_SCOPE §2.3)', () => {

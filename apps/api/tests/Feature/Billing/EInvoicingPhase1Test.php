@@ -20,6 +20,8 @@ use App\Modules\Billing\Services\EInvoicing\SellerProfile;
 use App\Modules\Billing\Services\EInvoicing\ZatcaQr;
 use App\Modules\Billing\Services\InvoiceDocument;
 use App\Modules\Identity\Models\Organization;
+use App\Modules\Notifications\Data\NotificationSubject;
+use App\Modules\Notifications\Notifications\InvoiceIssuedNotification;
 use App\Support\Audit\AuditLog;
 use App\Support\Auth\Actor;
 use App\Support\Exceptions\ApiException;
@@ -180,6 +182,38 @@ describe('the phase1 driver', function () {
             ->assertJsonPath('data.pdf.available', true);
         $pdf = $this->get('/api/app/v1/billing/invoices/'.$invoice->public_id.'/pdf')->assertOk();
         expect(substr((string) $pdf->streamedContent(), 0, 4))->toBe('%PDF');
+    });
+
+    it('attaches the invoice PDF to the invoice.issued e-mail (the invoice pages are hidden in core)', function () {
+        Event::fake([InvoiceIssued::class]);
+        $owner = Billing::member();
+        $invoice = einvoicingPaidInvoice($owner->membership->organization);
+        $notification = new InvoiceIssuedNotification(['number' => $invoice->number], NotificationSubject::of($invoice), '/billing/invoices/'.$invoice->public_id);
+
+        $mail = $notification->toMail($owner);
+
+        expect($mail->rawAttachments)->toHaveCount(1)
+            ->and($mail->rawAttachments[0]['name'])->toBe($invoice->number.'.pdf')
+            ->and($mail->rawAttachments[0]['options'])->toBe(['mime' => 'application/pdf'])
+            ->and($mail->rawAttachments[0]['data'])->toBe(einvoicingStoredPdf($invoice))
+            ->and(substr($mail->rawAttachments[0]['data'], 0, 4))->toBe('%PDF')
+            ->and($mail->viewData['lines'])->toBe([__('notifications.invoice_issued.mail_attached_hint')]);
+    });
+
+    it('still sends the invoice.issued e-mail, pointing to the dashboard, when the PDF cannot be read', function () {
+        Event::fake([InvoiceIssued::class]);
+        Log::spy();
+        $owner = Billing::member();
+        $invoice = einvoicingPaidInvoice($owner->membership->organization);
+        $file = File::query()->findOrFail($invoice->pdf_file_id);
+        Storage::disk($file->disk)->delete($file->path);
+        $notification = new InvoiceIssuedNotification(['number' => $invoice->number], NotificationSubject::of($invoice), '/billing/invoices/'.$invoice->public_id);
+
+        $mail = $notification->toMail($owner);
+
+        expect($mail->rawAttachments)->toBe([])
+            ->and($mail->viewData['lines'])->toBe([__('notifications.invoice_issued.mail_download_hint')]);
+        Log::shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context): bool => $message === 'File bytes could not be read.' && $context['file'] === $file->public_id)->once();
     });
 
     it('draws the QR on the invoice PDF, scannable back to the payload', function () {
