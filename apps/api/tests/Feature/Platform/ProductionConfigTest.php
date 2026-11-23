@@ -29,13 +29,13 @@ function awsContractEnv(array $overrides = []): array
         'APP_ENV' => 'production',
         'APP_URL' => 'https://api.bafo.test',
         'BAFO_STORAGE' => 's3',
-        'AWS_DEFAULT_REGION' => 'me-central-1',
-        'AWS_BUCKET' => 'bafo-prod-files-108121554690-me-central-1',
+        'AWS_DEFAULT_REGION' => 'eu-central-1',
+        'AWS_BUCKET' => 'bafo-prod-files-108121554690-eu-central-1',
         'AWS_URL' => 'https://api.bafo.test/public',
         'AWS_ACCESS_KEY_ID' => null,
         'AWS_SECRET_ACCESS_KEY' => null,
         'REDIS_URL' => null,
-        'REDIS_HOST' => 'master.bafo-prod.abc123.mec1.cache.amazonaws.com',
+        'REDIS_HOST' => 'master.bafo-prod.abc123.euc1.cache.amazonaws.com',
         'REDIS_PORT' => '6379',
         'REDIS_SCHEME' => 'tls',
         'REDIS_PASSWORD' => 'auth-token',
@@ -64,8 +64,8 @@ describe('storage (BAFO_STORAGE)', function () {
         foreach (['local', 'private', 'public'] as $disk) {
             expect($disks[$disk])->toMatchArray([
                 'driver' => 's3',
-                'bucket' => 'bafo-prod-files-108121554690-me-central-1',
-                'region' => 'me-central-1',
+                'bucket' => 'bafo-prod-files-108121554690-eu-central-1',
+                'region' => 'eu-central-1',
                 'visibility' => 'private',
                 'options' => ['ACL' => 'bucket-owner-full-control'],
                 'retain_visibility' => false,
@@ -119,7 +119,7 @@ describe('Redis / Valkey', function () {
 
         foreach (['default', 'cache'] as $connection) {
             expect($redis[$connection])->toMatchArray([
-                'host' => 'master.bafo-prod.abc123.mec1.cache.amazonaws.com',
+                'host' => 'master.bafo-prod.abc123.euc1.cache.amazonaws.com',
                 'port' => '6379',
                 'scheme' => 'tls',
                 'password' => 'auth-token',
@@ -150,7 +150,7 @@ describe('Redis / Valkey', function () {
         $parameters = $client->getConnection()->getParameters();
 
         expect($parameters->scheme)->toBe('tls')
-            ->and($parameters->host)->toBe('master.bafo-prod.abc123.mec1.cache.amazonaws.com')
+            ->and($parameters->host)->toBe('master.bafo-prod.abc123.euc1.cache.amazonaws.com')
             ->and($parameters->password)->toBe('auth-token')
             ->and($parameters->ssl)->toBe(['verify_peer' => true, 'verify_peer_name' => true]);
     });
@@ -164,7 +164,7 @@ describe('Redis / Valkey', function () {
 describe('mail (SES)', function () {
     it('sends through SES in SES_REGION, falling back to AWS_DEFAULT_REGION', function () {
         expect(EnvConfig::load('config/services.php', awsContractEnv())['ses']['region'])->toBe('eu-central-1')
-            ->and(EnvConfig::load('config/services.php', awsContractEnv(['SES_REGION' => null]))['ses']['region'])->toBe('me-central-1');
+            ->and(EnvConfig::load('config/services.php', awsContractEnv(['SES_REGION' => null]))['ses']['region'])->toBe('eu-central-1');
     });
 
     it('builds the SES transport with the task role', function () {

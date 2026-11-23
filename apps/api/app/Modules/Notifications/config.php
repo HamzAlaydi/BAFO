@@ -24,8 +24,8 @@ return [
         // production), never from keys in the configuration. A platform whose application ARN is
         // empty is skipped with a log line, so `sns` without any ARN sends nothing.
         'sns' => [
-            // SNS mobile push is offered in me-central-1, where the platform applications live.
-            'region' => env('SNS_REGION', 'me-central-1'),
+            // SNS mobile push is offered in eu-central-1, where the platform applications live.
+            'region' => env('SNS_REGION', 'eu-central-1'),
             // arn:aws:sns:<region>:<account>:app/GCM/<name> (scripts/aws/setup-push.sh).
             'fcm_platform_application_arn' => env('SNS_FCM_PLATFORM_APPLICATION_ARN', ''),
             // arn:aws:sns:<region>:<account>:app/APNS/<name> (or APNS_SANDBOX for development builds).

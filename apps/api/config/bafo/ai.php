@@ -52,8 +52,7 @@ return [
     'fallbacks' => (bool) env('BAFO_AI_FALLBACKS', true),
 
     // The bedrock driver: Claude through https://bedrock-mantle.{region}.api.aws/anthropic.
-    // Bedrock is not offered in me-central-1 (the runtime region), so it is called in another
-    // region; the task role needs `bedrock-mantle:CreateInference` there and, for Anthropic
+    // Called in BAFO_AI_BEDROCK_REGION (eu-central-1, the runtime region); the task role needs `bedrock-mantle:CreateInference` there and, for Anthropic
     // (third-party) models, `aws-marketplace:Subscribe` + `aws-marketplace:ViewSubscriptions` on `*`
     // under the condition `aws:CalledViaLast = bedrock-mantle.amazonaws.com` (as the AWS managed
     // policy AmazonBedrockMantleInferenceAccess grants). Until the account has access to the model

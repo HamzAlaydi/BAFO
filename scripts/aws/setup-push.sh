@@ -13,7 +13,7 @@
 #                       default: production APNs (TestFlight and App Store builds)
 #   --fcm-name NAME     default <prefix>-fcm  (existing: bafo-prod-fcm)
 #   --apns-name NAME    default <prefix>-apns (APNS or APNS_SANDBOX)
-#   --region REGION     default AWS_REGION or me-central-1 (SNS mobile push is offered there)
+#   --region REGION     default AWS_REGION or eu-central-1 (SNS mobile push is offered there)
 #
 # Names start with <prefix>- (the task role may publish only to endpoints of those applications),
 # and scripts/aws/deploy.sh finds <prefix>-fcm and <prefix>-apns by name: the next deploy wires

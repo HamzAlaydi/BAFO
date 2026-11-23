@@ -27,9 +27,9 @@ use RuntimeException;
  */
 final class FakeSns
 {
-    public const string FCM_APPLICATION = 'arn:aws:sns:me-central-1:123456789012:app/GCM/bafo-test-fcm';
+    public const string FCM_APPLICATION = 'arn:aws:sns:eu-central-1:123456789012:app/GCM/bafo-test-fcm';
 
-    public const string APNS_APPLICATION = 'arn:aws:sns:me-central-1:123456789012:app/APNS/bafo-test-apns';
+    public const string APNS_APPLICATION = 'arn:aws:sns:eu-central-1:123456789012:app/APNS/bafo-test-apns';
 
     /** @var list<array{name: string, args: array<string, mixed>}> */
     public array $calls = [];
@@ -43,7 +43,7 @@ final class FakeSns
         $this->handler = new MockHandler;
         $this->client = new SnsClient([
             'version' => '2010-03-31',
-            'region' => 'me-central-1',
+            'region' => 'eu-central-1',
             'credentials' => ['key' => 'AKIDTEST', 'secret' => 'test-secret'],
             'retries' => 0,
             'handler' => $this->handler,

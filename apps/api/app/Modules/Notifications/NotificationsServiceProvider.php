@@ -169,7 +169,7 @@ final class NotificationsServiceProvider extends ModuleServiceProvider
             return new SnsPlatformEndpoints(
                 client: new SnsClient([
                     'version' => '2010-03-31',
-                    'region' => $string('region', 'me-central-1'),
+                    'region' => $string('region', 'eu-central-1'),
                     'http' => [
                         'connect_timeout' => $number('connect_timeout', 2),
                         'timeout' => $number('timeout', 5),

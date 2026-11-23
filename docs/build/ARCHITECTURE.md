@@ -3282,7 +3282,7 @@ The `public-api` limiter returns both limits. Every limit returns 429 `too_many_
 | `BILLING_ALLOWED_RETURN_URLS` | `http://localhost:3000` | `bafo.billing.allowed_return_urls` | Billing |
 | `SELLER_NAME_AR` / `SELLER_NAME_EN` / `SELLER_VAT_NUMBER` / `SELLER_CR_NUMBER` / `SELLER_ADDRESS` | placeholders (`BAFO (placeholder)`, `300000000000003`, `0000000000`, …) | `bafo.billing.seller.*` | Billing |
 | `PUSH_DRIVER` | `log` | `bafo.notifications.push.driver` | Notifications |
-| `SNS_REGION` / `SNS_FCM_PLATFORM_APPLICATION_ARN` / `SNS_APNS_PLATFORM_APPLICATION_ARN` | `me-central-1` / empty ×2 | `bafo.notifications.push.sns.*` (`sns` driver; an empty ARN skips that platform) | Notifications |
+| `SNS_REGION` / `SNS_FCM_PLATFORM_APPLICATION_ARN` / `SNS_APNS_PLATFORM_APPLICATION_ARN` | `eu-central-1` / empty ×2 | `bafo.notifications.push.sns.*` (`sns` driver; an empty ARN skips that platform) | Notifications |
 | `API_KEY_ENV` | `test` | `bafo.integrations.key_environment` | Integrations |
 | `WEBHOOKS_ALLOW_PRIVATE_TARGETS` | `true` locally, `false` in production | `bafo.integrations.webhooks.allow_private_targets` | Integrations |
 | `ADMIN_MFA_REQUIRED` | `false` | `bafo.admin.mfa_required` | Admin |

@@ -108,7 +108,7 @@ No local Docker is needed: CodeBuild builds from the working tree (context `apps
 
 ```sh
 LOG_LINES=150 scripts/aws/remote-build.sh api          # build and check only
-scripts/aws/remote-build.sh api --push                  # build and push to ECR (me-central-1)
+scripts/aws/remote-build.sh api --push                  # build and push to ECR (eu-central-1)
 docker build -f docker/production/Dockerfile .           # from apps/api, where Docker exists
 ```
 

@@ -21,10 +21,8 @@ Parameters:
       CloudFormation cannot move the engine back.
   CacheNodeType:
     Type: String
-    # ENV_CONTRACT.md says cache.t4g.micro, but ElastiCache offers no t4g nodes in me-central-1
-    # (pricing API and reserved offerings list only t3/m5/m6g/m7g/r5/r6g/r7g there). cache.t3.micro
-    # is the same size (0.5 GiB) and supports Multi-AZ, TLS and AUTH.
-    Default: cache.t3.micro
+    # Graviton, 0.5 GiB; supports Multi-AZ, TLS and AUTH.
+    Default: cache.t4g.micro
   ValkeyEngineVersion:
     Type: String
     Default: '8.2'

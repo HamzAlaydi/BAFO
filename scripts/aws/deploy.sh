@@ -46,10 +46,10 @@
 #                      <PREFIX>-fcm (GCM) and <PREFIX>-apns (APNS or APNS_SANDBOX), in AWS_REGION;
 #                      names must start with <PREFIX>-: the task role publishes only to their endpoints)
 #   BAFO_MALWARE_SCANNING  enabled (default) | disabled: GuardDuty Malware Protection for S3
-#   BAFO_BACKUP_DR_REGION  region of the backup copies (default eu-central-1)
+#   BAFO_BACKUP_DR_REGION  region of the backup copies (default eu-west-1; must differ from AWS_REGION)
 #   BAFO_BACKUP_RETENTION_DAYS  days each daily backup is kept (default 35)
 #   BAFO_SENDER_DOMAIN SES domain identity with Easy DKIM (mail stack), e.g. bafo.sa
-#   AWS_PROFILE (default bafo), AWS_REGION (default me-central-1), PREFIX (default bafo-prod: the
+#   AWS_PROFILE (default bafo), AWS_REGION (default eu-central-1), PREFIX (default bafo-prod: the
 #                      stack names; resource names in the templates assume it, ENV_CONTRACT.md)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -172,8 +172,12 @@ if [ "$skip_build" = true ]; then
   log "images: using bafo/api:$tag and bafo/web:$tag from ECR (checked in preflight)"
 else
   log "images: building api and web in CodeBuild (in parallel, several minutes)"
+  # Refresh the CLI credentials once, then stagger the two builds: two processes refreshing an
+  # `aws login` session at the same moment fail with CreateOAuth2Token ValidationException.
+  aws sts get-caller-identity >/dev/null
   LOG_LINES="${LOG_LINES:-60}" "$here/remote-build.sh" api --push --tag "$tag" >"$work/build-api.log" 2>&1 &
   api_pid=$!
+  sleep 20
   LOG_LINES="${LOG_LINES:-60}" "$here/remote-build.sh" web --push --tag "$tag" >"$work/build-web.log" 2>&1 &
   web_pid=$!
   api_ok=true; web_ok=true

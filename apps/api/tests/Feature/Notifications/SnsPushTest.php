@@ -151,7 +151,7 @@ describe('registration', function () {
     it('recreates an endpoint that belongs to a replaced platform application', function () {
         $sns = FakeSns::swap();
         $device = DeviceToken::factory()->create([
-            'sns_endpoint_arn' => 'arn:aws:sns:me-central-1:123456789012:endpoint/GCM/old-app/e0',
+            'sns_endpoint_arn' => 'arn:aws:sns:eu-central-1:123456789012:endpoint/GCM/old-app/e0',
         ]);
         $sns->expect('CreatePlatformEndpoint', ['EndpointArn' => FakeSns::endpoint('e1')])
             ->expect('GetEndpointAttributes', ['Attributes' => ['Token' => $device->token, 'Enabled' => 'true']]);
@@ -522,15 +522,15 @@ describe('clean-up', function () {
 });
 
 describe('wiring', function () {
-    it('selects the sns driver with PUSH_DRIVER=sns, SNS in me-central-1 by default and no ARN (push off)', function () {
+    it('selects the sns driver with PUSH_DRIVER=sns, SNS in eu-central-1 by default and no ARN (push off)', function () {
         config(['bafo.notifications.push.driver' => 'sns']);
         app()->forgetInstance(PushNotifier::class);
 
         $endpoints = app(SnsPlatformEndpoints::class);
 
         expect(app(PushNotifier::class))->toBeInstanceOf(SnsPushNotifier::class)
-            ->and(config('bafo.notifications.push.sns.region'))->toBe('me-central-1')
-            ->and((fn () => $this->client->getRegion())->call($endpoints))->toBe('me-central-1')
+            ->and(config('bafo.notifications.push.sns.region'))->toBe('eu-central-1')
+            ->and((fn () => $this->client->getRegion())->call($endpoints))->toBe('eu-central-1')
             ->and($endpoints->applicationArn(DevicePlatform::Android))->toBeNull()
             ->and($endpoints->applicationArn(DevicePlatform::Ios))->toBeNull();
     });

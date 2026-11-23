@@ -5,11 +5,14 @@ a name here first, then everywhere it is used.
 
 ## Account and region
 
-- AWS account 108121554690, CLI profile `bafo` (admin), region **me-central-1** (UAE, the nearest
-  region to Saudi Arabia; AWS has no Saudi region yet). Every stack takes the region from the
-  deploy, nothing is hard-coded, so a later move to a Saudi region is a redeploy.
-- SES is **not** available in me-central-1: e-mail uses SES in `SES_REGION` (default
-  `eu-central-1`) through the ECS task role (no access keys).
+- AWS account 108121554690, CLI profile `bafo` (admin), region **eu-central-1** (Frankfurt).
+  Production first targeted me-central-1 (UAE), the nearest region to Saudi Arabia, but AWS reports
+  that region damaged since March 2026 (one AZ lost, services impaired, AWS advises migrating), so
+  on 2026-11-23 it moved to eu-central-1. AWS has no Saudi region yet. Every stack takes the region
+  from the deploy, nothing is hard-coded, so a later move to a Saudi region is a redeploy.
+- E-mail uses SES in `SES_REGION` (default `eu-central-1`) and the assistant uses Bedrock in
+  `BAFO_AI_BEDROCK_REGION` (default `eu-central-1`), both through the ECS task role (no access keys).
+- Backup copies go to the DR vault in `BAFO_BACKUP_DR_REGION` (default `eu-west-1`, Ireland).
 - WAF for CloudFront lives in **us-east-1** (CLOUDFRONT scope), in its own small stack.
 - Stack prefix `bafo-prod`. Tags on everything: `Project=bafo`, `Environment=production`.
 - Docker is **not** installed locally: images are built by CodeBuild (`bafo-prod-image-build`,
@@ -75,8 +78,7 @@ their security groups only admit the ALB. Reverb registers in Cloud Map as
   backups 14 days, deletion protection, private subnets, `rds.force_ssl=1`. Master user
   `bafo_admin`, password in Secrets Manager `bafo-prod/db` (no rotation: running tasks would
   lose new connections).
-- ElastiCache **Valkey 8.x**, `cache.t3.micro` (ElastiCache offers no t4g node in me-central-1;
-  same 0.5 GiB), primary + replica, Multi-AZ automatic failover,
+- ElastiCache **Valkey 8.x**, `cache.t4g.micro` (0.5 GiB), primary + replica, Multi-AZ automatic failover,
   transit encryption (TLS) + AUTH token (Secrets Manager `bafo-prod/app` key `REDIS_PASSWORD`),
   at-rest encryption, parameter group `maxmemory-policy noeviction` (queues live in Redis).
 - S3 bucket `bafo-prod-files-<account>-<region>`: block public access, SSE-S3, versioning,
@@ -196,7 +198,7 @@ SNS_APNS_PLATFORM_APPLICATION_ARN=    # arn:...:app/APNS/bafo-prod-apns later; e
                                       # only to endpoints of those platform applications)
 ANTHROPIC_API_KEY=<secret, may be empty>   # only for BAFO_AI_DRIVER=anthropic
 BAFO_AI_DRIVER=bedrock                # bedrock | anthropic | disabled
-BAFO_AI_BEDROCK_REGION=eu-central-1   # Bedrock is not offered in me-central-1; task role, SigV4
+BAFO_AI_BEDROCK_REGION=eu-central-1   # task role, SigV4
 BAFO_AI_BEDROCK_MODEL=anthropic.claude-opus-5-5
                                       # until the account is granted the model, Bedrock answers
                                       # AccessDenied and the assistant answers 503 (form only)

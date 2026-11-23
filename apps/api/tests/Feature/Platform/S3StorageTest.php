@@ -25,7 +25,7 @@ beforeEach(function () {
 
     $disks = EnvConfig::load('config/filesystems.php', [
         'BAFO_STORAGE' => 's3',
-        'AWS_DEFAULT_REGION' => 'me-central-1',
+        'AWS_DEFAULT_REGION' => 'eu-central-1',
         'AWS_BUCKET' => 'bafo-prod-files',
         'AWS_URL' => 'https://api.bafo.test/public',
         'AWS_ENDPOINT' => null,

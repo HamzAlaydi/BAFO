@@ -102,7 +102,7 @@ Resources:
                   - ecr:UploadLayerPart
                   - ecr:CompleteLayerUpload
                   - ecr:PutImage
-                # Builds may push to the same repositories in the runtime region (me-central-1).
+                # Builds may push to the same repositories in another region (BUILD_REGION != AWS_REGION).
                 Resource: !Sub 'arn:${AWS::Partition}:ecr:*:${AWS::AccountId}:repository/bafo/*'
 
   ImageBuild:

@@ -46,7 +46,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: bafo-deploy-${{ github.run_id }}
           role-duration-seconds: 7200
-          aws-region: me-central-1
+          aws-region: eu-central-1
 
       # The scripts use the profile "bafo" (AWS_PROFILE): give it the job's temporary credentials.
       - name: AWS profile bafo

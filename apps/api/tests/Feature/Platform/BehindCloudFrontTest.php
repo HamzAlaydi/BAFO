@@ -27,7 +27,7 @@ use Tests\Support\Platform\TestUser;
  */
 function albHost(): string
 {
-    return 'bafo-prod-alb-123.me-central-1.elb.amazonaws.com';
+    return 'bafo-prod-alb-123.eu-central-1.elb.amazonaws.com';
 }
 
 function albPeer(): string

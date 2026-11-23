@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  BAFO production - operations (stack bafo-prod-ops, me-central-1): AWS Backup of the database and
-  the files bucket (daily, 35 days, copied to the DR vault of bafo-prod-backup-dr in eu-central-1),
+  BAFO production - operations (stack bafo-prod-ops, eu-central-1): AWS Backup of the database and
+  the files bucket (daily, 35 days, copied to the DR vault of bafo-prod-backup-dr in eu-west-1),
   the e-mail alert when GuardDuty finds malware in the files bucket, and the CloudWatch dashboard.
   Deployed after the app stack by scripts/aws/deploy.sh; restore drill in docs/build/AWS_DEPLOY.md
   section 9.

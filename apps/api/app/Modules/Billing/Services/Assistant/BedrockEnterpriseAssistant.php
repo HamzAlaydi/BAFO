@@ -17,7 +17,7 @@ use Throwable;
  * Bedrock Mantle client: the Messages API at https://bedrock-mantle.{region}.api.aws/anthropic,
  * signed with SigV4 (service `bedrock-mantle`) by the default AWS credential chain, so the ECS
  * task role in production and no key anywhere. EnterpriseAssistantManager builds the client for
- * `bafo.ai.bedrock.region` (eu-central-1 by default: Bedrock is not offered in me-central-1).
+ * `bafo.ai.bedrock.region` (eu-central-1 by default, the runtime region).
  *
  * The shared request of ClaudeEnterpriseAssistant, sent with `$client->messages->create` (Mantle
  * has no beta namespace), with the Bedrock model id (`anthropic.claude-opus-5-5`). Without the

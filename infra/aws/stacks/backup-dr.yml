@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   BAFO production - disaster-recovery backup vault (stack bafo-prod-backup-dr, deployed in
-  eu-central-1, another region than the application). AWS Backup copies every daily recovery point
-  of the main vault (ops.yml, me-central-1) here. Encrypted with its own KMS key. Deploy order and
+  BAFO_BACKUP_DR_REGION, default eu-west-1, another region than the application). AWS Backup copies every daily recovery point
+  of the main vault (ops.yml, eu-central-1) here. Encrypted with its own KMS key. Deploy order and
   restore drill in docs/build/AWS_DEPLOY.md.
 
 Parameters:

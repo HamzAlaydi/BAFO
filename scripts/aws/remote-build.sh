@@ -7,8 +7,8 @@ set -euo pipefail
 
 export AWS_PROFILE="${AWS_PROFILE:-bafo}"
 # Runtime region (ECR the services pull from) and build region (CodeBuild). Builds run in
-# eu-central-1 because CodeBuild stayed queued in the newly enabled me-central-1.
-export AWS_REGION="${AWS_REGION:-me-central-1}"
+# eu-central-1 (the runtime region since 2026-11-23; me-central-1 is impaired, see ENV_CONTRACT).
+export AWS_REGION="${AWS_REGION:-eu-central-1}"
 BUILD_REGION="${BUILD_REGION:-eu-central-1}"
 PREFIX="${PREFIX:-bafo-prod}"
 

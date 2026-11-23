@@ -16,7 +16,7 @@ for template in *.yml; do
   region="$AWS_REGION"
   case "$template" in
     waf.yml | health.yml) region="$WAF_REGION" ;;            # CloudFront WAF, Route 53 health metrics
-    mail.yml) region="$SES_REGION" ;;                         # SES is not in me-central-1
+    mail.yml) region="$SES_REGION" ;;                         # SES region
     backup-dr.yml) region="$BACKUP_DR_REGION" ;;              # cross-region copy destination
   esac
   size="$(wc -c <"$template" | tr -d ' ')"

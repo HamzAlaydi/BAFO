@@ -24,7 +24,7 @@ return [
         'key' => env('RESEND_API_KEY'),
     ],
 
-    // MAIL_MAILER=ses. SES is not offered in every region (not in me-central-1), so it has its own
+    // MAIL_MAILER=ses. SES is not offered in every region, so it has its own
     // SES_REGION (infra/aws/ENV_CONTRACT.md). Without keys the AWS SDK uses its default provider
     // chain (the ECS task role); Laravel passes key and secret only when both are set.
     'ses' => [

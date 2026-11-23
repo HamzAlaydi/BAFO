@@ -2,7 +2,7 @@
 
 How BAFO production runs on AWS and how to deploy, roll back, operate and restore it. The binding
 names (variables, secrets, roles, hosts) are in [`infra/aws/ENV_CONTRACT.md`](../../infra/aws/ENV_CONTRACT.md);
-this document never contradicts it. Region **me-central-1** (UAE), account 108121554690, CLI
+this document never contradicts it. Region **eu-central-1** (Frankfurt; moved from me-central-1 on 2026-11-23, see ENV_CONTRACT), account 108121554690, CLI
 profile `bafo`, every resource tagged `Project=bafo`, `Environment=production`.
 
 | Path | What |
@@ -30,7 +30,7 @@ profile `bafo`, every resource tagged `Project=bafo`, `Environment=production`.
   WAF, security headers   WAF                       WebSocket, no WAF
   /_nuxt/*, /_i18n/*      /public/* --(OAC)--+      (Reverb /app/{key})
   cached, rest uncached   rest uncached      |
-        |  X-Bafo-Service: web|api|ws        +--> S3 bafo-prod-files-<account>-me-central-1
+        |  X-Bafo-Service: web|api|ws        +--> S3 bafo-prod-files-<account>-eu-central-1
         |  X-Origin-Verify: <secret>              (public/ via CloudFront, private/ via the API)
         +-----------------------+------------------------+
                                 | HTTP :80 (only the CloudFront origin-facing prefix list)
@@ -49,12 +49,12 @@ profile `bafo`, every resource tagged `Project=bafo`, `Environment=production`.
   |   RDS PostgreSQL 17 Multi-AZ, TLS only     ElastiCache Valkey 8 primary+replica,     |
   |                                             TLS + AUTH, noeviction                   |
   ----------------------------------------------------------------------------------------
-  Secrets Manager bafo-prod/app, bafo-prod/db    ECR bafo/api, bafo/web (me-central-1)
+  Secrets Manager bafo-prod/app, bafo-prod/db    ECR bafo/api, bafo/web (eu-central-1)
   SES eu-central-1 (task role)     CloudWatch logs + alarms -> SNS bafo-prod-alerts
   WAF web ACL in us-east-1         CodeBuild bafo-prod-image-build in eu-central-1
   Bedrock (Mantle) eu-central-1    SNS mobile push, platform application bafo-prod-fcm (FCM)
   GuardDuty Malware Protection on the files bucket (private/, public/), tag-based blocking
-  AWS Backup daily (RDS + files) -> vault bafo-prod, copy -> vault bafo-prod-dr (eu-central-1)
+  AWS Backup daily (RDS + files) -> vault bafo-prod, copy -> vault bafo-prod-dr (eu-west-1)
   Route 53 health checks of the 3 hosts + alarms (us-east-1)   CloudWatch dashboard bafo-prod
 ```
 
@@ -71,14 +71,14 @@ the tasks (another CDN, a TLS hop that appends) means raising that value in `app
 
 | # | Stack | Template | Region | Contents |
 |---|---|---|---|---|
-| 0 | `bafo-prod-build` | `build.yml` | me-central-1 (+ eu-central-1) | ECR repos, CodeBuild project, source bucket. Already deployed. |
+| 0 | `bafo-prod-build` | `build.yml` | eu-central-1 | ECR repos, CodeBuild project, source bucket. Already deployed. |
 | 1 | `bafo-prod-waf` | `waf.yml` | **us-east-1** | Web ACL (CLOUDFRONT): IP reputation, per-IP rate limit, known bad inputs, common rules (body-size and body-pattern rules in COUNT), stricter per-IP rate limit on the sign-in endpoints (429 in the API's error envelope), logs of blocked/counted requests |
-| 2 | `bafo-prod-network` | `network.yml` | me-central-1 | VPC, 2 public + 2 isolated subnets, IGW, S3 endpoint, security groups, **ALB + HTTP listener** |
-| 3 | `bafo-prod-data` | `data.yml` | me-central-1 | RDS, Valkey, files bucket and its policy, GuardDuty Malware Protection plan for the bucket and its role |
-| 4 | `bafo-prod-cdn` | `cdn.yml` | me-central-1 (CloudFront is global) | 3 distributions, OAC, response headers policy for public files, www -> apex redirect function (with aliases) |
-| 5 | `bafo-prod-app` | `app.yml` + nested `app-role.yml` | me-central-1 | cluster, Cloud Map, target groups + listener rules, IAM (Bedrock and its Marketplace subscription, SNS push, SES, S3), task definitions, services, autoscaling, alarms (error-log metric filters included), SNS |
-| 6 | `bafo-prod-backup-dr` | `backup-dr.yml` | **eu-central-1** (`BAFO_BACKUP_DR_REGION`) | KMS key + backup vault `bafo-prod-dr` receiving the daily copies |
-| 7 | `bafo-prod-ops` | `ops.yml` | me-central-1 | KMS key, backup vault `bafo-prod`, backup plan (daily, 35 days, copy to DR) and role `bafo-prod-backup`, backup failure topic, EventBridge rule `bafo-prod-malware-found` -> topic `bafo-prod-security-alerts`, CloudWatch dashboard `bafo-prod` |
+| 2 | `bafo-prod-network` | `network.yml` | eu-central-1 | VPC, 2 public + 2 isolated subnets, IGW, S3 endpoint, security groups, **ALB + HTTP listener** |
+| 3 | `bafo-prod-data` | `data.yml` | eu-central-1 | RDS, Valkey, files bucket and its policy, GuardDuty Malware Protection plan for the bucket and its role |
+| 4 | `bafo-prod-cdn` | `cdn.yml` | eu-central-1 (CloudFront is global) | 3 distributions, OAC, response headers policy for public files, www -> apex redirect function (with aliases) |
+| 5 | `bafo-prod-app` | `app.yml` + nested `app-role.yml` | eu-central-1 | cluster, Cloud Map, target groups + listener rules, IAM (Bedrock and its Marketplace subscription, SNS push, SES, S3), task definitions, services, autoscaling, alarms (error-log metric filters included), SNS |
+| 6 | `bafo-prod-backup-dr` | `backup-dr.yml` | **eu-west-1** (`BAFO_BACKUP_DR_REGION`) | KMS key + backup vault `bafo-prod-dr` receiving the daily copies |
+| 7 | `bafo-prod-ops` | `ops.yml` | eu-central-1 | KMS key, backup vault `bafo-prod`, backup plan (daily, 35 days, copy to DR) and role `bafo-prod-backup`, backup failure topic, EventBridge rule `bafo-prod-malware-found` -> topic `bafo-prod-security-alerts`, CloudWatch dashboard `bafo-prod` |
 | 8 | `bafo-prod-health` | `health.yml` | **us-east-1** | Route 53 HTTPS health checks of web `/healthz`, api `/up`, ws `/up`, their alarms, topic `bafo-prod-health-alerts` |
 | 9 | `bafo-prod-mail` | `mail.yml` | **eu-central-1** (`SES_REGION`) | SES configuration set `bafo-prod` (events to CloudWatch, suppression list), reputation alarms, topic `bafo-prod-mail-alerts`, optional domain identity with Easy DKIM (`BAFO_SENDER_DOMAIN`) |
 | - | `bafo-prod-github` | `github-oidc.yml` | any | optional GitHub Actions deploy role (section 11) |
@@ -98,7 +98,7 @@ means removing the import first. None of that happens in a normal deploy.
 
 `app.yml` keeps one task definition per API role in the nested template `app-role.yml` (the API
 environment is written once there). `deploy.sh` runs `aws cloudformation package`, which uploads
-`app-role.yml` to `s3://bafo-prod-build-<account>-me-central-1/cloudformation/`.
+`app-role.yml` to `s3://bafo-prod-build-<account>-eu-central-1/cloudformation/`.
 
 Validate after editing a template (read-only: size limit and `validate-template` per region):
 
@@ -121,7 +121,7 @@ What happens (60 to 90 minutes, mostly RDS Multi-AZ, Valkey and CloudFront):
 1. `bootstrap-secrets.sh` creates `bafo-prod/db` and `bafo-prod/app` (values never printed).
 2. WAF (us-east-1), network, data (20-40 min), cdn (5-15 min), data again (bucket policy).
 3. `remote-build.sh api|web --push --tag <tag>` in parallel in CodeBuild, then a check that both
-   tags are in ECR me-central-1.
+   tags are in ECR eu-central-1.
 4. The app stack is created with **0 tasks** (`Bootstrap=true`), the `migrate` task runs
    (`migrate --force --isolated=1`, `platform:bootstrap --isolated=1`, then the read-only
    `billing:check-einvoicing` report), its log is printed; a non-zero exit stops the deploy (a
@@ -139,7 +139,7 @@ What happens (60 to 90 minutes, mostly RDS Multi-AZ, Valkey and CloudFront):
    is attached and raises api and web from 0 to their minimum of 2 (their task count is never in
    the template, so later deploys keep whatever autoscaling chose); the script waits until no
    service is at 0 and all are stable.
-6. Operations: the DR backup vault (eu-central-1), the backup plan and the dashboard
+6. Operations: the DR backup vault (eu-west-1), the backup plan and the dashboard
    (`bafo-prod-ops`), the health checks (us-east-1) and the SES configuration set (SES region);
    then the URLs, the dashboard link and the five alert topics are printed.
 
@@ -152,14 +152,14 @@ After the first deploy:
 curl -sS -o /dev/null -w '%{http_code}\n' https://<api-host>/up
 curl -sS -o /dev/null -w '%{http_code}\n' https://<web-host>/healthz
 # The ALB itself must not answer from the internet (expect a timeout)
-curl -m 5 -sS http://$(aws cloudformation describe-stacks --profile bafo --region me-central-1 \
+curl -m 5 -sS http://$(aws cloudformation describe-stacks --profile bafo --region eu-central-1 \
   --stack-name bafo-prod-network --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue" --output text)/up
 # Alarm e-mails: subscribes the address to all five topics (app, backups, security, health in
 # us-east-1, mail in the SES region); AWS sends one confirmation e-mail per topic, click each link
 BAFO_ALERT_EMAIL=ops@example.com scripts/aws/deploy.sh --skip-build --tag <current-tag>
 # First ops-admin password (printed on your terminal only), then log in at https://<api-host>/admin
 # and enrol MFA (ADMIN_MFA_REQUIRED=true)
-aws secretsmanager get-secret-value --profile bafo --region me-central-1 --secret-id bafo-prod/app \
+aws secretsmanager get-secret-value --profile bafo --region eu-central-1 --secret-id bafo-prod/app \
   --query SecretString --output text | python3 -c 'import json,sys; print(json.load(sys.stdin)["ADMIN_SEED_PASSWORD"])'
 # Once that admin has changed its password (and the personal admins exist): remove the long-lived
 # seed password from every task (the seed admin is never recreated while a super admin is active)
@@ -220,7 +220,7 @@ scripts/aws/deploy.sh               # build, migrate, roll out
 scripts/aws/deploy.sh --skip-build --tag <tag>   # images already in ECR (config-only change, retry)
 ```
 
-The current tag: `aws cloudformation describe-stacks --profile bafo --region me-central-1
+The current tag: `aws cloudformation describe-stacks --profile bafo --region eu-central-1
 --stack-name bafo-prod-app --query "Stacks[0].Outputs[?OutputKey=='ImageTag'].OutputValue" --output text`.
 
 Order on every deploy: the migration runs **before** the new code, while the old tasks still serve.
@@ -245,11 +245,11 @@ anything unset keeps its current value): `BAFO_MAIL_FROM`, `BAFO_MAIL_MAILER` (`
 `scripts/aws/deploy.sh --help`.
 
 Push: without `BAFO_PUSH_DRIVER`, each deploy looks up the SNS platform applications named
-`bafo-prod-fcm` (GCM) and `bafo-prod-apns` (APNS or APNS_SANDBOX) in me-central-1
+`bafo-prod-fcm` (GCM) and `bafo-prod-apns` (APNS or APNS_SANDBOX) in eu-central-1
 (`scripts/aws/setup-push.sh` creates them) and sets `PUSH_DRIVER=sns` when one exists **and** the
 image has the `sns` driver (the checkout being built, or the commit of `--tag`; a `-dirty-` tag
 counts as its base commit), else `log` with a note: an image without the driver would fail every
-push job. An ARN given explicitly must be in me-central-1 and named `bafo-prod-*` (the task role
+push job. An ARN given explicitly must be in eu-central-1 and named `bafo-prod-*` (the task role
 publishes only to endpoints of those applications).
 
 Older images with these templates (a rollback, section 5): `PUSH_DRIVER` falls back to `log` as
@@ -273,7 +273,7 @@ the old keys are not migrated.
 - **To a previous release.** Redeploy its image (still in ECR, the last 30 are kept):
 
   ```sh
-  aws ecr describe-images --profile bafo --region me-central-1 --repository-name bafo/api \
+  aws ecr describe-images --profile bafo --region eu-central-1 --repository-name bafo/api \
     --query 'reverse(sort_by(imageDetails,&imagePushedAt))[:10].[imageTags[0],imagePushedAt]' --output table
   scripts/aws/deploy.sh --skip-build --tag <previous-tag>
   ```
@@ -292,7 +292,7 @@ scripts/aws/run-task.sh migrate:status          # artisan in a fresh task, logs 
 scripts/aws/run-task.sh horizon:status
 scripts/aws/exec.sh                              # /bin/sh in an api task
 scripts/aws/exec.sh horizon php artisan horizon:status
-aws logs tail /ecs/bafo-prod/api --follow --profile bafo --region me-central-1
+aws logs tail /ecs/bafo-prod/api --follow --profile bafo --region eu-central-1
 ```
 
 `exec.sh` needs the Session Manager plugin locally and uses ECS Exec (enabled on every service,
@@ -315,22 +315,22 @@ device was removed or its session ended after the push was queued), `push.device
 rejected the token or SNS disabled the endpoint: the row and the SNS endpoint are deleted) and
 `push.endpoint_delete_failed`. Device rows belong to the app session that
 registered them (deleted with it at sign-out, password change or reset); a user keeps at most 10.
-`aws logs tail /ecs/bafo-prod/horizon --follow --filter-pattern '"push."' --profile bafo --region me-central-1`.
+`aws logs tail /ecs/bafo-prod/horizon --follow --filter-pattern '"push."' --profile bafo --region eu-central-1`.
 
 Alarms (no subscription until `BAFO_ALERT_EMAIL` or `aws sns subscribe`):
 
 | Topic (region) | Alarms / events |
 |---|---|
-| `bafo-prod-alerts` (me-central-1) | ALB 5xx and target 5xx, unhealthy targets per target group, RDS CPU / free storage / connections, Valkey memory / engine CPU (highest node), running tasks below desired per service, **more than 10 ERROR+ log lines in 5 minutes** (`bafo-prod-error-logs`: metric filters `{ $.level >= 400 }` on the JSON logs of api, reverb, horizon, scheduler, metrics `bafo-prod/app <role>-error-logs`) |
+| `bafo-prod-alerts` (eu-central-1) | ALB 5xx and target 5xx, unhealthy targets per target group, RDS CPU / free storage / connections, Valkey memory / engine CPU (highest node), running tasks below desired per service, **more than 10 ERROR+ log lines in 5 minutes** (`bafo-prod-error-logs`: metric filters `{ $.level >= 400 }` on the JSON logs of api, reverb, horizon, scheduler, metrics `bafo-prod/app <role>-error-logs`) |
 | `bafo-prod-health-alerts` (us-east-1) | `bafo-prod-{web,api,ws}-down`: the Route 53 health check of that host fails for 2 minutes |
-| `bafo-prod-backup-alerts` (me-central-1) | AWS Backup vault events: backup job failed or expired, copy to DR failed, restore failed, S3 objects not backed up / restored |
-| `bafo-prod-security-alerts` (me-central-1) | GuardDuty Malware Protection found a threat in an object of the files bucket (rule `bafo-prod-malware-found`, one e-mail per object with its key and the CloudFront invalidation command) |
+| `bafo-prod-backup-alerts` (eu-central-1) | AWS Backup vault events: backup job failed or expired, copy to DR failed, restore failed, S3 objects not backed up / restored |
+| `bafo-prod-security-alerts` (eu-central-1) | GuardDuty Malware Protection found a threat in an object of the files bucket (rule `bafo-prod-malware-found`, one e-mail per object with its key and the CloudFront invalidation command) |
 | `bafo-prod-mail-alerts` (SES region) | SES account bounce rate above 2.5 %, complaint rate above 0.05 % (SES reviews an account at 5 % / 0.1 %) |
 
 The WAF COUNT rules should be reviewed in the WAF log after a few weeks; any that never matches
 legitimate traffic can go back to BLOCK in `waf.yml`.
 
-**Dashboard.** CloudWatch dashboard `bafo-prod` (me-central-1, link printed by `deploy.sh`):
+**Dashboard.** CloudWatch dashboard `bafo-prod` (eu-central-1, link printed by `deploy.sh`):
 CloudFront requests and 5xx rate, WAF blocks per rule (us-east-1 metrics), ALB requests / 5xx /
 p95 latency / healthy targets per service, ECS CPU, memory and running tasks per service, ERROR+
 log lines per role, backup jobs, RDS, Valkey per node, and a table of the latest 50 ERROR+ log lines.
@@ -382,19 +382,19 @@ with `BAFO_ALERT_EMAIL`): bucket, key, version, time, and the invalidation comma
 
 ```sh
 # Plan status (ACTIVE expected) and findings
-aws guardduty list-malware-protection-plans --profile bafo --region me-central-1
-aws guardduty get-malware-protection-plan --profile bafo --region me-central-1 \
-  --malware-protection-plan-id "$(aws cloudformation describe-stacks --profile bafo --region me-central-1 \
+aws guardduty list-malware-protection-plans --profile bafo --region eu-central-1
+aws guardduty get-malware-protection-plan --profile bafo --region eu-central-1 \
+  --malware-protection-plan-id "$(aws cloudformation describe-stacks --profile bafo --region eu-central-1 \
   --stack-name bafo-prod-data --query "Stacks[0].Outputs[?OutputKey=='MalwareProtectionPlanId'].OutputValue" --output text)"
 # Verdict of one object (key = private/<files.path> or public/<files.path>)
-aws s3api get-object-tagging --profile bafo --region me-central-1 \
-  --bucket bafo-prod-files-108121554690-me-central-1 --key private/<path>
+aws s3api get-object-tagging --profile bafo --region eu-central-1 \
+  --bucket bafo-prod-files-108121554690-eu-central-1 --key private/<path>
 # False positive confirmed: an administrator removes the tag, the file is served again
-aws s3api delete-object-tagging --profile bafo --region me-central-1 \
-  --bucket bafo-prod-files-108121554690-me-central-1 --key private/<path>
+aws s3api delete-object-tagging --profile bafo --region eu-central-1 \
+  --bucket bafo-prod-files-108121554690-eu-central-1 --key private/<path>
 ```
 
-Every verdict (clean ones too) is an EventBridge event on the default bus of me-central-1
+Every verdict (clean ones too) is an EventBridge event on the default bus of eu-central-1
 (`source aws.guardduty`, `detail-type "GuardDuty Malware Protection Object Scan Result"`); only
 `THREATS_FOUND` on the files bucket is forwarded today. The files row of the `files` table stays:
 the file is listed but cannot be downloaded; deleting it is a business decision (the owner uploads
@@ -447,7 +447,7 @@ Done in steps so the CloudFront hosts keep working until the new names resolve.
    and that host stays valid only while the api distribution exists (the domain is an alternate
    name on the same distribution). The invoice `callback_url` of payments opened before the switch
    points at the old api host too.
-6. **E-mail through SES (eu-central-1; SES is not offered in me-central-1).** The domain identity
+6. **E-mail through SES (eu-central-1, the runtime region).** The domain identity
    is part of the mail stack (`bafo-prod-mail`): Easy DKIM (RSA 2048), custom MAIL FROM
    `mail.bafo.sa`, configuration set `bafo-prod` by default (events, suppression, alarms):
 
@@ -495,7 +495,7 @@ Done in steps so the CloudFront hosts keep working until the new names resolve.
    `DomainName: origin.bafo.sa` with `OriginProtocolPolicy: https-only`. These are template changes
    (network, app, cdn), not parameters yet.
 
-   **The ALB certificate (ACM, me-central-1) must cover every host CloudFront sends, not only
+   **The ALB certificate (ACM, eu-central-1) must cover every host CloudFront sends, not only
    `origin.bafo.sa`.** The distributions forward the viewer `Host` header
    (`Managed-AllViewerAndCloudFrontHeaders`), and CloudFront then uses that host for SNI and checks
    the origin certificate against it (`bafo.sa`, `api.bafo.sa`, `ws.bafo.sa`); a mismatch is a 502
@@ -529,9 +529,9 @@ automatic:
 
 | Data | Protection |
 |---|---|
-| PostgreSQL | automated backups 14 days with point-in-time restore (about 5 min RPO), Multi-AZ standby, deletion protection, final snapshot if the stack ever deletes it; **plus AWS Backup**: daily snapshot at 01:30 UTC kept 35 days in vault `bafo-prod` (me-central-1) and copied to vault `bafo-prod-dr` (eu-central-1), 35 days |
+| PostgreSQL | automated backups 14 days with point-in-time restore (about 5 min RPO), Multi-AZ standby, deletion protection, final snapshot if the stack ever deletes it; **plus AWS Backup**: daily snapshot at 01:30 UTC kept 35 days in vault `bafo-prod` (eu-central-1) and copied to vault `bafo-prod-dr` (eu-west-1), 35 days |
 | Valkey | daily snapshot kept 3 days, replica with automatic failover; holds cache, sessions, queues (lost queued jobs are the risk, not records) |
-| Files (S3) | versioning; overwritten/deleted versions kept 90 days; bucket retained if the stack is deleted; **plus AWS Backup**: daily recovery point kept 35 days, copied to eu-central-1 (35 days) |
+| Files (S3) | versioning; overwritten/deleted versions kept 90 days; bucket retained if the stack is deleted; **plus AWS Backup**: daily recovery point kept 35 days, copied to eu-west-1 (35 days) |
 | Secrets | Secrets Manager versions (AWSPREVIOUS); deletion has a 7-30 day recovery window |
 
 AWS Backup (stacks `bafo-prod-ops` and `bafo-prod-backup-dr`): both vaults are encrypted with their
@@ -539,28 +539,28 @@ own KMS key (rotated yearly, retained if a stack is deleted) and refuse `DeleteR
 everyone but the account root user, so a compromised role cannot erase the backups; recovery points
 expire by their lifecycle. The DR copy protects against losing the region or the primary vault.
 Failures reach `bafo-prod-backup-alerts`. Status: `aws backup list-backup-jobs --by-backup-vault-name
-bafo-prod` and `aws backup list-copy-jobs` (me-central-1).
+bafo-prod` and `aws backup list-copy-jobs` (eu-central-1).
 
-Before a risky migration: `aws rds create-db-snapshot --profile bafo --region me-central-1
+Before a risky migration: `aws rds create-db-snapshot --profile bafo --region eu-central-1
 --db-instance-identifier bafo-prod-db --db-snapshot-identifier bafo-prod-db-before-<tag>`.
 
 **Restore drill (quarterly, about 30 minutes, production untouched):**
 
 ```sh
-out() { aws cloudformation describe-stacks --profile bafo --region me-central-1 --stack-name "$1" \
+out() { aws cloudformation describe-stacks --profile bafo --region eu-central-1 --stack-name "$1" \
   --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
-aws rds restore-db-instance-to-point-in-time --profile bafo --region me-central-1 \
+aws rds restore-db-instance-to-point-in-time --profile bafo --region eu-central-1 \
   --source-db-instance-identifier bafo-prod-db --target-db-instance-identifier bafo-prod-db-drill \
   --use-latest-restorable-time --db-instance-class db.t4g.small --no-multi-az --no-publicly-accessible \
   --db-subnet-group-name "$(out bafo-prod-data DbSubnetGroupName)" \
   --db-parameter-group-name "$(out bafo-prod-data DbParameterGroupName)" \
   --vpc-security-group-ids "$(out bafo-prod-network DatabaseSecurityGroup)"
-aws rds wait db-instance-available --profile bafo --region me-central-1 --db-instance-identifier bafo-prod-db-drill
-DRILL=$(aws rds describe-db-instances --profile bafo --region me-central-1 --db-instance-identifier bafo-prod-db-drill \
+aws rds wait db-instance-available --profile bafo --region eu-central-1 --db-instance-identifier bafo-prod-db-drill
+DRILL=$(aws rds describe-db-instances --profile bafo --region eu-central-1 --db-instance-identifier bafo-prod-db-drill \
   --query 'DBInstances[0].Endpoint.Address' --output text)
 scripts/aws/run-task.sh --env DB_HOST=$DRILL migrate:status        # schema is complete
 scripts/aws/run-task.sh --env DB_HOST=$DRILL tinker --execute='echo \App\Modules\Admin\Models\Admin::count();'
-aws rds delete-db-instance --profile bafo --region me-central-1 --db-instance-identifier bafo-prod-db-drill \
+aws rds delete-db-instance --profile bafo --region eu-central-1 --db-instance-identifier bafo-prod-db-drill \
   --skip-final-snapshot --delete-automated-backups
 ```
 
@@ -574,11 +574,11 @@ single-AZ and deleted at the end. Record the date, the restore point and the dur
    of 2, which would start it again: lower and suspend its scalable target first, then set 0:
 
    ```sh
-   aws application-autoscaling register-scalable-target --profile bafo --region me-central-1 \
+   aws application-autoscaling register-scalable-target --profile bafo --region eu-central-1 \
      --service-namespace ecs --scalable-dimension ecs:service:DesiredCount \
      --resource-id service/bafo-prod/bafo-prod-api --min-capacity 0 --max-capacity 6 \
      --suspended-state DynamicScalingInSuspended=true,DynamicScalingOutSuspended=true,ScheduledScalingSuspended=true
-   aws ecs update-service --profile bafo --region me-central-1 --cluster bafo-prod --service bafo-prod-api --desired-count 0
+   aws ecs update-service --profile bafo --region eu-central-1 --cluster bafo-prod --service bafo-prod-api --desired-count 0
    ```
 2. Restore to a new instance with **every setting of `data.yml`**. CloudFormation adopts the
    instance by name in step 3 but changes nothing on it until the template itself changes, so
@@ -586,7 +586,7 @@ single-AZ and deleted at the end. Record the date, the restore point and the dur
 
    ```sh
    # out() as in the drill
-   aws rds restore-db-instance-to-point-in-time --profile bafo --region me-central-1 \
+   aws rds restore-db-instance-to-point-in-time --profile bafo --region eu-central-1 \
      --source-db-instance-identifier bafo-prod-db --target-db-instance-identifier bafo-prod-db-restored \
      --restore-time <UTC before the incident, e.g. 2026-11-22T08:15:00Z> \
      --db-instance-class db.t4g.small --multi-az --no-publicly-accessible \
@@ -598,9 +598,9 @@ single-AZ and deleted at the end. Record the date, the restore point and the dur
      --enable-cloudwatch-logs-exports postgresql upgrade --copy-tags-to-snapshot \
      --deletion-protection --auto-minor-version-upgrade \
      --tags Key=Project,Value=bafo Key=Environment,Value=production
-   aws rds wait db-instance-available --profile bafo --region me-central-1 --db-instance-identifier bafo-prod-db-restored
+   aws rds wait db-instance-available --profile bafo --region eu-central-1 --db-instance-identifier bafo-prod-db-restored
    # Not options of the restore call:
-   aws rds modify-db-instance --profile bafo --region me-central-1 --db-instance-identifier bafo-prod-db-restored \
+   aws rds modify-db-instance --profile bafo --region eu-central-1 --db-instance-identifier bafo-prod-db-restored \
      --enable-performance-insights --performance-insights-retention-period 7 \
      --preferred-maintenance-window fri:00:00-fri:00:30 --apply-immediately
    ```
@@ -611,7 +611,7 @@ single-AZ and deleted at the end. Record the date, the restore point and the dur
    `postgresql upgrade`, True, True, True):
 
    ```sh
-   aws rds describe-db-instances --profile bafo --region me-central-1 \
+   aws rds describe-db-instances --profile bafo --region eu-central-1 \
      --query "DBInstances[?starts_with(DBInstanceIdentifier,'bafo-prod-db')].[DBInstanceIdentifier,MultiAZ,StorageType,MaxAllocatedStorage,BackupRetentionPeriod,join(' ',EnabledCloudwatchLogsExports||[]),CopyTagsToSnapshot,DeletionProtection,PerformanceInsightsEnabled]" \
      --output table
    ```
@@ -622,17 +622,17 @@ single-AZ and deleted at the end. Record the date, the restore point and the dur
    with `--min-capacity 2 --max-capacity 6 --suspended-state
    DynamicScalingInSuspended=false,DynamicScalingOutSuspended=false,ScheduledScalingSuspended=false`.
 
-S3 object: `aws s3api list-object-versions --bucket bafo-prod-files-108121554690-me-central-1
+S3 object: `aws s3api list-object-versions --bucket bafo-prod-files-108121554690-eu-central-1
 --prefix <key>` then `aws s3api copy-object --copy-source '<bucket>/<key>?versionId=<id>' --bucket
 <bucket> --key <key>`.
 
 **AWS Backup restore drill (quarterly, with the RDS drill above; production untouched).** Restores
 the latest recovery points into new resources, checks them, deletes them. Once a year do it from the
-DR vault (`--region eu-central-1`, vault `bafo-prod-dr`: same commands, the database lands in
+DR vault (`--region eu-west-1`, vault `bafo-prod-dr`: same commands, the database lands in
 eu-central-1, so check it with a temporary instance there or with `pg_restore --list` of a dump).
 
 ```sh
-R="--profile bafo --region me-central-1"
+R="--profile bafo --region eu-central-1"
 ROLE=$(aws cloudformation describe-stacks $R --stack-name bafo-prod-ops \
   --query "Stacks[0].Outputs[?OutputKey=='BackupRoleArn'].OutputValue" --output text)
 latest() { aws backup list-recovery-points-by-backup-vault $R --backup-vault-name bafo-prod \
@@ -657,9 +657,9 @@ restore of the files, restore into a new bucket, check it, then copy the needed 
 `aws s3 sync` (the bucket name and policy stay those of `data.yml`); for the database, the restore
 job's instance replaces the production one with the rename steps of the real restore above.
 
-## 10. التكلفة الشهرية / Monthly cost estimate (me-central-1, on-demand, USD)
+## 10. التكلفة الشهرية / Monthly cost estimate (eu-central-1, on-demand, USD)
 
-AWS price list for me-central-1, 730 h per month, baseline task counts, low traffic. Taxes excluded.
+Computed from the me-central-1 price list before the move to eu-central-1 (Frankfurt prices are about the same or slightly lower), 730 h per month, baseline task counts, low traffic. Taxes excluded.
 
 | Service | Basis | USD / month |
 |---|---|---|
@@ -672,7 +672,7 @@ AWS price list for me-central-1, 730 h per month, baseline task counts, low traf
 | CloudWatch, wave 2 | dashboard (56 metrics, over the free 50) 3; error-log metrics 4 x 0.30; SES event metrics up to 7 x 0.30 (eu-central-1); alarms: error logs (4 metrics) 0.40, health 3 x 0.10, SES 2 x 0.10; Logs Insights table on the dashboard 0.0063 per GB scanned when viewed | 7 |
 | WAF | web ACL 5 + 5 rules x 1 (the sign-in rate rule is the fifth; 991 of 1,500 WCU) + 0.60 per million requests (about 5 M) | 13 |
 | GuardDuty Malware Protection for S3 | 0.1005 per GB scanned and 0.000242 per object (first 1 GB and 1,000 objects a month free); e.g. 5 GB, 5,000 uploads; tags and EventBridge events negligible | 2 |
-| AWS Backup | warm storage S3 0.055 (me-central-1) / 0.06 (eu-central-1) per GB-month, RDS snapshots about 0.10 per GB-month in each region, copy transfer 0.085 per GB; e.g. 20 GB of files and 5 GB of database: about 2.5 S3, 1.5 RDS, 1.3 daily increments copied; 2 KMS keys x 1 | 7 |
+| AWS Backup | warm storage S3 about 0.06 per GB-month (eu-central-1 and eu-west-1), RDS snapshots about 0.10 per GB-month in each region, copy transfer 0.085 per GB; e.g. 20 GB of files and 5 GB of database: about 2.5 S3, 1.5 RDS, 1.3 daily increments copied; 2 KMS keys x 1 | 7 |
 | Route 53 health checks | 3 checks with HTTPS and string matching: 3 x (0.50 + 1 + 1) for AWS endpoints, 3 x (0.75 + 2 + 2) if AWS bills the CloudFront hosts as non-AWS endpoints | 8-14 |
 | CodeBuild (eu-central-1) | arm1.large 0.0175/min, about 25 min per deploy, 15 deploys | 7 |
 | ECR, S3, Secrets Manager, Cloud Map / Route 53 private zone | images about 15 GB x 0.10; files bucket; 2 secrets x 0.40; zone 0.50 | 4 |
@@ -686,7 +686,7 @@ AWS price list for me-central-1, 730 h per month, baseline task counts, low traf
 Variable: autoscaling to 6 api + 6 web tasks adds up to 150 while it lasts; traffic above the
 CloudFront free tier; RDS storage autoscaling (0.279 per GB-month Multi-AZ); backup storage and
 malware scanning grow with the files (about 0.12 per GB of files a month for the two backup copies,
-0.10 per GB uploaded for the scan); the one-off first copy to eu-central-1 is about 0.085 per GB. Savings when stable:
+0.10 per GB uploaded for the scan); the one-off first copy to eu-west-1 is about 0.085 per GB. Savings when stable:
 a 1-year Compute Savings Plan (Fargate about 20 %), an RDS reserved instance (about 35 %), Fargate
 Spot is not suitable for these services.
 
@@ -721,7 +721,7 @@ Spot is not suitable for these services.
   common rule set (`NoUserAgent_HEADER` would block a call without a User-Agent); the app
   authenticates them itself. During the first Sandbox payment, check `aws-waf-logs-bafo-prod-waf`
   (us-east-1) for BLOCK entries on that path anyway (IP reputation and the rate rule still apply).
-- `cache.t3.micro`, not `cache.t4g.micro`: ElastiCache has no t4g nodes in me-central-1.
+- `cache.t4g.micro` (Graviton, 0.5 GiB).
 - No CloudFront/ALB access logs and no VPC flow logs yet (cost); WAF logs cover blocked requests.
 - Malware scanning is asynchronous: a file is downloadable during the few seconds before its scan
   ends, and a download that started before the verdict finishes. A file blocked after
@@ -741,7 +741,7 @@ Spot is not suitable for these services.
   first 503 of a visit, so only a burst of visitors trying the assistant at once reaches that; if
   it pages, deploy with `BAFO_AI_DRIVER=disabled` until access is granted, then `bedrock` again.
   The SNS endpoint actions have no resource-level IAM permissions; the task role may call them in
-  me-central-1 only, and publish only to endpoints of the `bafo-prod-*` platform applications.
+  eu-central-1 only, and publish only to endpoints of the `bafo-prod-*` platform applications.
 - SES stays in the sandbox until a domain is verified and production access is granted (section 7).
 - AWS opens a Saudi region later: every stack takes its region from the deploy, so moving is a new
   deploy there plus a data migration (pg_dump/restore or DMS, S3 copy).

@@ -1,7 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  BAFO production - e-mail (stack bafo-prod-mail, deployed in SES_REGION, eu-central-1: SES is not
-  offered in me-central-1). Configuration set with bounce/complaint/delivery events to CloudWatch,
+  BAFO production - e-mail (stack bafo-prod-mail, deployed in SES_REGION, default eu-central-1). Configuration set with bounce/complaint/delivery events to CloudWatch,
   suppression of bouncing and complaining addresses, reputation alarms with their own SNS topic,
   and, once a domain exists (SenderDomain), its identity with Easy DKIM and a custom MAIL FROM.
   The sandbox, verified addresses and production access: docs/build/AWS_DEPLOY.md section 7.

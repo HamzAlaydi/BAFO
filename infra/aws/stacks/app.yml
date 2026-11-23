@@ -82,7 +82,7 @@ Parameters:
     Type: String
     Default: eu-central-1
     AllowedPattern: '^[a-z]{2}(-[a-z]+)+-[0-9]$'
-    Description: BAFO_AI_BEDROCK_REGION (Bedrock is not offered in me-central-1).
+    Description: BAFO_AI_BEDROCK_REGION (default: the runtime region, eu-central-1).
   BedrockModel:
     Type: String
     Default: anthropic.claude-opus-5-5

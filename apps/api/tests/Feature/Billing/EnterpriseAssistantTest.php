@@ -412,7 +412,7 @@ describe('the Bedrock request (bedrock driver)', function () {
         $request = $transport->requests[0];
         $body = $transport->body(0);
 
-        // Bedrock Mantle in eu-central-1 (Bedrock is not offered in me-central-1), the Messages API
+        // Bedrock Mantle in eu-central-1, the Messages API
         // without the beta surface.
         expect((string) $request->getUri())->toBe('https://bedrock-mantle.eu-central-1.api.aws/anthropic/v1/messages')
             ->and($request->getMethod())->toBe('POST')
