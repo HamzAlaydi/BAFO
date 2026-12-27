@@ -545,3 +545,13 @@
     }
   }
 }
+
+/*
+ * «مساعد بافو» launcher (components/assistant/Launcher.vue): on phones it floats over the bottom of
+ * the page, so the page keeps room under its content for it (pagination, last buttons).
+ */
+@media (max-width: 639px) {
+  html.has-help-launcher main {
+    padding-bottom: 5.5rem;
+  }
+}

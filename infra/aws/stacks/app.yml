@@ -88,6 +88,25 @@ Parameters:
     Default: anthropic.claude-opus-5-5
     AllowedPattern: '^anthropic\.[a-z0-9.:-]+$'
     Description: BAFO_AI_BEDROCK_MODEL, the Bedrock model id.
+  AssistantDriver:
+    Type: String
+    Default: mantle
+    AllowedValues: [mantle, disabled]
+    Description: >-
+      BAFO_ASSISTANT_DRIVER. mantle = «مساعد بافو», the in-product help assistant, on an open model
+      of Amazon Bedrock Mantle (AssistantModel) through the task role; disabled hides it.
+  AssistantModel:
+    Type: String
+    Default: qwen.qwen3-235b-a22b-2507
+    AllowedPattern: '^[a-z0-9][a-z0-9.:_-]+$'
+    Description: BAFO_ASSISTANT_MODEL, a model id of the Mantle chat completions endpoint in BedrockRegion.
+  PaymentsAllowTestMode:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      PAYTABS_ALLOW_TEST_MODE. true lets a PayTabs test profile take test-card payments on this
+      stack, for an end-to-end test only. Keep it false before launch.
   PushDriver:
     Type: String
     Default: log
@@ -338,6 +357,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
@@ -370,6 +392,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
@@ -402,6 +427,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
@@ -434,6 +462,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
@@ -466,6 +497,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn
@@ -498,6 +532,9 @@ Resources:
         AiDriver: !Ref AiDriver
         BedrockRegion: !Ref BedrockRegion
         BedrockModel: !Ref BedrockModel
+        PaymentsAllowTestMode: !Ref PaymentsAllowTestMode
+        AssistantDriver: !Ref AssistantDriver
+        AssistantModel: !Ref AssistantModel
         PushDriver: !Ref PushDriver
         SnsFcmPlatformApplicationArn: !Ref SnsFcmPlatformApplicationArn
         SnsApnsPlatformApplicationArn: !Ref SnsApnsPlatformApplicationArn

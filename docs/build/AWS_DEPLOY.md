@@ -10,7 +10,7 @@ profile `bafo`, every resource tagged `Project=bafo`, `Environment=production`.
 | `infra/aws/stacks/*.yml` | CloudFormation stacks (below) |
 | `scripts/aws/deploy.sh` | full, idempotent deploy (secrets, stacks, images, migration, rollout) |
 | `scripts/aws/bootstrap-secrets.sh` | creates/completes `bafo-prod/app` and `bafo-prod/db` |
-| `scripts/aws/set-secret.sh` | sets an external key (Moyasar, Anthropic) without echoing it; `--clear ADMIN_SEED_PASSWORD` |
+| `scripts/aws/set-secret.sh` | sets an external key (PayTabs, Moyasar, Anthropic) without echoing it; `--clear ADMIN_SEED_PASSWORD` |
 | `scripts/aws/run-task.sh` | one-off `php artisan ...` task with its logs and exit code |
 | `scripts/aws/exec.sh` | shell in a running container (ECS Exec) |
 | `scripts/aws/validate-stacks.sh` | read-only check of every template (size, validate-template) |
@@ -170,10 +170,13 @@ External keys start empty (payments answer `503 payments_unavailable`). Set them
 provides them; `--restart` rolls api, horizon and scheduler so new tasks read the value:
 
 ```sh
-scripts/aws/set-secret.sh --restart MOYASAR_SECRET_KEY        # prompts, input hidden
-scripts/aws/set-secret.sh --restart MOYASAR_PUBLISHABLE_KEY
-scripts/aws/set-secret.sh --restart MOYASAR_WEBHOOK_SECRET
+scripts/aws/set-secret.sh PAYTABS_PROFILE_ID                  # prompts, input hidden
+scripts/aws/set-secret.sh --restart PAYTABS_SERVER_KEY
 ```
+
+The production gateway is PayTabs (`PAYMENT_GATEWAY=paytabs`). The Moyasar keys
+(`MOYASAR_SECRET_KEY`, `MOYASAR_PUBLISHABLE_KEY`, `MOYASAR_WEBHOOK_SECRET`) only matter if the
+stack is switched back to `moyasar`.
 
 The assistant needs no key: `BAFO_AI_DRIVER=bedrock` calls Claude on Amazon Bedrock (Mantle) in
 eu-central-1 with the task role. Until AWS grants the account the model it answers 503 and the web
@@ -190,6 +193,30 @@ subscription was ever cancelled or a later model needs a new offer accepted, the
 (on 2026-11-22: `agreementAvailability.status` `NOT_AVAILABLE`, while entitlement, authorization
 and region are available; the assistant works once that status changes).
 `ANTHROPIC_API_KEY` (`set-secret.sh`) only matters with `BAFO_AI_DRIVER=anthropic`.
+
+**PayTabs.** The client opens the merchant account in the company's name (KYC: commercial
+registration, VAT certificate, owner ID, bank IBAN letter; the live website is checked, so the
+domain must be live first). From the PayTabs dashboard: the **Profile ID** (Profile page) and the
+**Server Key** (Developers > Key management; the Client Key is not used: there is no in-app card
+form). `PAYTABS_BASE_URL` defaults to the Saudi endpoint `https://secure.paytabs.sa`; a profile
+in another region needs its own endpoint. Nothing else is configured in the dashboard: each
+transaction carries its own signed `callback` (`/api/app/v1/billing/gateway-webhooks/paytabs`) and
+`return` (`/api/app/v1/billing/gateway-returns/paytabs`, a form POST answered with 303 to the web
+return page). Turn on **Digital Product Mode** in the dashboard, so the hosted page asks for
+the name and e-mail only (the app prefills both). Without it, the page also asks for a billing
+address. A transaction PayTabs holds for anti-fraud review (`H`) is accepted or rejected in the
+PayTabs dashboard. If the 30-minute checkout hold ends first, the payment expires flagged
+`needs_manual_review` (an error log line names it). After the decision, open it in `/admin` and
+use **Reconcile now**: an accepted transaction is applied as a late confirmation.
+
+A test profile works on the real stack only for an end-to-end test. PayTabs has no test key
+prefix: test transactions have `TST…` references, and in production they are refused (checkout
+503, never settled, a critical log) unless the app stack runs with
+`BAFO_PAYMENTS_ALLOW_TEST_MODE=true scripts/aws/deploy.sh --skip-build --tag <current-tag>`. That
+deploy-log line shows `paytabs: test mode allowed`. Pay with PayTabs' test cards, check a success,
+a decline and a closed page (the payment expires with its 30-minute hold). Then deploy again with
+`BAFO_PAYMENTS_ALLOW_TEST_MODE=false` (the stack keeps the last value) before setting the live
+profile id and server key.
 
 Moyasar in production takes the **live** secret key (`sk_live_…`): a test key (`sk_test_…`) is
 refused there (payments answer `503 payments_unavailable`, a critical log line, and the migrate
@@ -441,7 +468,9 @@ Done in steps so the CloudFront hosts keep working until the new names resolve.
    ```
 
    Hosts, aliases and the certificate stay on later deploys without these variables. Update the
-   mobile app's API base URL, Moyasar callback/webhook URLs and any OAuth client redirect URIs.
+   mobile app's API base URL, a Moyasar dashboard webhook URL if Moyasar is used, and any OAuth
+   client redirect URIs (PayTabs URLs are sent with each transaction from APP_URL; payments opened
+   before the switch keep their CloudFront URLs, which keep working).
    Keep the three distributions (never recreate them): a store build of the mobile app made
    before the domain keeps calling `https://<dxxxx>.cloudfront.net/api/app/v1` until users update,
    and that host stays valid only while the api distribution exists (the domain is an alternate
@@ -717,10 +746,12 @@ Spot is not suitable for these services.
   API calls each). The API's own limit on those reads (`public-reads`, 3,000/min per IP) is higher.
   Watch the `rate-per-ip` metric and raise `BAFO_WAF_RATE_LIMIT` with the traffic; an internal
   path (web -> api inside the VPC) would remove the dependency.
-- Moyasar's server-to-server calls (`POST /api/app/v1/billing/gateway-webhooks/*`) skip the WAF
-  common rule set (`NoUserAgent_HEADER` would block a call without a User-Agent); the app
-  authenticates them itself. During the first Sandbox payment, check `aws-waf-logs-bafo-prod-waf`
-  (us-east-1) for BLOCK entries on that path anyway (IP reputation and the rate rule still apply).
+- The gateway's server-to-server calls (`POST /api/app/v1/billing/gateway-webhooks/*`: the
+  PayTabs callback, Moyasar's callback and webhook) skip the WAF common rule set
+  (`NoUserAgent_HEADER` would block a call without a User-Agent); the app authenticates them itself.
+  During the first test payment, check `aws-waf-logs-bafo-prod-waf` (us-east-1) for BLOCK entries
+  on that path and on the browser return (`/api/app/v1/billing/gateway-returns/paytabs`) anyway
+  (IP reputation and the rate rule still apply).
 - `cache.t4g.micro` (Graviton, 0.5 GiB).
 - No CloudFront/ALB access logs and no VPC flow logs yet (cost); WAF logs cover blocked requests.
 - Malware scanning is asynchronous: a file is downloadable during the few seconds before its scan

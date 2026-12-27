@@ -12,7 +12,7 @@ use App\Support\Exceptions\ApiException;
 use Illuminate\Http\Request;
 
 /**
- * A payment gateway driver (ARCHITECTURE §13.6): `fake` (default) or `moyasar`.
+ * A payment gateway driver (ARCHITECTURE §13.6): `fake` (default), `paytabs` or `moyasar`.
  */
 interface PaymentGateway
 {

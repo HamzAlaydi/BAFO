@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Modules\Billing\Http\Controllers\AppV1\CouponController;
 use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseAssistantController;
 use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseLeadController;
+use App\Modules\Billing\Http\Controllers\AppV1\GatewayReturnController;
 use App\Modules\Billing\Http\Controllers\AppV1\GatewayWebhookController;
 use App\Modules\Billing\Http\Controllers\AppV1\InvoiceController;
 use App\Modules\Billing\Http\Controllers\AppV1\PaymentController;
@@ -58,6 +59,12 @@ Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
     Route::post('billing/gateway-webhooks/{gateway}', GatewayWebhookController::class)
         ->where('gateway', '[a-z0-9_]+')
         ->name('billing.gateway-webhooks');
+
+    // The payer's browser back from a hosted page that returns with a form POST (PayTabs): 303 to
+    // the web return page (GatewayReturnController).
+    Route::match(['GET', 'POST'], 'billing/gateway-returns/{gateway}', GatewayReturnController::class)
+        ->where('gateway', '[a-z0-9_]+')
+        ->name('billing.gateway-returns');
 });
 
 Route::prefix('billing')->name('billing.')->group(static function (): void {

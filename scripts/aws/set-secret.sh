@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Set one externally issued key of bafo-prod/app (Moyasar, Anthropic) without echoing it, then
-# optionally restart the API image services so new tasks read it (ECS injects secrets at task start).
+# Set one externally issued key of bafo-prod/app (PayTabs, Moyasar, Anthropic) without echoing
+# it, then optionally restart the API image services so new tasks read it (ECS injects secrets at
+# task start).
 #   scripts/aws/set-secret.sh [--restart] <KEY>          # prompts, input hidden
 #   printf '%s' "$VALUE" | scripts/aws/set-secret.sh <KEY>   # or from stdin (CI, password manager)
 #   scripts/aws/set-secret.sh [--restart] --clear <KEY>  # sets it to an empty value
-# KEY: ANTHROPIC_API_KEY, MOYASAR_SECRET_KEY, MOYASAR_PUBLISHABLE_KEY, MOYASAR_WEBHOOK_SECRET; with
+# KEY: PAYTABS_PROFILE_ID, PAYTABS_SERVER_KEY, ANTHROPIC_API_KEY, MOYASAR_SECRET_KEY,
+# MOYASAR_PUBLISHABLE_KEY, MOYASAR_WEBHOOK_SECRET; with
 # --clear also ADMIN_SEED_PASSWORD (blank it once the first ops admin has signed in: the seed admin
 # is only created while no active super admin exists, so the long-lived password then leaves
 # every task). The other generated keys (APP_KEY, PASSPORT_*, REDIS_PASSWORD, REVERB_*,
@@ -26,7 +28,8 @@ while :; do
 done
 key="${1:-}"
 case "$key" in
-  ANTHROPIC_API_KEY | MOYASAR_SECRET_KEY | MOYASAR_PUBLISHABLE_KEY | MOYASAR_WEBHOOK_SECRET) ;;
+  PAYTABS_PROFILE_ID | PAYTABS_SERVER_KEY | ANTHROPIC_API_KEY | MOYASAR_SECRET_KEY | \
+    MOYASAR_PUBLISHABLE_KEY | MOYASAR_WEBHOOK_SECRET) ;;
   ADMIN_SEED_PASSWORD) [ "$clear" = true ] || die "$key can only be cleared here: --clear $key (see --help)" ;;
   -h | --help | "") awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
   *) die "$key cannot be set here (see --help)" ;;

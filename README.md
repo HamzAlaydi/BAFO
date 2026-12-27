@@ -310,9 +310,10 @@ ARCHITECTURE §15.2.
 | `REVERB_PORT`, `REVERB_SCHEME`, `REVERB_PUBLIC_HOST` | `8085`, `http`, `localhost` | Handed to the clients through `GET /app-config` |
 | `MAIL_MAILER` | `log` | E-mail transport |
 | `OTP_FAKE_CODE` | empty | Fixed OTP code, honoured in `local` and `testing` only |
-| `PAYMENT_GATEWAY` | `fake` | `fake` or `moyasar`; the fake driver is refused in production |
+| `PAYMENT_GATEWAY` | `fake` | `fake`, `paytabs` (production) or `moyasar`; the fake driver is refused in production |
 | `PAYMENT_FAKE_AUTO_APPROVE` | `false` | Skip the fake checkout page and approve at once |
-| `MOYASAR_SECRET_KEY`, `MOYASAR_PUBLISHABLE_KEY`, `MOYASAR_WEBHOOK_SECRET` | empty | Real gateway keys (without them: 503 `gateway_not_configured`) |
+| `PAYTABS_PROFILE_ID`, `PAYTABS_SERVER_KEY` | empty | PayTabs keys (without them: 503 `gateway_not_configured`); `PAYTABS_BASE_URL` defaults to the Saudi endpoint |
+| `MOYASAR_SECRET_KEY`, `MOYASAR_PUBLISHABLE_KEY`, `MOYASAR_WEBHOOK_SECRET` | empty | Moyasar keys, only with `PAYMENT_GATEWAY=moyasar` |
 | `BILLING_ALLOWED_RETURN_URLS` | `http://localhost:3000` | Where checkout may return to |
 | `EINVOICING_DRIVER` | `fake` | ZATCA e-invoicing provider |
 | `SELLER_*` | placeholders | Seller details printed on tax invoices |
@@ -348,7 +349,7 @@ External services sit behind interfaces. By default they run on local fake or sa
 
 | Service | This build | For production |
 |---|---|---|
-| **Payment gateway** | `fake`: a local hosted checkout page (`/pay/fake/{payment}`) with Approve and Decline, which returns to the app like a real gateway. It is refused when `APP_ENV=production` | `moyasar` driver skeleton (hosted invoices, webhook check). It needs real keys and an end-to-end test against the Moyasar sandbox |
+| **Payment gateway** | `fake`: a local hosted checkout page (`/pay/fake/{payment}`) with Approve and Decline, which returns to the app like a real gateway. It is refused when `APP_ENV=production` | `paytabs` driver (Hosted Payment Page, signed callback and browser return, every payment re-read from PayTabs). It needs the client's profile id and server key and an end-to-end test with a PayTabs test profile. A `moyasar` driver is kept as an alternative |
 | **E-invoicing (ZATCA)** | `fake`: clears every invoice at once with ZATCA-shaped ids and a base64 TLV QR code. The tax invoice PDFs are real | A real ZATCA provider driver (onboarding, clearance and reporting) |
 | **Push notifications** | API: the `log` driver writes to the `push` log channel. Mobile: `NoopPushService` (no Firebase project), so device tokens are never registered. In-app notifications and realtime updates are real | A Firebase project, `FirebasePushService` in the app and an FCM/APNs driver on the API |
 | **SMS** | None. OTP codes go by e-mail only | SMS OTP and a sender id are Release 1.2 items |

@@ -63,7 +63,7 @@ use Illuminate\Support\Facades\RateLimiter;
  * Billing module.
  *
  * Plans, subscriptions, trials, grants, coupons and vouchers; checkout through the
- * PaymentGateway interface (fake, moyasar) and its fake hosted page; tax invoices through
+ * PaymentGateway interface (fake, paytabs, moyasar) and its fake hosted page; tax invoices through
  * EInvoicing (phase1, fake); R4 sponsorship and sponsored passes; AccessPolicy; the enterprise
  * request-a-quote leads and «مساعد بافو», their AI assistant (EnterpriseAssistantManager).
  *

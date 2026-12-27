@@ -43,5 +43,9 @@ if (useRuntimeConfig().public.indexable !== true) {
       <NuxtPage />
     </NuxtLayout>
     <UiToaster />
+    <!-- «مساعد بافو»: client only (public pages are server-rendered, the flag loads on the client). -->
+    <ClientOnly>
+      <AssistantLauncher v-if="!appConfig.inMaintenance" />
+    </ClientOnly>
   </div>
 </template>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Services;
 
+use App\Modules\Assistant\Services\AssistantManager;
 use App\Modules\Billing\Services\Assistant\EnterpriseAssistantManager;
 use App\Modules\Platform\Enums\LegalDocumentCode;
 use App\Modules\Platform\Models\LegalDocument;
@@ -24,6 +25,7 @@ final readonly class AppConfigBuilder
         private Settings $settings,
         private FeatureFlags $features,
         private EnterpriseAssistantManager $assistants,
+        private AssistantManager $helpAssistant,
     ) {}
 
     /**
@@ -68,6 +70,10 @@ final readonly class AppConfigBuilder
                 // BAFO_AI_DRIVER=disabled); the web then shows the request-a-quote form only. Not
                 // a release-scope flag, so it is not in `flags`.
                 'enterprise_assistant' => $this->assistants->enabled(),
+                // «مساعد بافو», the in-product help assistant (Assistant module, POST
+                // /assistant/messages): false while BAFO_ASSISTANT_DRIVER is disabled. Not a
+                // release-scope flag either.
+                'assistant' => $this->helpAssistant->enabled(),
                 'flags' => $flags,
             ],
             'currency' => 'SAR',

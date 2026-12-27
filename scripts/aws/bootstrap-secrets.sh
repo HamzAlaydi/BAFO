@@ -2,7 +2,8 @@
 # Create or complete the production secrets in Secrets Manager (infra/aws/ENV_CONTRACT.md):
 #   bafo-prod/app  APP_KEY, PASSPORT_PRIVATE_KEY/PUBLIC_KEY (RSA 4096 PEM), REVERB_APP_KEY/SECRET,
 #                  REDIS_PASSWORD, ADMIN_SEED_PASSWORD, ORIGIN_VERIFY_SECRET, and empty
-#                  ANTHROPIC_API_KEY, MOYASAR_SECRET_KEY, MOYASAR_PUBLISHABLE_KEY, MOYASAR_WEBHOOK_SECRET
+#                  ANTHROPIC_API_KEY, PAYTABS_PROFILE_ID, PAYTABS_SERVER_KEY, MOYASAR_SECRET_KEY,
+#                  MOYASAR_PUBLISHABLE_KEY, MOYASAR_WEBHOOK_SECRET
 #   bafo-prod/db   username (bafo_admin), password
 # Idempotent: only missing keys are added, an existing value is never changed (no rotation: RDS,
 # Valkey AUTH, CloudFront and running tasks all hold them). Values are never printed and never
@@ -86,6 +87,9 @@ if kind == "app":
         # ALB header condition: up to 128 characters, no * or ? (wildcards) -> alphanumeric 64.
         "ORIGIN_VERIFY_SECRET": lambda: token(64),
         "ANTHROPIC_API_KEY": lambda: "",
+        # Issued by PayTabs (dashboard: Profile, Developers > Key management); set-secret.sh.
+        "PAYTABS_PROFILE_ID": lambda: "",
+        "PAYTABS_SERVER_KEY": lambda: "",
         "MOYASAR_SECRET_KEY": lambda: "",
         "MOYASAR_PUBLISHABLE_KEY": lambda: "",
         "MOYASAR_WEBHOOK_SECRET": lambda: "",

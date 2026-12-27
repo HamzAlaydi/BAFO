@@ -44,6 +44,7 @@
              through a recording transport). -->
         <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <env name="BAFO_AI_DRIVER" value="fake" force="true"/>
+        <env name="BAFO_ASSISTANT_DRIVER" value="fake" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

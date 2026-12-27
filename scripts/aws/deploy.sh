@@ -38,8 +38,13 @@
 #   BAFO_WAF_AUTH_RATE_LIMIT  sign-in POSTs per IP per 5 minutes (waf stack, default 100)
 #   BAFO_ALERT_EMAIL   subscribes this address to every alert topic (app, backup, security,
 #                      health, mail; AWS sends one confirmation e-mail per topic)
+#   BAFO_PAYMENTS_ALLOW_TEST_MODE  true lets a PayTabs test profile take test-card payments
+#                      (an end-to-end test on this stack); the stack keeps the last value, so
+#                      deploy again with false before launch
 #   BAFO_AI_DRIVER     bedrock (template default) | anthropic | disabled;
 #                      BAFO_AI_BEDROCK_REGION (default eu-central-1), BAFO_AI_BEDROCK_MODEL
+#   BAFO_ASSISTANT_DRIVER  mantle (template default) | disabled: «مساعد بافو», the in-product help
+#                      assistant; BAFO_ASSISTANT_MODEL (default qwen.qwen3-235b-a22b-2507, Bedrock Mantle)
 #   BAFO_PUSH_DRIVER   log | sns (default: sns when an SNS platform application exists and the
 #                      image has the sns driver, else log)
 #   BAFO_SNS_FCM_ARN, BAFO_SNS_APNS_ARN  platform applications (default: looked up by name,
@@ -216,6 +221,9 @@ add_param AiDriver "${BAFO_AI_DRIVER:-}"
 add_param BedrockRegion "${BAFO_AI_BEDROCK_REGION:-}"
 add_param BedrockModel "${BAFO_AI_BEDROCK_MODEL:-}"
 add_param AlertEmail "${BAFO_ALERT_EMAIL:-}"
+add_param PaymentsAllowTestMode "${BAFO_PAYMENTS_ALLOW_TEST_MODE:-}"
+add_param AssistantDriver "${BAFO_ASSISTANT_DRIVER:-}"
+add_param AssistantModel "${BAFO_ASSISTANT_MODEL:-}"
 
 # Mobile push (SNS): explicit ARN, else the platform application named <PREFIX>-fcm / -apns in this
 # region (scripts/aws/setup-push.sh), else what the stack has. PUSH_DRIVER follows unless set.

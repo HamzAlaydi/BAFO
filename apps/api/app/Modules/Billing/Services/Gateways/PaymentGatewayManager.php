@@ -17,10 +17,10 @@ use InvalidArgumentException;
  * configured driver (`bafo.billing.gateway.driver`); an existing payment is always handled by
  * the driver recorded in `payments.gateway`.
  *
- * When payments cannot be taken (the fake driver in production, SECURITY_REVIEW S-10; Moyasar
- * without keys; an unknown driver name), the payment endpoints answer 503 `payments_unavailable`
- * (infra/aws/ENV_CONTRACT.md) and nothing else is affected: the trial, the plans and the
- * existing records keep working.
+ * When payments cannot be taken (the fake driver in production, SECURITY_REVIEW S-10; PayTabs or
+ * Moyasar without keys; an unknown driver name), the payment endpoints answer 503
+ * `payments_unavailable` (infra/aws/ENV_CONTRACT.md) and nothing else is affected: the trial, the
+ * plans and the existing records keep working.
  */
 final readonly class PaymentGatewayManager
 {
@@ -32,6 +32,7 @@ final readonly class PaymentGatewayManager
     public const array DRIVERS = [
         FakePaymentGateway::NAME => FakePaymentGateway::class,
         MoyasarPaymentGateway::NAME => MoyasarPaymentGateway::class,
+        PayTabsPaymentGateway::NAME => PayTabsPaymentGateway::class,
     ];
 
     public function __construct(private Container $container) {}

@@ -19,7 +19,8 @@ return [
     'vat_rate_bp' => 1500,
 
     // PaymentGateway drivers (ARCHITECTURE §13.6): fake (default, local hosted page; refused in
-    // production) or moyasar. Missing keys → payments answer 503 payments_unavailable
+    // production), paytabs (the production gateway) or moyasar. Missing keys → payments answer
+    // 503 payments_unavailable
     // (infra/aws/ENV_CONTRACT.md); the trial and everything else keep working.
     'gateway' => [
         'driver' => env('PAYMENT_GATEWAY', 'fake'),
@@ -40,6 +41,21 @@ return [
             // A test secret key (sk_test_…) is refused in production (payments → 503) unless this
             // is true: only for a production-like staging stack, never on the real one.
             'allow_test_keys' => (bool) env('MOYASAR_ALLOW_TEST_KEYS', false),
+            'timeout_seconds' => 15,
+        ],
+
+        // Hosted Payment Page (PT2 API). The browser comes back to the API with a form POST
+        // (/api/app/v1/billing/gateway-returns/paytabs, then 303 to the web `return_url`, allow-listed
+        // below); PayTabs' server calls /api/app/v1/billing/gateway-webhooks/paytabs. Both URLs are
+        // sent with each transaction and signed under APP_KEY: nothing to configure in the PayTabs
+        // dashboard. PAYTABS_BASE_URL is the profile's region endpoint (Saudi Arabia by default).
+        'paytabs' => [
+            'base_url' => env('PAYTABS_BASE_URL') ?: 'https://secure.paytabs.sa',
+            'profile_id' => env('PAYTABS_PROFILE_ID', ''),
+            'server_key' => env('PAYTABS_SERVER_KEY', ''),
+            // A test profile's transactions (TST… references) are refused in production unless this
+            // is true: only for an end-to-end test with PayTabs' test cards, off again before launch.
+            'allow_test_mode' => (bool) env('PAYTABS_ALLOW_TEST_MODE', false),
             'timeout_seconds' => 15,
         ],
     ],

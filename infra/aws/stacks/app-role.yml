@@ -28,6 +28,9 @@ Parameters:
   AiDriver: { Type: String, Default: disabled }
   BedrockRegion: { Type: String, Default: eu-central-1 }
   BedrockModel: { Type: String, Default: anthropic.claude-opus-5-5 }
+  PaymentsAllowTestMode: { Type: String, Default: 'false' }
+  AssistantDriver: { Type: String, Default: disabled }
+  AssistantModel: { Type: String, Default: qwen.qwen3-235b-a22b-2507 }
   PushDriver: { Type: String, Default: log }
   SnsFcmPlatformApplicationArn: { Type: String, Default: '' }
   SnsApnsPlatformApplicationArn: { Type: String, Default: '' }
@@ -154,7 +157,8 @@ Resources:
             - { Name: ADMIN_SEED_EMAIL, Value: !Ref AdminEmail }
             - { Name: ADMIN_MFA_REQUIRED, Value: 'true' }
             - { Name: DEMO_MAIL_PREVIEW, Value: 'false' }
-            - { Name: PAYMENT_GATEWAY, Value: moyasar } # empty keys => 503 payments_unavailable
+            - { Name: PAYMENT_GATEWAY, Value: paytabs } # empty keys => 503 payments_unavailable
+            - { Name: PAYTABS_ALLOW_TEST_MODE, Value: !Ref PaymentsAllowTestMode }
             - { Name: BILLING_ALLOWED_RETURN_ORIGINS, Value: !Sub 'https://${WebHost}' }
             - { Name: EINVOICING_DRIVER, Value: phase1 }
             - { Name: SELLER_NAME_AR, Value: !Ref SellerNameAr }
@@ -176,6 +180,9 @@ Resources:
             - { Name: BAFO_AI_DRIVER, Value: !Ref AiDriver }
             - { Name: BAFO_AI_BEDROCK_REGION, Value: !Ref BedrockRegion }
             - { Name: BAFO_AI_BEDROCK_MODEL, Value: !Ref BedrockModel }
+            # «مساعد بافو», the in-product help assistant: an open model on Bedrock Mantle (task role).
+            - { Name: BAFO_ASSISTANT_DRIVER, Value: !Ref AssistantDriver }
+            - { Name: BAFO_ASSISTANT_MODEL, Value: !Ref AssistantModel }
           # valueFrom = secret ARN + JSON key (ECS injects the value; nothing is in the image or here).
           Secrets:
             - { Name: APP_KEY, ValueFrom: !Sub '${AppSecretArn}:APP_KEY::' }
@@ -187,6 +194,8 @@ Resources:
             - { Name: PASSPORT_PRIVATE_KEY, ValueFrom: !Sub '${AppSecretArn}:PASSPORT_PRIVATE_KEY::' }
             - { Name: PASSPORT_PUBLIC_KEY, ValueFrom: !Sub '${AppSecretArn}:PASSPORT_PUBLIC_KEY::' }
             - { Name: ADMIN_SEED_PASSWORD, ValueFrom: !Sub '${AppSecretArn}:ADMIN_SEED_PASSWORD::' }
+            - { Name: PAYTABS_PROFILE_ID, ValueFrom: !Sub '${AppSecretArn}:PAYTABS_PROFILE_ID::' }
+            - { Name: PAYTABS_SERVER_KEY, ValueFrom: !Sub '${AppSecretArn}:PAYTABS_SERVER_KEY::' }
             - { Name: MOYASAR_SECRET_KEY, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_SECRET_KEY::' }
             - { Name: MOYASAR_PUBLISHABLE_KEY, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_PUBLISHABLE_KEY::' }
             - { Name: MOYASAR_WEBHOOK_SECRET, ValueFrom: !Sub '${AppSecretArn}:MOYASAR_WEBHOOK_SECRET::' }

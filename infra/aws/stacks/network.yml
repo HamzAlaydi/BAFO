@@ -136,7 +136,7 @@ Resources:
         - { IpProtocol: tcp, FromPort: 3000, ToPort: 3000, CidrIp: !Ref VpcCidr, Description: web tasks }
       Tags: [{ Key: Name, Value: !Sub '${AWS::StackName}-alb' }]
 
-  # Task groups keep the default allow-all egress (ECR, Secrets Manager, SES, Anthropic, Moyasar
+  # Task groups keep the default allow-all egress (ECR, Secrets Manager, SES, Anthropic, PayTabs
   # over the internet; there is no NAT gateway).
   ApiTaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup

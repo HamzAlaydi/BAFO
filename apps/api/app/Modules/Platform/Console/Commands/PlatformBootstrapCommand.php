@@ -123,22 +123,72 @@ final class PlatformBootstrapCommand extends Command implements Isolatable
     }
 
     /**
-     * One deploy-log line on the payment gateway (PAYMENT_GATEWAY, MOYASAR_*), read from the
-     * Billing config only (no Billing class) and never printing a key. Informational: payments
+     * One deploy-log line on the payment gateway (PAYMENT_GATEWAY, PAYTABS_*, MOYASAR_*), read from
+     * the Billing config only (no Billing class) and never printing a key. Informational: payments
      * that cannot run answer 503 payments_unavailable; the deploy goes on.
      */
     private function reportPayments(): void
     {
         $driver = config('bafo.billing.gateway.driver');
-        $secretKey = config('bafo.billing.gateway.moyasar.secret_key');
         $production = $this->laravel->isProduction();
 
-        if ($driver !== 'moyasar') {
-            $state = is_string($driver) ? $driver : '?';
-            $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', $production ? "<fg=yellow>{$state}: refused in production</>" : $state);
+        if ($driver === 'paytabs') {
+            $this->reportPayTabs($production);
 
             return;
         }
+
+        if ($driver === 'moyasar') {
+            $this->reportMoyasar($production);
+
+            return;
+        }
+
+        $state = is_string($driver) ? $driver : '?';
+        $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', $production ? "<fg=yellow>{$state}: refused in production</>" : $state);
+    }
+
+    private function reportPayTabs(bool $production): void
+    {
+        $profileId = config('bafo.billing.gateway.paytabs.profile_id');
+        $profileId = is_scalar($profileId) ? trim((string) $profileId) : '';
+        $serverKey = config('bafo.billing.gateway.paytabs.server_key');
+        $baseUrl = config('bafo.billing.gateway.paytabs.base_url');
+
+        if ($profileId === '' || ! is_string($serverKey) || trim($serverKey) === '') {
+            $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', '<fg=yellow>paytabs: PAYTABS_PROFILE_ID or PAYTABS_SERVER_KEY not set, payments answer 503</>');
+
+            return;
+        }
+
+        // The same checks as PayTabsPaymentGateway::available().
+        if (! ctype_digit($profileId) || (int) $profileId <= 0) {
+            $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', '<fg=yellow>paytabs: PAYTABS_PROFILE_ID is not a numeric profile id, payments answer 503</>');
+
+            return;
+        }
+
+        if (! is_string($baseUrl) || ! str_starts_with(trim($baseUrl), 'https://')) {
+            $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', '<fg=yellow>paytabs: PAYTABS_BASE_URL is not https, payments answer 503</>');
+
+            return;
+        }
+
+        if ($production && config('bafo.billing.gateway.paytabs.allow_test_mode') === true) {
+            $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', '<fg=red>paytabs: test mode allowed</>');
+            $this->components->warn('PAYTABS_ALLOW_TEST_MODE is true in production: test-card payments are accepted. Turn it off before launch.');
+
+            return;
+        }
+
+        // A test profile cannot be told from its keys: its TST… transactions are refused in
+        // production (PayTabsPaymentGateway).
+        $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', 'paytabs: configured');
+    }
+
+    private function reportMoyasar(bool $production): void
+    {
+        $secretKey = config('bafo.billing.gateway.moyasar.secret_key');
 
         if (! is_string($secretKey) || $secretKey === '') {
             $this->components->twoColumnDetail('Payments (PAYMENT_GATEWAY)', '<fg=yellow>moyasar: MOYASAR_SECRET_KEY not set, payments answer 503</>');

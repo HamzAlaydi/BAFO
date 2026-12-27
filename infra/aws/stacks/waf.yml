@@ -107,12 +107,12 @@ Resources:
         #   pasted rich text; input is validated by the API and output is escaped by Vue/Blade.
         # - SizeRestrictions_QUERYSTRING (2 KB): Arabic search terms are 6 bytes per letter once
         #   percent-encoded, plus list filters.
-        # Not evaluated for the payment gateway's server-to-server POSTs (Moyasar invoice
-        # callback_url and dashboard webhook): NoUserAgent_HEADER (BLOCK) would answer a call
-        # without a User-Agent with a 403 that Laravel never sees, and a paid invoice would only be
-        # picked up by the reconciler. The app authenticates those calls itself (HMAC under APP_KEY
-        # on callback_url, secret_token for the webhook) and re-reads every payment from Moyasar;
-        # IP reputation, the rate rule and known bad inputs still apply to them.
+        # Not evaluated for the payment gateway's server-to-server POSTs (the PayTabs callback,
+        # Moyasar's callback_url and dashboard webhook): NoUserAgent_HEADER (BLOCK) would answer a
+        # call without a User-Agent with a 403 that Laravel never sees, and a paid transaction would
+        # only be picked up by the reconciler. The app authenticates those calls itself (HMAC under
+        # APP_KEY on the callback URLs, secret_token for the Moyasar webhook) and re-reads every
+        # payment from the gateway; IP reputation, the rate rule and known bad inputs still apply.
         - Name: common
           Priority: 3
           OverrideAction: { None: {} }

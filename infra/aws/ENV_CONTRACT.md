@@ -93,8 +93,9 @@ their security groups only admit the ALB. Reverb registers in Cloud Map as
 
 `bafo-prod/app` (JSON) keys: `APP_KEY`, `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY`,
 `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REDIS_PASSWORD`, `ADMIN_SEED_PASSWORD`,
-`ORIGIN_VERIFY_SECRET`, `ANTHROPIC_API_KEY` (may be empty), `MOYASAR_SECRET_KEY`,
-`MOYASAR_PUBLISHABLE_KEY`, `MOYASAR_WEBHOOK_SECRET` (may be empty).
+`ORIGIN_VERIFY_SECRET`, `ANTHROPIC_API_KEY` (may be empty), `PAYTABS_PROFILE_ID`,
+`PAYTABS_SERVER_KEY`, `MOYASAR_SECRET_KEY`, `MOYASAR_PUBLISHABLE_KEY`, `MOYASAR_WEBHOOK_SECRET`
+(may be empty).
 `bafo-prod/db` (JSON) keys: `username`, `password`.
 Generated once by `scripts/aws/bootstrap-secrets.sh` (values never printed).
 
@@ -169,8 +170,16 @@ ADMIN_SEED_PASSWORD=<secret>          # active super admin exists, never changes
 ADMIN_MFA_REQUIRED=true
 DEMO_MAIL_PREVIEW=false
 
-PAYMENT_GATEWAY=moyasar               # keys empty => payments answer 503 payments_unavailable
-MOYASAR_SECRET_KEY=<secret>
+BAFO_ASSISTANT_DRIVER=mantle          # «مساعد بافو» help assistant (app stack AssistantDriver)
+BAFO_ASSISTANT_MODEL=qwen.qwen3-235b-a22b-2507   # open model on Bedrock Mantle, task role auth
+PAYMENT_GATEWAY=paytabs               # keys empty => payments answer 503 payments_unavailable
+PAYTABS_PROFILE_ID=<secret>
+PAYTABS_SERVER_KEY=<secret>
+# PAYTABS_BASE_URL=https://secure.paytabs.sa   # default (Saudi profile); another region's endpoint
+PAYTABS_ALLOW_TEST_MODE=false         # app stack parameter PaymentsAllowTestMode: true only for an
+                                      # end-to-end test with a test profile; otherwise its TST…
+                                      # transactions answer 503 / are never settled in production
+MOYASAR_SECRET_KEY=<secret>           # only used with PAYMENT_GATEWAY=moyasar
 MOYASAR_PUBLISHABLE_KEY=<secret>
 MOYASAR_WEBHOOK_SECRET=<secret>
 # MOYASAR_ALLOW_TEST_KEYS=true        # optional, only on a production-like staging stack: without it

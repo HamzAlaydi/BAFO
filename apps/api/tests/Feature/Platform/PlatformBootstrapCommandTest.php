@@ -339,3 +339,28 @@ it('reports the payment gateway without printing a key', function (string $drive
     'test key allowed (staging)' => ['moyasar', 'sk_test_abcdef123456', true, 'moyasar: test key'],
     'live key' => ['moyasar', 'sk_live_abcdef123456', false, 'moyasar: configured'],
 ]);
+
+it('reports PayTabs without printing its server key', function (string $profileId, string $serverKey, bool $allowTest, string $expected, string $baseUrl = 'https://secure.paytabs.sa') {
+    config()->set('bafo.billing.gateway.driver', 'paytabs');
+    config()->set('bafo.billing.gateway.paytabs.base_url', $baseUrl);
+    config()->set('bafo.billing.gateway.paytabs.profile_id', $profileId);
+    config()->set('bafo.billing.gateway.paytabs.server_key', $serverKey);
+    config()->set('bafo.billing.gateway.paytabs.allow_test_mode', $allowTest);
+
+    [$exitCode, $output] = platformBootstrap();
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('Payments (PAYMENT_GATEWAY)', $expected);
+
+    if ($serverKey !== '') {
+        expect($output)->not->toContain($serverKey);
+    }
+})->with([
+    'no keys' => ['', '', false, 'PAYTABS_PROFILE_ID or PAYTABS_SERVER_KEY not set'],
+    'no server key' => ['87654', '', false, 'PAYTABS_PROFILE_ID or PAYTABS_SERVER_KEY not set'],
+    'configured' => ['87654', 'SZJN-SERVER-KEY-1234', false, 'paytabs: configured'],
+    'test mode allowed in production' => ['87654', 'SZJN-SERVER-KEY-1234', true, 'paytabs: test mode allowed'],
+    'profile id not a number' => ['PT-87654', 'SZJN-SERVER-KEY-1234', false, 'PAYTABS_PROFILE_ID is not a numeric profile id'],
+    'profile id zero' => ['0', 'SZJN-SERVER-KEY-1234', false, 'PAYTABS_PROFILE_ID is not a numeric profile id'],
+    'plain http endpoint' => ['87654', 'SZJN-SERVER-KEY-1234', false, 'PAYTABS_BASE_URL is not https', 'http://secure.paytabs.test'],
+]);

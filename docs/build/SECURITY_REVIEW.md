@@ -152,7 +152,7 @@ Some IPv6 forms carry an IPv4 address: `64:ff9b::a9fe:a9fe` (NAT64, which reache
 
 **Fix.** `PaymentGatewayManager` refuses the fake driver in production with 503 `gateway_not_configured`.
 
-**Test:** `PaymentIntegrityTest`. It also shows that forged gateway webhooks (fake and Moyasar) are refused, that `verify` asks the gateway, and that client-sent amounts or status on checkout are ignored.
+**Test:** `PaymentIntegrityTest`. It also shows that forged gateway webhooks (fake and Moyasar) are refused (PayTabs: `PayTabsGatewayTest`, which also refuses forged browser returns and test-profile payments in production), that `verify` asks the gateway, and that client-sent amounts or status on checkout are ignored.
 
 ## 2. Areas verified without findings (regression tests added)
 

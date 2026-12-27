@@ -8,7 +8,9 @@ use App\Modules\Billing\Enums\GatewayPaymentStatus;
 
 /**
  * A payment as the gateway sees it (ARCHITECTURE §13.6):
- * `{status: paid|failed|pending, amountMinor, currency, failureCode?, failureMessage?}`.
+ * `{status: paid|failed|pending, amountMinor, currency, failureCode?, failureMessage?, onHold}`.
+ * `onHold`: pending because the gateway holds an authorised transaction for its own review
+ * (PayTabs `H`), so money may still be taken after the checkout hold.
  */
 final readonly class GatewayPaymentState
 {
@@ -18,6 +20,7 @@ final readonly class GatewayPaymentState
         public ?string $currency = null,
         public ?string $failureCode = null,
         public ?string $failureMessage = null,
+        public bool $onHold = false,
     ) {}
 
     public static function paid(int $amountMinor, string $currency): self
@@ -30,8 +33,8 @@ final readonly class GatewayPaymentState
         return new self(GatewayPaymentStatus::Failed, failureCode: $failureCode, failureMessage: $failureMessage);
     }
 
-    public static function pending(): self
+    public static function pending(bool $onHold = false): self
     {
-        return new self(GatewayPaymentStatus::Pending);
+        return new self(GatewayPaymentStatus::Pending, onHold: $onHold);
     }
 }

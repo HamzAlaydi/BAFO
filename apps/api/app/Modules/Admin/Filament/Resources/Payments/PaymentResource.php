@@ -95,7 +95,7 @@ final class PaymentResource extends AdminResource
             ->filters([
                 SelectFilter::make('status')->label(self::field('status'))->multiple()->options(Display::options(PaymentStatus::class)),
                 SelectFilter::make('purpose')->label(self::field('purpose'))->options(Display::options(PaymentPurpose::class)),
-                SelectFilter::make('gateway')->label(self::field('gateway'))->options(['fake' => 'fake', 'moyasar' => 'moyasar']),
+                SelectFilter::make('gateway')->label(self::field('gateway'))->options(['fake' => 'fake', 'paytabs' => 'paytabs', 'moyasar' => 'moyasar']),
                 Filter::make('needs_review')->label(self::field('needs_review'))
                     ->query(static fn (Builder $query): Builder => $query->where('metadata->needs_manual_review', true)),
                 Filter::make('created_at')
