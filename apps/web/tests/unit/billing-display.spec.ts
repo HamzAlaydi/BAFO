@@ -3,6 +3,7 @@ import {
   isBillingInterval,
   isHostedCheckoutUrl,
   parsePositiveInt,
+  paymentIdFromQuery,
   paymentOutcome,
   planIntervalPrice,
   recallCheckout,
@@ -53,6 +54,19 @@ describe('query parsing', () => {
     expect(safeDashboardReturn('/\\evil.example')).toBeNull()
     expect(safeDashboardReturn('/ar/auth/login')).toBeNull()
     expect(safeDashboardReturn('/ar/dashboardx')).toBeNull()
+  })
+
+  it('keeps only the leading ULID of a payment return query', () => {
+    const id = '01j9pay0000000000000000001'
+    expect(paymentIdFromQuery(id)).toBe(id)
+    expect(paymentIdFromQuery([id, 'other'])).toBe(id)
+    // A gateway query appended after a second `?` cannot change the payment.
+    expect(paymentIdFromQuery(`${id}?id=abc&status=paid`)).toBe(id)
+    expect(paymentIdFromQuery('01J9PAY0000000000000000001')).toBe('01J9PAY0000000000000000001')
+    expect(paymentIdFromQuery('01j9pay')).toBeNull()
+    expect(paymentIdFromQuery('../../billing/payments/x')).toBeNull()
+    expect(paymentIdFromQuery('01j9pay000000000000000000u')).toBeNull()
+    expect(paymentIdFromQuery(undefined)).toBeNull()
   })
 
   it('strips the locale prefix for localised links', () => {

@@ -95,6 +95,7 @@ return [
             'competitions_this_month' => 'Competitions this month',
             'payments_today' => 'Payments today',
             'failed_einvoices' => 'Failed e-invoices',
+            'held_einvoices' => ':count of them held until the e-invoicing settings are fixed',
             'sponsorships_awaiting_voucher' => 'Covered fees awaiting a voucher',
         ],
         'live' => [
@@ -360,10 +361,10 @@ return [
                 'download' => 'Download PDF',
                 'retry' => 'Retry e-invoice',
                 'credit_note' => 'Record credit note',
-                'credit_note_help' => 'The credit note is issued in the e-invoicing provider\'s portal; this records its reference for the full invoice.',
+                'credit_note_help' => 'In phase 1 BAFO issues the credit note (QR and PDF) for the full invoice; enter your reference for it. For an invoice cleared through an e-invoicing provider, the note is issued in the provider\'s portal and its reference is recorded here.',
             ],
             'notifications' => [
-                'cleared' => 'The e-invoice was accepted.',
+                'cleared' => 'The e-invoice was issued.',
                 'still_failing' => 'The e-invoice is still failing.',
                 'credit_note_recorded' => 'The credit note was recorded.',
             ],

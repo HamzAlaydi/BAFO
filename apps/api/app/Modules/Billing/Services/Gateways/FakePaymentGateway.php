@@ -9,7 +9,6 @@ use App\Modules\Billing\Data\CheckoutSession;
 use App\Modules\Billing\Data\GatewayPaymentState;
 use App\Modules\Billing\Data\GatewayWebhook;
 use App\Modules\Billing\Models\Payment;
-use App\Support\Exceptions\ApiException;
 use Illuminate\Http\Request;
 
 /**
@@ -24,10 +23,15 @@ final class FakePaymentGateway implements PaymentGateway
 
     public const string STATE_KEY = 'fake_state';
 
+    public function available(): bool
+    {
+        return ! app()->isProduction();
+    }
+
     public function createCheckout(Payment $payment, string $returnUrl): CheckoutSession
     {
-        if (app()->isProduction()) {
-            throw new ApiException('gateway_not_configured', 'billing.errors.gateway_not_configured', 503);
+        if (! $this->available()) {
+            throw PaymentGatewayManager::unavailable();
         }
 
         $this->mark($payment, 'pending');

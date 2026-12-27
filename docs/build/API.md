@@ -895,6 +895,13 @@ Retention: conversations without a lead are pruned after 30 days (`model:prune`,
 - Response 200 `{}` for a valid call, whether or not anything changed.
 - 400 `invalid_webhook` for a bad signature.
 - CSRF is not applicable; this is an API route.
+- `paytabs`: the transaction's own `callback` (`?payment={id}&signature={hmac}`); the body is ignored and the payment is re-read from PayTabs.
+
+**`GET|POST /billing/gateway-returns/{gateway}`** · guest (the signature is verified by the driver) · `app.v1.billing.gateway-returns`
+
+- Where the payer's browser lands after a hosted page that returns with a form POST (`paytabs`): `?payment={id}&signature={hmac}`.
+- Response 303 to the payment's `return_url` + `payment={id}&gateway=paytabs` (the web return page). The posted fields are ignored.
+- 400 `invalid_webhook` for a bad signature; 404 for a gateway without a browser return (`fake`, `moyasar`) or an unknown one.
 
 #### Sponsorship (R4)
 
@@ -933,6 +940,16 @@ Retention: conversations without a lead are pruned after 30 days (`model:prune`,
   - the coupon errors;
   - for `intent=invite`, the invitation rows are validated up front exactly like `POST …/invitations`: 422 `validation_failed` with `details.item_codes`, or 409 `invitation_cutoff_passed`.
 
+### 1.7a Assistant («مساعد بافو», the in-product help assistant)
+
+**`POST /assistant/messages`** · guest-tolerant, `assistant` (per user, else per IP: 8/min, 100/day) · `app.v1.assistant.messages.store`
+
+- Body: `message` (1–1500 characters), `history` (optional, at most 12 turns `{role: user|assistant, content ≤ 3000}`: the visible transcript before this message; the server is stateless), `page` (optional, the locale-free path the browser is on, e.g. `/dashboard/competitions`).
+- The bearer token is read softly: a valid token of an active account answers as that customer (read-only tools over their own organization); no token, a stale token or a blocked account answers as a visitor. Never 401; the account gate does not apply.
+- Response 200 `{reply}`: Markdown whose links are same-site paths only (the web adds the locale prefix).
+- 503 `assistant_unavailable` (assistant disabled, model unreachable or throttled); 422 for an invalid body (e.g. a `system` or `tool` role in `history`); 429.
+- `GET /app-config` → `features.assistant` says whether to show it.
+
 ### 1.8 Notifications and devices
 
 | Method and path | Auth | Name | Request | Returns |
@@ -943,7 +960,7 @@ Retention: conversations without a lead are pruned after 30 days (`model:prune`,
 | `POST /notifications/read-all` | user | `app.v1.notifications.read-all` | – | `{"unread_count": 0}` |
 | `DELETE /notifications/{notification}` | user | `app.v1.notifications.destroy` | – | 204 |
 | `DELETE /notifications` | user | `app.v1.notifications.destroy-all` | – | 204 |
-| `POST /devices` | user | `app.v1.devices.store` | `token` (required, max:512), `platform` (in:ios,android,web), `device_name` (nullable, max:120), `app_version` (nullable, semver) | 201 `Device` (§2.11). **Upsert by token**: an existing token is re-assigned to this user and `last_seen_at` is updated. |
+| `POST /devices` | user | `app.v1.devices.store` | `token` (required, max:512), `platform` (in:ios,android,web), `device_name` (nullable, max:120), `app_version` (nullable, semver) | 201 `Device` (§2.11). **Upsert by token**: an existing token is re-assigned to this user and `last_seen_at` is updated. The device is linked to the session (bearer token) of the request: signing out, changing the password (other sessions) or resetting it (all sessions) deletes it, and no push goes to a device whose session expired. A user keeps at most 10 devices (this one plus the most recently seen others; the rest are removed). |
 | `DELETE /devices/{device}` | user (the owner) | `app.v1.devices.destroy` | – | 204 |
 
 ### 1.9 Integrations (dashboard)
@@ -1823,6 +1840,7 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
     "release_scope": "core",
     "sponsorship": true,
     "enterprise_assistant": false,
+    "assistant": true,
     "flags": {"team_management": false, "vendor_directory": true, "integrations_api": false, "csv_import_export": false,
               "sponsorship": true, "bafo_round": false, "sealed_format": false, "advanced_rules": false,
               "final_pricing_window": false, "deletion_approval": false, "deleted_competitions": false,
@@ -1835,7 +1853,7 @@ Create and rotate responses add `"secret": "whsec_…"` **once**.
 }
 ```
 
-`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 23 keys of `RELEASE_SCOPE.md` §1.3 in that order, `supplier_import` last (unknown keys ignored, missing keys read as `false`). The core values above are FEEDBACK_R1 §2 (`vendor_directory`, `dark_mode`, `extend_competition` and `supplier_import` on in core). `sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes. `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`. `features.enterprise_assistant` says whether «مساعد بافو» is available on `/enterprise` (an AI driver is configured: `fake`, or `anthropic` with a key); it is not a release-scope flag and is not in `flags`.
+`features.release_scope` is for display only; clients branch on `features.flags.<name>`, which always holds the 23 keys of `RELEASE_SCOPE.md` §1.3 in that order, `supplier_import` last (unknown keys ignored, missing keys read as `false`). The core values above are FEEDBACK_R1 §2 (`vendor_directory`, `dark_mode`, `extend_competition` and `supplier_import` on in core). `sponsorship` follows the admin setting `sponsorship.enabled` (on by default) in both scopes. `features.sponsorship` is kept for compatibility and always equals `features.flags.sponsorship`. `features.enterprise_assistant` says whether «مساعد بافو» is available on `/enterprise` (an AI driver is configured: `fake`, or `anthropic` with a key); it is not a release-scope flag and is not in `flags`. `features.assistant` says whether «مساعد بافو», the in-product help assistant (§1.7a), is on (`BAFO_ASSISTANT_DRIVER` is `mantle` or `fake`); it is not a release-scope flag either.
 
 `maintenance.message` is localised. `store_links` and `support` are admin settings (empty strings until set). The local demo seed (`PlatformDemoSeeder`) fills them with clearly marked placeholders on the reserved `bafo.example` domain; real values are set in the admin before release.
 

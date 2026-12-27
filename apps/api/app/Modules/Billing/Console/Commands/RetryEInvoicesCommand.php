@@ -13,8 +13,9 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * `billing:retry-einvoices` (every five minutes, ARCHITECTURE §12): invoices with
- * `einvoice_status ∈ {pending, failed}` and fewer than 10 attempts are issued again; accepted
- * invoices whose PDF is missing get it rendered.
+ * `einvoice_status ∈ {pending, failed}` and fewer than 10 attempts are issued again (held
+ * invoices spend no attempt, so they are issued as soon as the configuration is fixed); issued
+ * invoices (generated, cleared, reported) whose PDF is missing get it rendered.
  */
 final class RetryEInvoicesCommand extends Command
 {
@@ -33,7 +34,7 @@ final class RetryEInvoicesCommand extends Command
                     $retry->whereIn('einvoice_status', [EInvoiceStatus::Pending->value, EInvoiceStatus::Failed->value])
                         ->where('einvoice_attempts', '<', IssueEInvoice::MAX_ATTEMPTS);
                 })->orWhere(static function (Builder $pdf): void {
-                    $pdf->whereIn('einvoice_status', [EInvoiceStatus::Cleared->value, EInvoiceStatus::Reported->value])
+                    $pdf->whereIn('einvoice_status', array_map(static fn (EInvoiceStatus $status): string => $status->value, EInvoiceStatus::issued()))
                         ->whereNull('pdf_file_id');
                 });
             })

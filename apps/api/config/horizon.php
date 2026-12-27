@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
-
 return [
 
     /*
@@ -69,10 +67,8 @@ return [
     |
     */
 
-    'prefix' => env(
-        'HORIZON_PREFIX',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_horizon:'
-    ),
+    // Pinned (not derived from APP_NAME), like the Redis key prefix in config/database.php.
+    'prefix' => env('HORIZON_PREFIX', 'bafo_horizon:'),
 
     /*
     |--------------------------------------------------------------------------
@@ -241,10 +237,28 @@ return [
     ],
 
     'environments' => [
+        // One `horizon` task of 0.5 vCPU / 1 GB on AWS (infra/aws/ENV_CONTRACT.md) runs every queue
+        // the app dispatches to: 4 to 5 workers, under 0.8 GB even with every worker at its
+        // memory limit. `main` and `low` have no balancing: one pool per supervisor takes its
+        // queues in the listed order (OTP and invitation mail first) and grows with the backlog
+        // from minProcesses to maxProcesses. Each task stop must allow 120 s (`low` timeout).
         'production' => [
-            'live' => [],
-            'main' => ['balanceMaxShift' => 1, 'balanceCooldown' => 3],
-            'low' => ['balanceMaxShift' => 1, 'balanceCooldown' => 3],
+            // Broadcasts, CloseCompetition, EndBafoRound: two workers always up.
+            'live' => ['maxProcesses' => 2],
+            'main' => [
+                'queue' => ['mail', 'billing', 'notifications', 'default'],
+                'balance' => false,
+                'minProcesses' => 1,
+                'maxProcesses' => 2,
+                'balanceMaxShift' => 1,
+                'balanceCooldown' => 3,
+            ],
+            'low' => [
+                'queue' => ['pdf', 'imports', 'webhooks'],
+                'balance' => false,
+                'minProcesses' => 1,
+                'maxProcesses' => 1,
+            ],
         ],
 
         'local' => [

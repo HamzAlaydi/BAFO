@@ -31,6 +31,8 @@ const NAMESPACES = new Set([
   'errors', 'validation', 'glossary', 'landing', 'legal',
   // FEEDBACK_R1 §11.2: W44 `/enterprise` has its own namespace.
   'enterprise',
+  // «مساعد بافو», the in-product help assistant (floating chat on every page).
+  'assistant',
 ])
 
 /** The master error list of CONVENTIONS §8 (every code a client can receive). */

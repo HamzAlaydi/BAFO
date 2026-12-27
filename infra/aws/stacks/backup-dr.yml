@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - disaster-recovery backup vault (stack bafo-prod-backup-dr, deployed in
+  BAFO_BACKUP_DR_REGION, default eu-west-1, another region than the application). AWS Backup copies every daily recovery point
+  of the main vault (ops.yml, eu-central-1) here. Encrypted with its own KMS key. Deploy order and
+  restore drill in docs/build/AWS_DEPLOY.md.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+
+Resources:
+  # Customer managed key (rotated yearly): keys and recovery points outlive the stack.
+  VaultKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: BAFO production - AWS Backup DR vault
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          # IAM policies of the account decide (AWS Backup uses the key through grants).
+          - Sid: AccountAdministers
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: 'kms:*'
+            Resource: '*'
+
+  VaultKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/${Prefix}-backup-dr'
+      TargetKeyId: !Ref VaultKey
+
+  Vault:
+    Type: AWS::Backup::BackupVault
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BackupVaultName: !Sub '${Prefix}-dr'
+      EncryptionKeyArn: !GetAtt VaultKey.Arn
+      # Recovery points end with their lifecycle (35 days, set by the copy rule); no role or user
+      # can delete one earlier (AWS Backup guide, "Deny access to delete recovery points"), only
+      # the account root user (break glass).
+      AccessPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyDeleteRecoveryPoint
+            Effect: Deny
+            Principal: '*'
+            Action: backup:DeleteRecoveryPoint
+            Resource: '*'
+            Condition:
+              ArnNotEquals: { 'aws:PrincipalArn': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+
+Outputs:
+  VaultArn:
+    Description: Destination of the cross-region copy (ops.yml parameter DrVaultArn).
+    Value: !GetAtt Vault.BackupVaultArn
+  VaultName:
+    Value: !Ref Vault
+  VaultKeyArn:
+    Value: !GetAtt VaultKey.Arn

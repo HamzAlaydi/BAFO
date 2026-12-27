@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
 use Pdo\Mysql;
 
 return [
@@ -98,7 +97,13 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
+            // RDS enforces TLS (rds.force_ssl=1): production sets DB_SSLMODE=require, which
+            // encrypts but does not authenticate the server. verify-full also needs DB_SSLROOTCERT
+            // pointing at the RDS CA bundle (global-bundle.pem), which the production image does
+            // NOT ship yet: switching to verify-full before docker/production/Dockerfile adds it
+            // fails every connection.
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'sslrootcert' => env('DB_SSLROOTCERT'),
             'timezone' => 'UTC',
         ],
 
@@ -148,11 +153,14 @@ return [
 
     'redis' => [
 
-        'client' => env('REDIS_CLIENT', 'phpredis'),
+        // predis is a composer dependency; the phpredis extension is not installed in the images.
+        'client' => env('REDIS_CLIENT', 'predis'),
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
-            'prefix' => env('REDIS_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-database-'),
+            // Pinned (not derived from APP_NAME): queues, delayed jobs and rate limits live under
+            // this prefix, and a rename would orphan every pending job.
+            'prefix' => env('REDIS_PREFIX', 'bafo-database-'),
             'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
@@ -163,6 +171,11 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_DB', '0'),
+            // tcp locally; tls for ElastiCache / Valkey with in-transit encryption (and REDIS_PASSWORD
+            // as the AUTH token). Its certificate is publicly trusted: the system CA bundle verifies
+            // it, host name included. A rediss:// REDIS_URL implies tls.
+            'scheme' => env('REDIS_SCHEME') ?: (str_starts_with((string) env('REDIS_URL'), 'rediss://') ? 'tls' : 'tcp'),
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
@@ -176,6 +189,11 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_CACHE_DB', '1'),
+            // tcp locally; tls for ElastiCache / Valkey with in-transit encryption (and REDIS_PASSWORD
+            // as the AUTH token). Its certificate is publicly trusted: the system CA bundle verifies
+            // it, host name included. A rediss:// REDIS_URL implies tls.
+            'scheme' => env('REDIS_SCHEME') ?: (str_starts_with((string) env('REDIS_URL'), 'rediss://') ? 'tls' : 'tcp'),
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),

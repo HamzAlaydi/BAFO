@@ -214,6 +214,35 @@ describe('W15 fees step', () => {
     useAppConfigStore().config = null
   })
 
+  it('shows the saved cover switch of an invitee added on the page after the section loaded (selected mode)', async () => {
+    useAppConfigStore().config = makeAppConfig({}, 'full')
+    billing.fetchSponsorship.mockResolvedValue({ ...sponsorship, mode: 'selected' })
+    competitions.listInvitations.mockResolvedValue({ invitations: [], counts: {} })
+    billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote({ mode: 'selected', lines: [] }))
+    const wrapper = await mountSuspended(StepFees, { props: { competition: makeIssuerCompetition() } })
+    await flush()
+    expect(wrapper.findAll('tbody button[role="switch"]')).toHaveLength(0)
+
+    // The participants picker above adds inv2, and the page reloads the competition.
+    const line = { invitation_id: 'inv2', email: 'inv2@supplier.sa', organization_name: null, coverage: 'none' as const, reason: null }
+    competitions.listInvitations.mockResolvedValue({ invitations: [makeInvitation('inv2')], counts: {} })
+    billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote({ mode: 'selected', lines: [line] }))
+    await wrapper.setProps({ competition: makeIssuerCompetition() })
+    await flush()
+    const toggle = () => wrapper.get('tbody button[role="switch"]')
+    expect(toggle().attributes('aria-checked')).toBe('false')
+
+    competitions.updateInvitation.mockResolvedValue(makeInvitation('inv2', { sponsored_requested: true }))
+    competitions.listInvitations.mockResolvedValue({ invitations: [makeInvitation('inv2', { sponsored_requested: true })], counts: {} })
+    billing.fetchSponsorshipQuote.mockResolvedValue(makeQuote({ mode: 'selected', lines: [{ ...line, coverage: 'sponsored' }] }))
+    await toggle().trigger('click')
+    await flush()
+    expect(competitions.updateInvitation).toHaveBeenCalledWith(COMPETITION_ID, 'inv2', { sponsored: true })
+    expect(toggle().attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain(t('sponsorship.coverage.sponsored'))
+    useAppConfigStore().config = null
+  })
+
   it('shows the published card of a never-configured sponsorship (status null) without a raw key', async () => {
     useAppConfigStore().config = makeAppConfig({}, 'core')
     const wrapper = await mountSuspended(SponsorshipCard, { props: { competitionId: COMPETITION_ID, sponsorship: { ...sponsorship, status: null }, canManage: true } })

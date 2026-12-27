@@ -24,9 +24,15 @@ use Illuminate\Support\Facades\Log;
  * verify endpoint, the fake page, the reconciler and the admin all call it. Under
  * `SELECT … FOR UPDATE` on the payment:
  *
- * - a terminal payment does not change (except the late `expired → succeeded`);
+ * - a terminal payment does not change, except a late paid confirmation: `expired → succeeded`
+ *   always, and `failed → succeeded` when the caller re-read a payment the gateway itself had
+ *   failed after its hosted checkout opened (`$afterGatewayFailure`, see mayStillBePaid()). The
+ *   order is fulfilled if it still can be; otherwise the payment keeps the money on record with
+ *   `needs_manual_review` and an error is logged for the admins;
  * - paid, with the exact amount and currency → `succeeded`, fulfil, redeem the coupon,
- *   PaymentSucceeded; any other amount → `failed` (`amount_mismatch`);
+ *   PaymentSucceeded; any other amount or currency → `failed` (`amount_mismatch`), flagged
+ *   `needs_manual_review` with what the gateway reported (a payment that had already failed
+ *   only gets the flag and the code: no second PaymentFailed);
  * - failed → `failed`, the pending subscription is cancelled and the pending passes voided,
  *   PaymentFailed.
  *
@@ -35,31 +41,88 @@ use Illuminate\Support\Facades\Log;
  */
 final readonly class HandleGatewayResult
 {
+    public const string AMOUNT_MISMATCH = 'amount_mismatch';
+
     public function __construct(
         private PaymentFulfiller $fulfiller,
         private CompleteSponsorshipIntent $completeSponsorship,
     ) {}
 
-    public function handle(Payment $payment, GatewayPaymentState $state, ?Actor $actor = null, ?string $manualReference = null): Payment
+    /**
+     * A payment the gateway itself failed (declined, cancelled, voided …) after its hosted checkout
+     * opened, so the gateway may still report money for it later, e.g. the payer retried on the
+     * same hosted page. Not a checkout that never opened (no gateway reference), not a zero total
+     * (`internal:`), not an amount mismatch (already flagged for review).
+     */
+    public static function mayStillBePaid(Payment $payment): bool
+    {
+        $reference = (string) $payment->gateway_reference;
+
+        return $payment->status === PaymentStatus::Failed
+            && $reference !== ''
+            && ! str_starts_with($reference, 'internal:')
+            && $payment->failure_code !== self::AMOUNT_MISMATCH;
+    }
+
+    /**
+     * @param  bool  $afterGatewayFailure  the caller re-read a failed payment from the gateway
+     *                                     (ReconcilePayment on an authentic webhook or callback):
+     *                                     a paid answer is then a late confirmation
+     */
+    public function handle(Payment $payment, GatewayPaymentState $state, ?Actor $actor = null, ?string $manualReference = null, bool $afterGatewayFailure = false): Payment
     {
         $actor ??= CurrentActor::get();
 
         /** @var array{0: Payment, 1: bool} $result */
-        $result = DB::transaction(function () use ($payment, $state, $actor, $manualReference): array {
+        $result = DB::transaction(function () use ($payment, $state, $actor, $manualReference, $afterGatewayFailure): array {
             /** @var Payment $locked */
             $locked = Payment::query()->lockForUpdate()->findOrFail($payment->id);
             $now = CarbonImmutable::now();
-            $late = $locked->status === PaymentStatus::Expired;
+            $late = $locked->status === PaymentStatus::Expired
+                || ($afterGatewayFailure && self::mayStillBePaid($locked));
 
             if ($state->status === GatewayPaymentStatus::Pending
-                || $locked->status->isTerminal()
+                || ($locked->status->isTerminal() && ! $late)
                 || ($late && $state->status !== GatewayPaymentStatus::Paid)) {
                 return [$locked, false];
             }
 
+            if ($late && $locked->status === PaymentStatus::Failed) {
+                // The gateway failed this payment and now reports money for it: never ignored.
+                Log::error('Gateway reported a payment it had failed as paid; applying it as a late confirmation.', [
+                    'payment_id' => $locked->public_id,
+                    'failure_code' => $locked->failure_code,
+                    'gateway_minor' => $state->amountMinor,
+                    'gateway_currency' => $state->currency,
+                ]);
+            }
+
             if ($state->status === GatewayPaymentStatus::Paid) {
                 if ($state->amountMinor !== $locked->total_minor || strtoupper((string) $state->currency) !== $locked->currency) {
-                    $this->fail($locked, 'amount_mismatch', null, $now, $actor);
+                    // The gateway took money, but not this payment's amount: nothing is fulfilled and
+                    // the admins resolve it (refund in the gateway dashboard).
+                    $locked->metadata = [
+                        ...$locked->metadata,
+                        'needs_manual_review' => true,
+                        'gateway_amount_minor' => $state->amountMinor,
+                        'gateway_currency' => $state->currency,
+                    ];
+                    Log::error('Gateway reported a paid amount that does not match the payment; manual review needed.', [
+                        'payment_id' => $locked->public_id,
+                        'expected_minor' => $locked->total_minor,
+                        'expected_currency' => $locked->currency,
+                        'gateway_minor' => $state->amountMinor,
+                        'gateway_currency' => $state->currency,
+                    ]);
+
+                    if ($locked->status === PaymentStatus::Failed) {
+                        // Already failed and abandoned: record the review, without a second PaymentFailed.
+                        $locked->forceFill(['failure_code' => self::AMOUNT_MISMATCH])->save();
+
+                        return [$locked, false];
+                    }
+
+                    $this->fail($locked, self::AMOUNT_MISMATCH, null, $now, $actor);
 
                     return [$locked, false];
                 }
@@ -96,11 +159,13 @@ final readonly class HandleGatewayResult
 
         if (! $fulfilled) {
             // A late confirmation whose order was already abandoned: keep the money on record and
-            // let the admins resolve it (ARCHITECTURE §6.4 `expired → succeeded`).
+            // let the admins resolve it (ARCHITECTURE §6.4 `expired → succeeded`, and `failed →
+            // succeeded` after a gateway failure). Money without delivery: an error, not a warning.
             $payment->metadata = [...$payment->metadata, 'needs_manual_review' => true];
-            Log::warning('Payment succeeded but could not be fulfilled; manual review needed.', [
+            Log::error('Payment succeeded but could not be fulfilled; manual review needed.', [
                 'payment_id' => $payment->public_id,
                 'late' => $late,
+                'from' => $from->value,
             ]);
         }
 

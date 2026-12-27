@@ -22,7 +22,7 @@ where the contract is silent (`CONTRACT-GAP` in code), and what other owners nee
 |---|---|---|
 | `AccessPolicy` | `Services\DbAccessPolicy` | Follows §3.6 and §8.4 exactly. `participationAccess()` returns `Data\ParticipationAccess`; its `toArray()` is the `access` object of API.md §2.6. `coverageFor()` returns `array<int, Enums\Coverage>` keyed by invitation id. `resolveJoin()` locks the reserved pass: with an own plan the pass is released (`covered_by_own_plan`), otherwise it becomes `joined`; with neither it throws 403 `plan_required` with `details.access`. |
 | `SponsorshipService` | `Services\DbSponsorshipService` | `reserveForPublish()` and `reserveForInvitations()` lock the sponsorship row and throw 409 `sponsorship_payment_required` with `details.quote` (a SponsorshipQuote) without writing anything. `reserveForInvitations()` does nothing on a draft: the passes are reserved at publish. |
-| `PaymentGateway` | `Services\Gateways\FakePaymentGateway`, `MoyasarPaymentGateway` (resolved by `PaymentGatewayManager`) | An existing payment always uses the driver recorded in `payments.gateway`. Moyasar with no keys returns 503 `gateway_not_configured`; an HTTP failure returns 502 `gateway_error`. |
+| `PaymentGateway` | `Services\Gateways\FakePaymentGateway`, `PayTabsPaymentGateway` (production), `MoyasarPaymentGateway` (resolved by `PaymentGatewayManager`) | An existing payment always uses the driver recorded in `payments.gateway`. PayTabs or Moyasar with no keys returns 503 `gateway_not_configured`; an HTTP failure returns 502 `gateway_error`. PayTabs returns the browser through `GET\|POST /billing/gateway-returns/paytabs` (303 to the web return page, `RedirectsBrowserReturn`). |
 | `EInvoicing` | `Services\EInvoicing\FakeEInvoicing` | Always returns `cleared`, with `fake-{id}`, a UUID, and a base64 TLV QR (tags 1–5, `Services\EInvoicing\ZatcaQr`). |
 
 **Endpoints** (`routes/app_v1/billing.php`; every name follows API.md §1.7):
@@ -45,7 +45,7 @@ where the contract is silent (`CONTRACT-GAP` in code), and what other owners nee
 |---|---|
 | Subscriptions | `StartTrial`, `GrantSubscription`, `ExpireSubscriptions`, `SendSubscriptionReminders` |
 | Checkout | `CreateSubscriptionCheckout`, `CreateSponsorshipCheckout`, `OpenGatewayCheckout` |
-| Payment results | `HandleGatewayResult` (the single entry point), `CompleteSponsorshipIntent`, `ReconcilePayment` (also used by verify and webhooks; it handles late `expired → succeeded`), `VoidExpiredPassHolds` |
+| Payment results | `HandleGatewayResult` (the single entry point), `CompleteSponsorshipIntent`, `ReconcilePayment` (also used by verify and webhooks; it handles late `expired → succeeded`, and late `failed → succeeded` for a payment the gateway failed after its checkout opened, on an authentic webhook/callback or the admin's Reconcile), `VoidExpiredPassHolds` |
 | Admin | `MarkPaymentPaid`, `RecordRefund`, `RecordCreditNote` |
 | Invoices | `InvoicePayment` (creates the invoice, once per payment), `IssueEInvoice` (e-invoice + PDF; retry) |
 | Sponsorship | `ConfigureSponsorship`, `ReleaseSponsoredPass`, `SettleCompetitionSponsorship`, `IssueSponsorshipVoucher`, `GrantSponsoredPass` |
@@ -164,7 +164,7 @@ Call the Actions with `Actor::forAdmin()`:
 | Issue voucher | `IssueSponsorshipVoucher` |
 | Grant pass | `GrantSponsoredPass` |
 
-Settled sponsorships that still need a voucher: `status = settled AND unused_count > 0 AND voucher_coupon_id IS NULL`. Payments needing review: `metadata->needs_manual_review = true`.
+Settled sponsorships that still need a voucher: `status = settled AND unused_count > 0 AND voucher_coupon_id IS NULL`. Payments needing review: `metadata->needs_manual_review = true` (late `expired → succeeded` or `failed → succeeded` confirmations whose order could no longer be fulfilled, and wrong amounts). A Moyasar invoice `failed` (one declined attempt) leaves the payment `pending` until the hold expires.
 
 **Web**
 

@@ -22,7 +22,9 @@ const date = useDate()
 
 useSeoMeta({ title: () => t('billing.payment_return.title'), robots: 'noindex, nofollow' })
 
-const paymentId = computed(() => queryString(route.query.payment))
+// Only the leading ULID of `payment`: the API sends `?payment={id}&gateway=paytabs` (PayTabs, after
+// its 303) or `&gateway=moyasar`, and `gateway` or anything a gateway appends is ignored.
+const paymentId = computed(() => paymentIdFromQuery(route.query.payment))
 const poll = usePaymentPoll(paymentId)
 const memory = computed(() => (paymentId.value && import.meta.client ? recallCheckout(paymentId.value) : null))
 

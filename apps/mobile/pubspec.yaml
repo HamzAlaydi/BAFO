@@ -46,6 +46,12 @@ dependencies:
   # Live-room sounds (FEEDBACK_R1.md §6): plays the bundled, generated WAVs.
   audioplayers: ^6.8.1
 
+  # Push (FCM on Android, APNs on iOS; the API sends through Amazon SNS).
+  # Off when the build has no Firebase configuration: see
+  # lib/core/push/firebase_push_service.dart and README "Push notifications".
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

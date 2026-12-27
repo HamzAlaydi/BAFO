@@ -2,6 +2,7 @@ import 'package:bafo/core/api/api_client.dart';
 import 'package:bafo/core/config/app_config.dart';
 import 'package:bafo/core/config/feature_gate.dart';
 import 'package:bafo/core/l10n/l10n.dart';
+import 'package:bafo/core/push/push_registrar.dart';
 import 'package:bafo/core/push/push_service.dart';
 import 'package:bafo/core/storage/preferences_store.dart';
 import 'package:bafo/core/theme/spacing.dart';
@@ -18,7 +19,18 @@ PushPermissionCubit pushPermissionCubitOf(BuildContext context) =>
       devices: context.read<DevicesRepository>(),
       preferences: context.read<PreferencesStore>(),
       client: context.read<ClientInfo>(),
+      deviceName: _deviceName(context),
     );
+
+/// `device_name` of `POST /devices` ("Pixel 8 · android"), from the app's
+/// [PushRegistrar] when it is provided (screen tests may not provide it).
+String? _deviceName(BuildContext context) {
+  try {
+    return context.read<PushRegistrar>().deviceName;
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
 
 /// M50: explains push notifications once, then asks the OS. Call it after
 /// the first successful join (M18) or publish (M43), never at cold start
@@ -57,6 +69,30 @@ Future<void> showPushExplainerIfNeeded(BuildContext context) async {
 /// (RELEASE_SCOPE.md §4.1): the minimal `core` app never prompts.
 Future<void> showPushExplainerInScope(BuildContext context) async {
   if (!context.surfacesNow.enabled(MobileSurface.pushPrompts)) return;
+  await showPushExplainerIfNeeded(context);
+}
+
+/// After a sign-in: [showPushExplainerIfNeeded] when this build has push
+/// (Firebase configured), the OS does not allow notifications yet and the
+/// release scope offers push prompts. This is where Android 13+ asks for
+/// `POST_NOTIFICATIONS` and iOS shows its prompt (after the explainer, once
+/// per device; never at cold start). Like [showPushExplainerInScope], it is
+/// behind the `pushPrompts` surface (RELEASE_SCOPE.md §4.1): the minimal
+/// `core` app never prompts and does not mark the explainer as shown, so a
+/// `full` release still explains push once. In `core` a device is still
+/// registered when the OS already allows notifications
+/// (`PushRegistrar.syncIfPermitted`). It shows nothing when push is off
+/// (`NoopPushService`).
+Future<void> showPushExplainerAfterSignIn(BuildContext context) async {
+  if (!context.surfacesNow.enabled(MobileSurface.pushPrompts)) return;
+  final push = context.read<PushService>();
+  if (!push.isAvailable) return;
+  final permission = await push.permissionStatus();
+  if (permission == PushPermission.granted ||
+      permission == PushPermission.provisional) {
+    return; // registered silently by PushRegistrar.syncIfPermitted
+  }
+  if (!context.mounted) return;
   await showPushExplainerIfNeeded(context);
 }
 

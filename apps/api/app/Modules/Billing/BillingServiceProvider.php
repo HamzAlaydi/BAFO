@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Billing;
 
 use Anthropic\Client as AnthropicClient;
+use App\Modules\Billing\Console\Commands\CheckEInvoicingCommand;
 use App\Modules\Billing\Console\Commands\ExpireSubscriptionsCommand;
 use App\Modules\Billing\Console\Commands\ReconcilePaymentsCommand;
 use App\Modules\Billing\Console\Commands\RetryEInvoicesCommand;
@@ -34,7 +35,7 @@ use App\Modules\Billing\Services\Assistant\AssistantUnavailable;
 use App\Modules\Billing\Services\Assistant\EnterpriseAssistantManager;
 use App\Modules\Billing\Services\DbAccessPolicy;
 use App\Modules\Billing\Services\DbSponsorshipService;
-use App\Modules\Billing\Services\EInvoicing\FakeEInvoicing;
+use App\Modules\Billing\Services\EInvoicing\EInvoicingManager;
 use App\Modules\Billing\Services\Gateways\PaymentGatewayManager;
 use App\Modules\Competitions\Events\CompetitionCancelled;
 use App\Modules\Competitions\Events\CompetitionClosed;
@@ -57,14 +58,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
-use InvalidArgumentException;
 
 /**
  * Billing module.
  *
  * Plans, subscriptions, trials, grants, coupons and vouchers; checkout through the
- * PaymentGateway interface (fake, moyasar) and its fake hosted page; tax invoices through
- * EInvoicing (fake); R4 sponsorship and sponsored passes; AccessPolicy; the enterprise
+ * PaymentGateway interface (fake, paytabs, moyasar) and its fake hosted page; tax invoices through
+ * EInvoicing (phase1, fake); R4 sponsorship and sponsored passes; AccessPolicy; the enterprise
  * request-a-quote leads and «مساعد بافو», their AI assistant (EnterpriseAssistantManager).
  *
  * HTTP routes: routes/app_v1/billing.php; web routes (fake checkout): Routes/web.php.
@@ -117,14 +117,9 @@ final class BillingServiceProvider extends ModuleServiceProvider
             );
         });
 
-        $this->app->singleton(EInvoicing::class, static function (Application $app): EInvoicing {
-            $driver = config('bafo.billing.einvoicing.driver', FakeEInvoicing::NAME);
-
-            return match ($driver) {
-                FakeEInvoicing::NAME => $app->make(FakeEInvoicing::class),
-                default => throw new InvalidArgumentException('Unknown e-invoicing driver ['.(is_string($driver) ? $driver : '?').'].'),
-            };
-        });
+        // ZATCA e-invoicing: `phase1` (production default) or `fake` (refused in production).
+        $this->app->singleton(EInvoicingManager::class);
+        $this->app->bind(EInvoicing::class, static fn (Application $app): EInvoicing => $app->make(EInvoicingManager::class)->driver());
     }
 
     public function boot(): void
@@ -174,6 +169,7 @@ final class BillingServiceProvider extends ModuleServiceProvider
                 SubscriptionRemindersCommand::class,
                 ReconcilePaymentsCommand::class,
                 RetryEInvoicesCommand::class,
+                CheckEInvoicingCommand::class,
             ]);
         }
 

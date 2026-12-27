@@ -14,7 +14,7 @@ import { WIZARD_FIELD_IDS, wizardStepKeys } from '~/stores/competition-editor-st
  * (plans prompt), `auction_not_enabled`, 422 bound to the fields; a failed submit lists every field
  * problem at the top with a link that focuses the field (FQ8).
  */
-definePageMeta({ layout: 'dashboard', middleware: 'auth' })
+definePageMeta({ layout: 'dashboard', middleware: 'auth', assistant: 'raised' })
 
 const { t } = useI18n()
 const auth = useAuthStore()

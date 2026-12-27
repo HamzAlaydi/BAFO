@@ -10,7 +10,7 @@ use App\Modules\Billing\Enums\PaymentStatus;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Models\PaymentLine;
-use App\Modules\Billing\Services\EInvoicing\FakeEInvoicing;
+use App\Modules\Billing\Services\EInvoicing\EInvoicingManager;
 use App\Modules\Billing\Services\InvoiceDocument;
 use App\Modules\Identity\Models\Organization;
 use App\Support\Audit\AuditLogger;
@@ -19,18 +19,20 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Creates the tax invoice of a succeeded payment (ARCHITECTURE §13.7 step 1), once per payment,
- * then clears it with the e-invoicing provider (IssueEInvoice). Skipped when the total is 0.
+ * then issues it with the e-invoicing driver (IssueEInvoice). Skipped when the total is 0.
  *
  * - `number` from `invoice_number_seq` with the Riyadh year; `issue_date = supply_date` = the
  *   Riyadh date of `paid_at`;
  * - the lines are copied from `payment_lines`; `discount_minor` = discount + credit;
- * - `seller_snapshot` from `bafo.billing.seller`, `buyer_snapshot` from the organization.
+ * - `seller_snapshot` from `bafo.billing.seller`, `buyer_snapshot` from the organization;
+ * - `einvoice_provider` = the configured driver (EInvoicingManager, `phase1` in production).
  */
 final readonly class InvoicePayment
 {
     public function __construct(
         private InvoiceDocument $document,
         private IssueEInvoice $issueEInvoice,
+        private EInvoicingManager $einvoicing,
     ) {}
 
     public function handle(Payment $payment, Actor $actor): ?Invoice
@@ -67,7 +69,7 @@ final readonly class InvoicePayment
                 'vat_rate_bp' => $locked->vat_rate_bp,
                 'seller_snapshot' => self::sellerSnapshot(),
                 'buyer_snapshot' => self::buyerSnapshot($organization),
-                'einvoice_provider' => self::provider(),
+                'einvoice_provider' => $this->einvoicing->defaultName(),
                 'einvoice_status' => EInvoiceStatus::Pending,
                 'issued_at' => $locked->paid_at ?? now(),
             ]);
@@ -130,12 +132,5 @@ final readonly class InvoicePayment
             'postal_code' => $organization->address_postal_code,
             'additional_number' => $organization->address_additional_number,
         ];
-    }
-
-    private static function provider(): string
-    {
-        $driver = config('bafo.billing.einvoicing.driver', FakeEInvoicing::NAME);
-
-        return is_string($driver) ? $driver : FakeEInvoicing::NAME;
     }
 }

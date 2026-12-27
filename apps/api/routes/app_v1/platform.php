@@ -23,14 +23,21 @@ use Illuminate\Support\Facades\Route;
 
 Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
     Route::get('health', HealthController::class)->name('health');
-    Route::get('app-config', AppConfigController::class)->name('app-config');
+    // `public-reads` instead of `app`: the web tasks render pages from these (AppServiceProvider).
+    Route::get('app-config', AppConfigController::class)
+        ->withoutMiddleware('throttle:app')
+        ->middleware('throttle:public-reads')
+        ->name('app-config');
     Route::get('time', TimeController::class)->name('time');
 
     Route::post('contact', [ContactMessageController::class, 'store'])
         ->middleware('throttle:guest-forms')
         ->name('contact.store');
 
-    Route::get('legal/{code}', [LegalDocumentController::class, 'show'])->name('legal.show');
+    Route::get('legal/{code}', [LegalDocumentController::class, 'show'])
+        ->withoutMiddleware('throttle:app')
+        ->middleware('throttle:public-reads')
+        ->name('legal.show');
 });
 
 Route::get('files/{file}/download', DownloadFileController::class)->name('files.download');

@@ -75,11 +75,10 @@ final readonly class CreateSponsorshipCheckout
 
         $this->guard->check($actor, $organization, $returnUrl);
 
+        // An `Idempotency-Key` replay returns the same payment, unless its hosted checkout never
+        // opened (OpenGatewayCheckout::replayFor()).
         if ($idempotencyKey !== null) {
-            $existing = Payment::query()
-                ->where('organization_id', $organization->id)
-                ->where('idempotency_key', $idempotencyKey)
-                ->first();
+            $existing = $this->openCheckout->replayFor($organization->id, $idempotencyKey);
 
             if ($existing !== null) {
                 return $existing;
@@ -117,6 +116,13 @@ final readonly class CreateSponsorshipCheckout
             }
 
             $price = $quote->price;
+
+            // A zero total is fulfilled without the gateway; anything else needs it (503
+            // payments_unavailable, rolling the transaction back).
+            if ($price->totalMinor > 0) {
+                $this->gateways->ensureAvailable();
+            }
+
             $payment = Payment::query()->create([
                 'organization_id' => $locked->organization_id,
                 'created_by_user_id' => $payer->id,

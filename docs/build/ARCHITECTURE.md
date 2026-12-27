@@ -234,6 +234,7 @@ The route and lang files use the module's snake name:
 | **Billing** | Tables `plans`, `subscriptions`, `coupons`, `coupon_redemptions`, `payments`, `payment_lines`, `invoices`, `invoice_lines`, `competition_sponsorships`, `sponsored_passes`. Features: plans, the custom-seat quote, trial, grants, checkout through `PaymentGateway`, invoices through `EInvoicing`, vouchers, R4 sponsorship and passes, **`AccessPolicy`** (it replaces `has_valid_subscription`), and the fake hosted checkout page. | – |
 | **Notifications** | Tables `notifications` (Laravel shape) and `device_tokens`. Features: the notification catalogue (§11), in-app notification API, push channel via `PushNotifier`, the mail theme and layout (`resources/views/vendor/mail/**`), the `user.{id}` channel and unread counter, device registration. | Token-carrying mails (OTP, team invitation, competition invitation), which the owning module sends with the shared theme |
 | **Admin** | Table `admins`. `app/Modules/Admin/Filament/**` (resources, pages, widgets), `app/Providers/Filament/AdminPanelProvider.php`, the admin guard. Every state change goes through module Actions. | Direct SQL updates of domain state |
+| **Assistant** | No tables (stateless). «مساعد بافو», the in-product help assistant: `POST /assistant/messages` (guest-tolerant), the knowledge base `resources/assistant/knowledge.{ar,en}.md`, the system prompt, the `ChatModel` driver (`mantle`: an open model on Amazon Bedrock Mantle, OpenAI-compatible chat completions signed with the task role; `fake`; `disabled`), and **read-only** tools over the asking user's own organization (account, home summary, own competitions as issuer, own participations, notifications, plans) that reuse the owning modules' presenters, so blind/sealed visibility applies. | Any write; data of another organization; the enterprise request-a-quote assistant (Billing) |
 
 ### 3.3 Dependency rules between modules
 
@@ -1451,7 +1452,7 @@ All values are admin-editable.
 | created_by_user_id | fk → users | | | |
 | purpose | enum:PaymentPurpose | | | `subscription`, `sponsorship` |
 | status | enum:PaymentStatus | | pending | §6.4 |
-| gateway | str(20) | | | `fake`, `moyasar` |
+| gateway | str(20) | | | `fake`, `paytabs`, `moyasar` |
 | gateway_reference | str(120) | yes | | unique |
 | currency | char(3) | | SAR | |
 | subtotal_minor | money | | | sum of the lines |
@@ -1637,7 +1638,12 @@ Index `(notifiable_type, notifiable_id, read_at)`.
 | app_version | str(20) | yes | |
 | locale | str(2) | | |
 | last_seen_at | tstz | | |
+| sns_endpoint_arn | str(255) | yes | Amazon SNS platform endpoint of the token (`sns` push driver), created or re-enabled after each registration (`SyncPushEndpoint`), else on the first push |
+| personal_access_token_id | fk → personal_access_tokens *cascade* | yes | the app session (Sanctum token) that registered the device: revoking it (sign-out, password change or reset) deletes the row; re-linked on every `POST /devices` |
 | ts | | | |
+
+At most `bafo.notifications.devices.max_per_user` (10) rows per user: `POST /devices` keeps the
+registering device and the most recently seen others.
 
 ### 5.9 Admin (`000800–000899`)
 
@@ -1741,9 +1747,10 @@ Terminal states: `joined`, `released`, `unused`, `void`.
 | From → To | Trigger |
 |---|---|
 | pending → succeeded | Gateway confirms paid; the amount and currency equal `total_minor`/`currency` (otherwise → failed, `amount_mismatch`) |
-| pending → failed | Gateway declined, or the user cancelled on the hosted page |
-| pending → expired | Reconciler: `expires_at` passed and the gateway reports not paid |
+| pending → failed | Gateway declined, or the user cancelled on the hosted page. A Moyasar invoice `failed` (one declined attempt) is **not** a failure: the hosted invoice stays payable until `expired_at`, so the payment stays `pending` until the hold or Moyasar's own `expired` ends it. A PayTabs transaction declined, in error, expired or voided (`D`, `E`, `X`, `V`) is a failure, unless another authorised sale exists for the same cart |
+| pending → expired | Reconciler: `expires_at` passed and the gateway reports not paid (flagged `needs_manual_review` when the gateway holds an authorised transaction for its own review: PayTabs `H`) |
 | expired → succeeded | Late confirmation. Fulfil if still possible; otherwise set `metadata.needs_manual_review = true` and alert the admins. |
+| failed → succeeded | Late confirmation after a gateway failure: an authentic webhook or callback (or the admin's Reconcile) re-reads a payment the gateway failed after its checkout opened (a real `gateway_reference`, not `amount_mismatch`). Fulfil if still possible, otherwise `metadata.needs_manual_review = true`, with an error log. The payer's verify and the reconciler never re-read a failed payment. |
 | succeeded → refunded | Admin records a refund done in the gateway dashboard |
 
 Fulfilment (§13) runs exactly once, on the transition into `succeeded`, under `SELECT … FOR UPDATE` on the payment row.
@@ -2502,7 +2509,7 @@ In the Listeners column:
 | `subscription.expiring` | billing users | ✓ | ✓ | ✓ | T−7, T−3 and T−1 days, once each | `/billing` |
 | `subscription.expired` | billing users | ✓ | – | ✓ | – | `/billing` |
 | `payment.failed` | the paying user | ✓ | – | ✓ | – | `/billing` |
-| `invoice.issued` | billing users | ✓ | – | ✓ | the PDF is downloadable from the dashboard (no attachment) | `/billing/invoices/{id}` |
+| `invoice.issued` | billing users | ✓ | – | ✓ | the invoice PDF is attached to the mail (the invoice pages are hidden in release scope `core`); when the PDF cannot be read the mail goes without it and points to the dashboard | `/billing/invoices/{id}` |
 | `sponsorship.unused_passes` | issuer billing users | ✓ | – | ✓ | tells the issuer the admin will issue a voucher | `/competitions/{id}` |
 | `sponsorship.publish_failed` | the paying user | ✓ | – | ✓ | payment received, publish refused (code) | `/competitions/{id}` |
 | `voucher.issued` | billing users | ✓ | – | ✓ | code and value | `/billing` |
@@ -2630,12 +2637,12 @@ These mails are sent directly by the owning Action as Laravel `Mailable`s with t
 
 **`HandleGatewayResult`** runs under `SELECT … FOR UPDATE` on the payment:
 
-- If the status is already terminal (except the late case `expired → succeeded`), it does nothing.
+- If the status is already terminal (except the late cases `expired → succeeded` and, after a gateway failure, `failed → succeeded`, §6.4), it does nothing.
 - If the gateway amount or currency differs from `total_minor`/`currency` → `failed` (`amount_mismatch`).
 - **paid** → `succeeded` and `paid_at`, then **fulfil** (§13.2, §13.5) in the same TX, record the coupon redemption, and dispatch `PaymentSucceeded`.
 - **failed** → `failed`, cancel the pending subscription or void the pending passes, and dispatch `PaymentFailed`.
 
-**Return.** The gateway (or the fake page) redirects the browser to `return_url` with `payment={public_id}` appended as a query parameter. The payment id is not a secret. The web page polls `GET /billing/payments/{id}` every 2 s, for up to 60 s, until the status leaves `pending`.
+**Return.** The gateway (or the fake page) redirects the browser to `return_url` with `payment={public_id}` appended as a query parameter (Moyasar: `?payment={public_id}&gateway=moyasar`, so whatever query Moyasar appends lands after `payment`). PayTabs returns the browser with a form POST, which a web page cannot take. Its `return` is therefore `GET|POST /api/app/v1/billing/gateway-returns/paytabs?payment=…&signature=…` (signed under APP_KEY), which answers 303 to `return_url` + `?payment={public_id}&gateway=paytabs`. The posted fields are ignored. The payment id is not a secret. The web page polls `GET /billing/payments/{id}` every 2 s, for up to 60 s, until the status leaves `pending`.
 
 ### 13.2 Subscription pricing and lifecycle
 
@@ -2813,7 +2820,18 @@ interface PaymentGateway {   // App\Modules\Billing\Contracts\PaymentGateway
 | `parseWebhook()` | Returns null; the fake driver has no webhooks |
 | Route registration | The routes exist **only** when the driver is `fake` and `! app()->isProduction()` |
 
-**`moyasar`** (a real skeleton, not dead code; config `bafo.billing.gateway.moyasar.*`):
+**`paytabs`** (the production gateway; config `bafo.billing.gateway.paytabs.*`). It uses the Hosted Payment Page of the PT2 API at the profile's region endpoint (`PAYTABS_BASE_URL`, default `https://secure.paytabs.sa`), with the header `authorization: {server key}`:
+
+| Method | Behaviour |
+|---|---|
+| `createCheckout` | `POST /payment/request` with `{profile_id, tran_type: sale, tran_class: ecom, cart_id: payment public_id, cart_description, cart_currency, cart_amount: "1725.00", callback, return, paypage_lang, paypage_ttl, hide_shipping: true, customer_details: {name, email, country: SA}}` → `{tran_ref, redirect_url}`.<br>`callback` is the signed webhook route (`?payment=&signature=`). `return` is the signed return route (above). `paypage_ttl` is the rest of the checkout hold, at most PayTabs' 20-minute default. |
+| `fetch()` | `POST /payment/query {profile_id, tran_ref}`; the transaction must have the same `tran_ref` and `cart_id`, and be a sale.<br>`payment_result.response_status`:<br>• `A` → paid, with `tran_total`/`tran_currency` (`cart_amount`/`cart_currency` when absent);<br>• `D`, `E`, `X`, `V` → failed, unless a query by `cart_id` finds another authorised sale of the cart, which is then paid (a cart query that fails with 429, 5xx or a timeout is 502, so the payment is asked again rather than failed);<br>• `H` (held by PayTabs' anti-fraud review) → pending on hold: if the checkout hold ends first, the payment expires with `needs_manual_review` and an error log; once accepted in the PayTabs dashboard, Reconcile now applies the money as a late confirmation;<br>• otherwise → pending.<br>A query answered 400 or 404 (a transaction not created yet) is pending, so the hold expires it. |
+| `parseWebhook()` | Only the transaction's own signed `callback`. The body is ignored, and the payment is re-read with `fetch()`. No IPN URL needs configuring in the PayTabs dashboard. |
+| Production | A test profile's transactions (`TST…` references) are refused: the checkout answers 503 and they are never settled, with a critical log. The exception is `PAYTABS_ALLOW_TEST_MODE=true` (an end-to-end test on the real stack). |
+
+Missing profile id or server key → 503 `gateway_not_configured`.
+
+**`moyasar`** (a real skeleton, not dead code, kept for a switch back; config `bafo.billing.gateway.moyasar.*`):
 
 | Method | Behaviour |
 |---|---|
@@ -3254,9 +3272,9 @@ The `public-api` limiter returns both limits. Every limit returns 429 `too_many_
 
 | Interface | Module | Drivers | Selected by |
 |---|---|---|---|
-| `Billing\Contracts\PaymentGateway` | Billing | `fake` (default), `moyasar` | `bafo.billing.gateway.driver` |
+| `Billing\Contracts\PaymentGateway` | Billing | `fake` (default), `paytabs` (production), `moyasar` | `bafo.billing.gateway.driver` |
 | `Billing\Contracts\EInvoicing` | Billing | `fake` | `bafo.billing.einvoicing.driver` |
-| `Notifications\Contracts\PushNotifier` `send(Collection<DeviceToken> $tokens, PushMessage $message): void` | Notifications | `log` (writes to the `push` log channel: title, body, data, token count) | `bafo.notifications.push.driver` |
+| `Notifications\Contracts\PushNotifier` `send(Collection<DeviceToken> $tokens, PushMessage $message): void` | Notifications | `log` (writes to the `push` log channel: title, body, data, token count), `sns` (Amazon SNS mobile push, FCM HTTP v1 / APNs, one queued `PublishPush` job per device, credentials from the AWS default chain) | `bafo.notifications.push.driver` |
 | Laravel mail | Platform | `log` (default), `smtp` | `MAIL_MAILER` |
 | `Support\Pdf\PdfRenderer` | Platform | `mpdf` | `bafo.platform.pdf.driver` |
 | SMS | – | none | – |
@@ -3271,11 +3289,14 @@ The `public-api` limiter returns both limits. Every limit returns 429 `too_many_
 | `OTP_FAKE_CODE` | *(empty)* | `bafo.identity.otp.fake_code` (local and testing only) | Identity |
 | `PAYMENT_GATEWAY` | `fake` | `bafo.billing.gateway.driver` | Billing |
 | `PAYMENT_FAKE_AUTO_APPROVE` | `false` | `bafo.billing.gateway.fake.auto_approve` | Billing |
+| `PAYTABS_BASE_URL` / `PAYTABS_PROFILE_ID` / `PAYTABS_SERVER_KEY` | `https://secure.paytabs.sa` / empty ×2 | `bafo.billing.gateway.paytabs.*` | Billing |
+| `PAYTABS_ALLOW_TEST_MODE` | `false` | `bafo.billing.gateway.paytabs.allow_test_mode` | Billing |
 | `MOYASAR_BASE_URL` / `MOYASAR_SECRET_KEY` / `MOYASAR_PUBLISHABLE_KEY` / `MOYASAR_WEBHOOK_SECRET` | `https://api.moyasar.com` / empty ×3 | `bafo.billing.gateway.moyasar.*` | Billing |
 | `EINVOICING_DRIVER` | `fake` | `bafo.billing.einvoicing.driver` | Billing |
 | `BILLING_ALLOWED_RETURN_URLS` | `http://localhost:3000` | `bafo.billing.allowed_return_urls` | Billing |
 | `SELLER_NAME_AR` / `SELLER_NAME_EN` / `SELLER_VAT_NUMBER` / `SELLER_CR_NUMBER` / `SELLER_ADDRESS` | placeholders (`BAFO (placeholder)`, `300000000000003`, `0000000000`, …) | `bafo.billing.seller.*` | Billing |
 | `PUSH_DRIVER` | `log` | `bafo.notifications.push.driver` | Notifications |
+| `SNS_REGION` / `SNS_FCM_PLATFORM_APPLICATION_ARN` / `SNS_APNS_PLATFORM_APPLICATION_ARN` | `eu-central-1` / empty ×2 | `bafo.notifications.push.sns.*` (`sns` driver; an empty ARN skips that platform) | Notifications |
 | `API_KEY_ENV` | `test` | `bafo.integrations.key_environment` | Integrations |
 | `WEBHOOKS_ALLOW_PRIVATE_TARGETS` | `true` locally, `false` in production | `bafo.integrations.webhooks.allow_private_targets` | Integrations |
 | `ADMIN_MFA_REQUIRED` | `false` | `bafo.admin.mfa_required` | Admin |

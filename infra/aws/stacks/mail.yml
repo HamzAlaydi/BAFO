@@ -1,0 +1,151 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - e-mail (stack bafo-prod-mail, deployed in SES_REGION, default eu-central-1). Configuration set with bounce/complaint/delivery events to CloudWatch,
+  suppression of bouncing and complaining addresses, reputation alarms with their own SNS topic,
+  and, once a domain exists (SenderDomain), its identity with Easy DKIM and a custom MAIL FROM.
+  The sandbox, verified addresses and production access: docs/build/AWS_DEPLOY.md section 7.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+  SenderDomain:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^([a-z0-9-]+\.)+[a-z]{2,}$'
+    Description: >-
+      e.g. bafo.sa. Empty = no domain identity yet (sandbox, verified e-mail addresses only). When
+      set: the identity with Easy DKIM (RSA 2048) and this configuration set by default; publish
+      the DNS records of the outputs.
+  MailFromSubdomain:
+    Type: String
+    Default: mail
+    AllowedPattern: '^[a-z0-9-]+$'
+    Description: Custom MAIL FROM <MailFromSubdomain>.<SenderDomain> (SPF alignment for DMARC).
+  AlertEmail:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+$'
+    Description: Optional. Subscribed to the mail alerts topic (confirm the AWS e-mail).
+
+Conditions:
+  HasSenderDomain: !Not [!Equals [!Ref SenderDomain, '']]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Resources:
+  # Name = Prefix (bafo-prod). Used by default by the domain identity below; an e-mail address
+  # identity gets it with put-email-identity-configuration-set-attributes (AWS_DEPLOY.md).
+  ConfigurationSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Ref Prefix
+      # OPTIONAL (SES default): TLS whenever the receiving server offers it. REQUIRE would drop
+      # invitations to the occasional procurement mail server without STARTTLS.
+      DeliveryOptions: { TlsPolicy: OPTIONAL }
+      ReputationOptions: { ReputationMetricsEnabled: true }
+      SendingOptions: { SendingEnabled: true }
+      # Addresses that hard-bounced or complained are not mailed again (protects the reputation).
+      SuppressionOptions: { SuppressedReasons: [BOUNCE, COMPLAINT] }
+
+  # AWS/SES metrics Send, Delivery, Bounce, Complaint, Reject, RenderingFailure, DeliveryDelay per
+  # configuration set (dimension ses:configuration-set, the auto-tag SES adds to every message).
+  CloudWatchEvents:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    Properties:
+      ConfigurationSetName: !Ref ConfigurationSet
+      EventDestination:
+        Name: cloudwatch
+        Enabled: true
+        MatchingEventTypes: [send, delivery, bounce, complaint, reject, renderingFailure, deliveryDelay]
+        CloudWatchDestination:
+          DimensionConfigurations:
+            - DimensionName: 'ses:configuration-set'
+              DimensionValueSource: messageTag
+              DefaultDimensionValue: !Ref Prefix
+
+  DomainIdentity:
+    Type: AWS::SES::EmailIdentity
+    Condition: HasSenderDomain
+    Properties:
+      EmailIdentity: !Ref SenderDomain
+      ConfigurationSetAttributes: { ConfigurationSetName: !Ref ConfigurationSet }
+      DkimAttributes: { SigningEnabled: true }
+      DkimSigningAttributes: { NextSigningKeyLength: RSA_2048_BIT }
+      FeedbackAttributes: { EmailForwardingEnabled: true }
+      MailFromAttributes:
+        MailFromDomain: !Sub '${MailFromSubdomain}.${SenderDomain}'
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
+
+  MailAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Prefix}-mail-alerts'
+      DisplayName: BAFO production e-mail
+
+  MailAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref MailAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # Account reputation (SES region). SES reviews an account above 5 % bounces or 0.1 % complaints
+  # and may pause sending above 10 % / 0.5 %: these fire at half of the review levels.
+  BounceRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-ses-bounce-rate'
+      AlarmDescription: SES account bounce rate above 2.5 % (SES reviews the account at 5 %).
+      Namespace: AWS/SES
+      MetricName: Reputation.BounceRate
+      Statistic: Maximum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 0.025
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref MailAlertsTopic]
+      OKActions: [!Ref MailAlertsTopic]
+
+  ComplaintRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-ses-complaint-rate'
+      AlarmDescription: SES account complaint rate above 0.05 % (SES reviews the account at 0.1 %).
+      Namespace: AWS/SES
+      MetricName: Reputation.ComplaintRate
+      Statistic: Maximum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 0.0005
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref MailAlertsTopic]
+      OKActions: [!Ref MailAlertsTopic]
+
+Outputs:
+  ConfigurationSetName:
+    Value: !Ref ConfigurationSet
+  MailAlertsTopicArn:
+    Value: !Ref MailAlertsTopic
+  # DNS records to publish for SenderDomain (CNAME x3 for DKIM, MX + TXT for MAIL FROM, DMARC).
+  DkimRecord1:
+    Condition: HasSenderDomain
+    Value: !Sub '${DomainIdentity.DkimDNSTokenName1} CNAME ${DomainIdentity.DkimDNSTokenValue1}'
+  DkimRecord2:
+    Condition: HasSenderDomain
+    Value: !Sub '${DomainIdentity.DkimDNSTokenName2} CNAME ${DomainIdentity.DkimDNSTokenValue2}'
+  DkimRecord3:
+    Condition: HasSenderDomain
+    Value: !Sub '${DomainIdentity.DkimDNSTokenName3} CNAME ${DomainIdentity.DkimDNSTokenValue3}'
+  MailFromMxRecord:
+    Condition: HasSenderDomain
+    Value: !Sub '${MailFromSubdomain}.${SenderDomain} MX 10 feedback-smtp.${AWS::Region}.amazonses.com'
+  MailFromSpfRecord:
+    Condition: HasSenderDomain
+    Value: !Sub '${MailFromSubdomain}.${SenderDomain} TXT "v=spf1 include:amazonses.com ~all"'
+  DmarcRecord:
+    Condition: HasSenderDomain
+    Description: Start with p=none, move to quarantine once reports are clean.
+    Value: !Sub '_dmarc.${SenderDomain} TXT "v=DMARC1; p=none; rua=mailto:dmarc@${SenderDomain}"'

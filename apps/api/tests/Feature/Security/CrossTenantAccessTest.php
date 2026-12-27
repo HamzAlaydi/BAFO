@@ -72,6 +72,7 @@ const SECURITY_SWEEP_SKIPPED = [
     'app.v1.legal.show',
     'app.v1.integrations.imports.template',
     'app.v1.billing.gateway-webhooks',
+    'app.v1.billing.gateway-returns',
     'public.v1.lookups.show',
 ];
 

@@ -10,7 +10,8 @@ use Illuminate\Support\Collection;
 
 /**
  * Sends a push message to devices (ARCHITECTURE §15.1). Drivers are selected by
- * `bafo.notifications.push.driver` (`PUSH_DRIVER`); only `log` exists until a Firebase project does.
+ * `bafo.notifications.push.driver` (`PUSH_DRIVER`): `log` (LogPushNotifier) or `sns`
+ * (SnsPushNotifier, Amazon SNS mobile push).
  */
 interface PushNotifier
 {

@@ -8,6 +8,7 @@ use App\Modules\Billing\Actions\HandleGatewayResult;
 use App\Modules\Billing\Models\Payment;
 use App\Modules\Billing\Models\PaymentLine;
 use App\Modules\Billing\Services\Gateways\FakePaymentGateway;
+use App\Modules\Billing\Services\Gateways\PaymentReturnUrl;
 use App\Support\Auth\Actor;
 use App\Support\Money\Money;
 use Illuminate\Http\RedirectResponse;
@@ -69,9 +70,7 @@ final class FakeCheckoutController
      */
     public static function returnUrl(Payment $payment): string
     {
-        $separator = str_contains($payment->return_url, '?') ? '&' : '?';
-
-        return $payment->return_url.$separator.http_build_query(['payment' => $payment->public_id]);
+        return PaymentReturnUrl::for($payment);
     }
 
     private function page(Payment $payment, int $status): Response

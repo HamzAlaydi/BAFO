@@ -36,6 +36,8 @@ return [
         'invalid_webhook' => 'توقيع الإشعار غير صالح.',
         'gateway_error' => 'لم تستجب بوابة الدفع. حاول مرة أخرى.',
         'gateway_not_configured' => 'الدفع الإلكتروني غير متاح حالياً.',
+        'einvoicing_not_configured' => 'الفوترة الإلكترونية غير مهيأة حالياً.',
+        'credit_note_not_issued' => 'لا يُسجَّل إشعار دائن إلا لفاتورة ضريبية صادرة. هذه الفاتورة لم تصدر بعد (معلّقة أو مرفوضة أو متعثرة).',
         'invitation_cutoff_passed' => 'انتهى وقت دعوة المتنافسين.',
     ],
 
@@ -115,7 +117,11 @@ return [
 
     'invoice' => [
         'title' => 'فاتورة ضريبية',
+        'credit_note_title' => 'إشعار دائن',
         'number' => 'رقم الفاتورة',
+        'credit_note_number' => 'رقم الإشعار',
+        'original_invoice' => 'الفاتورة الأصلية',
+        'original_issue_date' => 'تاريخ الفاتورة الأصلية',
         'issue_date' => 'تاريخ الإصدار',
         'supply_date' => 'تاريخ التوريد',
         'issued_at' => 'وقت الإصدار',
@@ -132,6 +138,21 @@ return [
         'taxable' => 'المبلغ الخاضع للضريبة',
         'vat' => 'ضريبة القيمة المضافة :rate%',
         'total' => 'الإجمالي شامل الضريبة',
+    ],
+
+    // Why a tax invoice is held as pending (stored in einvoice_last_error, read by ops).
+    'einvoicing' => [
+        'held' => [
+            'seller_vat_missing' => 'الرقم الضريبي للبائع غير مضبوط أو ما زال القيمة المؤقتة (SELLER_VAT_NUMBER)، فلم تُصدر الفاتورة الضريبية وستبقى معلّقة حتى ضبطه.',
+            'seller_vat_invalid' => 'الرقم الضريبي للبائع (SELLER_VAT_NUMBER) غير صالح: يجب أن يتكوّن من 15 رقماً يبدأ وينتهي بالرقم 3.',
+            'seller_name_missing' => 'اسم البائع غير مضبوط أو ما زال القيمة المؤقتة (SELLER_NAME_AR).',
+            'seller_name_too_long' => 'اسم البائع (SELLER_NAME_AR) أطول مما يسمح به رمز QR (255 بايت).',
+            'seller_name_en_placeholder' => 'الاسم الإنجليزي للبائع ما زال القيمة المؤقتة (SELLER_NAME_EN): اضبطه، أو اتركه فارغاً ليُطبع الاسم العربي.',
+            'seller_address_missing' => 'عنوان البائع غير مضبوط أو ما زال القيمة المؤقتة (SELLER_ADDRESS).',
+            'seller_cr_placeholder' => 'رقم السجل التجاري للبائع ما زال القيمة المؤقتة (SELLER_CR_NUMBER).',
+            'driver_refused' => 'مشغّل الفوترة الإلكترونية «:driver» ممنوع في بيئة الإنتاج. اضبط EINVOICING_DRIVER=phase1.',
+            'driver_unknown' => 'مشغّل الفوترة الإلكترونية «:driver» غير معروف. راجع EINVOICING_DRIVER.',
+        ],
     ],
 
     'enums' => [
@@ -254,6 +275,7 @@ return [
         ],
         'e_invoice_status' => [
             'pending' => 'قيد الانتظار',
+            'generated' => 'صادرة محلياً (المرحلة الأولى)',
             'cleared' => 'معتمدة',
             'reported' => 'مُبلّغ عنها',
             'rejected' => 'مرفوضة',

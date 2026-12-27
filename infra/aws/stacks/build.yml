@@ -1,0 +1,152 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - image build: source bucket, ECR repositories and the CodeBuild project that
+  builds the API and web images (ARM64) from a source zip. No Docker is needed on the developer
+  machine: scripts/aws/remote-build.sh uploads the source and starts a build.
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: bafo-prod
+
+Resources:
+  SourceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${Prefix}-build-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-sources
+            Status: Enabled
+            Prefix: source/
+            ExpirationInDays: 14
+
+  SourceBucketTlsOnly:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SourceBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt SourceBucket.Arn, !Sub '${SourceBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  ApiRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: bafo/api
+      ImageScanningConfiguration: { ScanOnPush: true }
+      ImageTagMutability: MUTABLE
+      EncryptionConfiguration: { EncryptionType: AES256 }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep the last 30 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}
+
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: bafo/web
+      ImageScanningConfiguration: { ScanOnPush: true }
+      ImageTagMutability: MUTABLE
+      EncryptionConfiguration: { EncryptionType: AES256 }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"keep the last 30 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},"action":{"type":"expire"}}]}
+
+  BuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/${Prefix}-image-build'
+      RetentionInDays: 30
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codebuild.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${BuildLogGroup.Arn}:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${SourceBucket.Arn}/*'
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                # Builds may push to the same repositories in another region (BUILD_REGION != AWS_REGION).
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:*:${AWS::AccountId}:repository/bafo/*'
+
+  ImageBuild:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${Prefix}-image-build'
+      ServiceRole: !GetAtt BuildRole.Arn
+      TimeoutInMinutes: 45
+      Artifacts: { Type: NO_ARTIFACTS }
+      LogsConfig:
+        CloudWatchLogs: { Status: ENABLED, GroupName: !Ref BuildLogGroup }
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: BUILD_GENERAL1_LARGE
+        Image: aws/codebuild/amazonlinux-aarch64-standard:3.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - { Name: ECR_REGISTRY, Value: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com' }
+          - { Name: DOCKERFILE, Value: apps/api/Dockerfile }
+          - { Name: CONTEXT, Value: apps/api }
+          - { Name: IMAGE_URI, Value: !GetAtt ApiRepository.RepositoryUri }
+          - { Name: IMAGE_TAG, Value: test }
+          - { Name: PUSH, Value: 'false' }
+          - { Name: BUILD_ARGS, Value: '' }
+      Source:
+        Type: S3
+        Location: !Sub '${SourceBucket}/source/latest.zip'
+        BuildSpec: |
+          version: 0.2
+          phases:
+            pre_build:
+              commands:
+                - aws ecr get-login-password --region "${ECR_REGION:-$AWS_DEFAULT_REGION}" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+                - docker version --format 'docker {{.Server.Version}} {{.Server.Arch}}'
+            build:
+              commands:
+                - docker build --pull -f "$DOCKERFILE" -t "$IMAGE_URI:$IMAGE_TAG" $BUILD_ARGS "$CONTEXT"
+                - docker image ls "$IMAGE_URI:$IMAGE_TAG"
+            post_build:
+              commands:
+                - if [ "$CODEBUILD_BUILD_SUCCEEDING" = "1" ] && [ "$PUSH" = "true" ]; then docker push "$IMAGE_URI:$IMAGE_TAG"; fi
+
+Outputs:
+  SourceBucket: { Value: !Ref SourceBucket }
+  ApiRepositoryUri: { Value: !GetAtt ApiRepository.RepositoryUri }
+  WebRepositoryUri: { Value: !GetAtt WebRepository.RepositoryUri }
+  BuildProject: { Value: !Ref ImageBuild }

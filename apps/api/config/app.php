@@ -15,7 +15,10 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    // BAFO when APP_NAME is unset (the AWS task definitions and the hosted demo do not set it). The
+    // Redis, cache, Horizon and session-cookie names no longer derive from it: they are pinned in
+    // database.php, cache.php, horizon.php and session.php, so changing APP_NAME moves no key.
+    'name' => env('APP_NAME', 'BAFO'),
 
     /*
     |--------------------------------------------------------------------------
@@ -129,9 +132,12 @@ return [
     |
     */
 
+    // Production runs several API tasks: `php artisan down` (from a one-off task) must reach all of
+    // them, so the flag lives in the shared cache there. The apps' own maintenance switch is the
+    // admin setting `app.maintenance.enabled`.
     'maintenance' => [
-        'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
-        'store' => env('APP_MAINTENANCE_STORE', 'database'),
+        'driver' => env('APP_MAINTENANCE_DRIVER', env('APP_ENV') === 'production' ? 'cache' : 'file'),
+        'store' => env('APP_MAINTENANCE_STORE', env('CACHE_STORE', 'database')),
     ],
 
 ];

@@ -20,7 +20,7 @@ return new class extends Migration
             $table->foreignId('created_by_user_id')->constrained('users')->restrictOnDelete();
             $table->string('purpose', 40); // enum:PaymentPurpose
             $table->string('status', 40)->default('pending'); // enum:PaymentStatus
-            $table->string('gateway', 20); // fake, moyasar
+            $table->string('gateway', 20); // fake, paytabs, moyasar
             $table->string('gateway_reference', 120)->nullable()->unique();
             $table->char('currency', 3)->default('SAR');
             $table->bigInteger('subtotal_minor'); // sum of the lines

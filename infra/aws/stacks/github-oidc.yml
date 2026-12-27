@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  BAFO production - optional: the IAM role GitHub Actions assumes through OIDC to run
+  scripts/aws/deploy.sh (.github/workflows/deploy-aws.yml). Deployed once by an administrator
+  (stack bafo-prod-github), never by deploy.sh. Only workflow jobs of the given repository that run
+  in its GitHub environment "production" (where required reviewers can be set) may assume it.
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+    Description: owner/name of the GitHub repository.
+  GitHubEnvironment:
+    Type: String
+    Default: production
+  CreateProvider:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: false when the account already has the token.actions.githubusercontent.com provider.
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateProvider, 'true']
+
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub Actions deploy of BAFO production (scripts/aws/deploy.sh)
+      MaxSessionDuration: 7200 # a first deploy (RDS Multi-AZ, CloudFront) can take over an hour
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - MakeProvider
+                - !Ref GitHubProvider
+                - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Sub 'repo:${GitHubRepository}:environment:${GitHubEnvironment}'
+      # deploy.sh creates and updates every stack (VPC, IAM roles, RDS, CloudFront, ...): it needs
+      # what an administrator has. The trust policy above is what keeps it narrow.
+      ManagedPolicyArns: [!Sub 'arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess']
+
+Outputs:
+  DeployRoleArn:
+    Description: Repository variable AWS_DEPLOY_ROLE_ARN of the workflow.
+    Value: !GetAtt DeployRole.Arn

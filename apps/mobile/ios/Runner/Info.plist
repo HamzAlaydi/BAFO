@@ -29,6 +29,9 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<!-- Export compliance: only standard, exempt encryption (HTTPS/TLS, the Keychain). -->
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
 		<key>LSApplicationQueriesSchemes</key>
 		<array>
 			<string>https</string>
@@ -41,7 +44,9 @@
 		<string>BAFO uses a photo you choose as your profile picture or your organisation's logo.</string>
 		<key>NSAppTransportSecurity</key>
 		<dict>
-			<!-- Local development API/Reverb over http (simulator: localhost). Remote hosts stay HTTPS-only. -->
+			<!-- Debug only: local development API/Reverb over http (simulator: localhost). The
+			     "Release ATS: HTTPS only" build phase removes it from Release and Profile builds.
+			     Remote hosts are always HTTPS-only. -->
 			<key>NSAllowsLocalNetworking</key>
 			<true/>
 		</dict>

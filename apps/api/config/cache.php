@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Str;
-
 return [
 
     /*
@@ -120,7 +118,8 @@ return [
     |
     */
 
-    'prefix' => env('CACHE_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-cache-'),
+    // Pinned (not derived from APP_NAME): renaming the app must not orphan cached values or locks.
+    'prefix' => env('CACHE_PREFIX', 'bafo-cache-'),
 
     /*
     |--------------------------------------------------------------------------

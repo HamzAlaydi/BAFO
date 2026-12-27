@@ -33,7 +33,9 @@ use Illuminate\Support\Facades\DB;
  *
  * The permission (`billing.purchase`) is checked by the route. Then: the platform, the billing
  * profile and the return URL (CheckoutGuard); an `Idempotency-Key` replay returns the same
- * payment; the purchase is priced (new, renewal or upgrade, coupon, VAT). One transaction
+ * payment, unless its hosted checkout never opened (OpenGatewayCheckout::replayFor()); the
+ * purchase is priced (new, renewal or upgrade, coupon, VAT); a non-zero total needs an
+ * available gateway (503 `payments_unavailable`, before anything is stored). One transaction
  * inserts the pending payment with its line and a `pending_payment` subscription carrying the
  * amounts; after the commit the gateway checkout opens (or a zero total is fulfilled at once).
  */
@@ -54,10 +56,7 @@ final readonly class CreateSubscriptionCheckout
         $this->guard->check($actor, $organization, $input->returnUrl);
 
         if ($input->idempotencyKey !== null) {
-            $existing = Payment::query()
-                ->where('organization_id', $organization->id)
-                ->where('idempotency_key', $input->idempotencyKey)
-                ->first();
+            $existing = $this->openCheckout->replayFor($organization->id, $input->idempotencyKey);
 
             if ($existing !== null) {
                 return $existing;
@@ -73,6 +72,11 @@ final readonly class CreateSubscriptionCheckout
             ? null
             : $this->coupons->validate($input->couponCode, $organization->id, PaymentPurpose::Subscription, $now);
         $price = $this->pricing->breakdown($purchase->subtotalMinor(), $purchase->creditMinor, $coupon, $this->settings->vatRateBp());
+
+        // A zero total is fulfilled without the gateway; anything else needs it (503 payments_unavailable).
+        if ($price->totalMinor > 0) {
+            $this->gateways->ensureAvailable();
+        }
 
         $payment = DB::transaction(function () use ($payer, $organization, $input, $plan, $purchase, $coupon, $price, $now, $actor): Payment {
             $payment = Payment::query()->create([

@@ -51,6 +51,11 @@ export interface AppFeatures {
    * the request-a-quote form only). Not a release-scope flag. Absent from older servers.
    */
   enterprise_assistant?: boolean
+  /**
+   * «مساعد بافو», the in-product help assistant (floating chat, `POST /assistant/messages`): false
+   * while the server's assistant driver is disabled. Not a release-scope flag. Absent from older servers.
+   */
+  assistant?: boolean
   flags: FeatureFlags
 }
 

@@ -14,9 +14,12 @@ const FONT_CSS = [
 ]
 
 /**
- * Absolute site origin for canonical, hreflang, Open Graph, the sitemap and robots.txt
- * (RELEASE_SCOPE §6.3). `NUXT_PUBLIC_SITE_URL` overrides it at build time; set
- * `NUXT_PUBLIC_I18N_BASE_URL` to the same value when overriding at runtime only.
+ * Default absolute site origin for canonical, hreflang, Open Graph, the sitemap and robots.txt
+ * (RELEASE_SCOPE §6.3): the hosted demo's. Nothing host-specific is baked into a build: the server
+ * reads `NUXT_PUBLIC_SITE_URL` (Open Graph, JSON-LD, sitemap, robots) and `NUXT_PUBLIC_I18N_BASE_URL`
+ * (canonical, hreflang) when it starts, and both must name the same origin
+ * (infra/aws/ENV_CONTRACT.md, WEB-ENV). `NUXT_PUBLIC_SITE_URL` present at build time only changes
+ * this default.
  */
 const SITE_URL = (process.env.NUXT_PUBLIC_SITE_URL ?? 'https://bafo-web-demo.vercel.app').replace(/\/$/, '')
 
@@ -56,12 +59,17 @@ export default defineNuxtConfig({
 
   css: [...FONT_CSS, '~/assets/css/main.css'],
 
+  // Every value is read from NUXT_PUBLIC_* when the server starts (.env.example; production:
+  // infra/aws/ENV_CONTRACT.md, WEB-ENV), so one image serves any host.
   runtimeConfig: {
     public: {
-      // Override with NUXT_PUBLIC_API_BASE etc. (see .env.example)
       apiBase: 'http://localhost:8000/api/app/v1',
       // Canonical origin of the public site (no trailing slash).
       siteUrl: SITE_URL,
+      // Search indexing (NUXT_PUBLIC_INDEXABLE=true only on the real domain). Anything but `true`
+      // sends `noindex, nofollow` on every page and response and disallows all in robots.txt
+      // (server/plugins/web-runtime.ts, app.vue).
+      indexable: false,
       broadcastAuthEndpoint: 'http://localhost:8000/broadcasting/auth',
       // Development-only override of `AppConfig.realtime` (GET /app-config is the contract source).
       reverb: {
@@ -74,16 +82,23 @@ export default defineNuxtConfig({
   },
 
   // SSR for public pages (landing, auth); the dashboard is a client-rendered SPA.
-  // Every page is served with anti-framing and no-sniff headers (SECURITY_REVIEW S-05): the
+  // Every response is served with anti-framing and no-sniff headers (SECURITY_REVIEW S-05): the
   // dashboard's award, publish and payment buttons cannot be clickjacked from another site.
+  // The CSP is deliberately partial (framing, <base>, plugins): a script/connect policy would need
+  // per-request nonces for Nuxt's inline payload and theme scripts, and the Reverb host comes from
+  // GET /app-config at run time, so it is not set here. Runtime-dependent headers (X-Robots-Tag,
+  // Cache-Control on HTML) are in server/plugins/web-runtime.ts.
   routeRules: {
     '/**': {
       headers: {
+        // HTTPS-only origin (CloudFront, Vercel); browsers ignore it over plain HTTP. No
+        // includeSubDomains: the client's other subdomains are not known yet.
+        'Strict-Transport-Security': 'max-age=31536000',
         // SAMEORIGIN, not DENY: Nuxt DevTools frames the app from the same origin in development.
         'X-Frame-Options': 'SAMEORIGIN',
-        'Content-Security-Policy': 'frame-ancestors \'self\'',
+        'Content-Security-Policy': 'frame-ancestors \'self\'; base-uri \'self\'; object-src \'none\'',
         'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'same-origin',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
         'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
       },
     },

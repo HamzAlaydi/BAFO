@@ -11,6 +11,11 @@ declare module '#app' {
      */
     feature?: FeatureFlag | FeatureFlag[]
     featureFallback?: string
+    /**
+     * «مساعد بافو» launcher: `false` hides it on this page; `'raised'` lifts it above an end-side
+     * sticky action bar (wizard, organization form).
+     */
+    assistant?: false | 'raised'
   }
 }
 

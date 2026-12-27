@@ -15,6 +15,7 @@ use App\Modules\Admin\Filament\Support\Lang;
 use App\Modules\Admin\Filament\Support\ModuleAction;
 use App\Modules\Admin\Support\AdminActor;
 use App\Modules\Admin\Support\PaymentsCsv;
+use App\Modules\Billing\Actions\HandleGatewayResult;
 use App\Modules\Billing\Actions\MarkPaymentPaid;
 use App\Modules\Billing\Actions\ReconcilePayment;
 use App\Modules\Billing\Actions\RecordRefund;
@@ -94,7 +95,7 @@ final class PaymentResource extends AdminResource
             ->filters([
                 SelectFilter::make('status')->label(self::field('status'))->multiple()->options(Display::options(PaymentStatus::class)),
                 SelectFilter::make('purpose')->label(self::field('purpose'))->options(Display::options(PaymentPurpose::class)),
-                SelectFilter::make('gateway')->label(self::field('gateway'))->options(['fake' => 'fake', 'moyasar' => 'moyasar']),
+                SelectFilter::make('gateway')->label(self::field('gateway'))->options(['fake' => 'fake', 'paytabs' => 'paytabs', 'moyasar' => 'moyasar']),
                 Filter::make('needs_review')->label(self::field('needs_review'))
                     ->query(static fn (Builder $query): Builder => $query->where('metadata->needs_manual_review', true)),
                 Filter::make('created_at')
@@ -130,13 +131,23 @@ final class PaymentResource extends AdminResource
     public static function paymentActions(): array
     {
         return [
+            // Pending and expired payments, and a payment the gateway failed after its checkout
+            // opened (HandleGatewayResult::mayStillBePaid): the gateway may have taken the money
+            // since (a declined attempt, then a successful one on the same hosted page), and ops
+            // can pick that up without waiting for a webhook. markPaid stays limited to
+            // pending/expired.
             Action::make('reconcile')
                 ->label(Lang::get('resources.payments.actions.reconcile'))
                 ->icon(Heroicon::OutlinedArrowPath)
-                ->visible(static fn (Payment $record): bool => in_array($record->status, [PaymentStatus::Pending, PaymentStatus::Expired], true))
+                ->visible(static fn (Payment $record): bool => in_array($record->status, [PaymentStatus::Pending, PaymentStatus::Expired], true)
+                    || HandleGatewayResult::mayStillBePaid($record))
                 ->requiresConfirmation()
                 ->action(static fn (Payment $record) => ModuleAction::run(
-                    static fn () => app(ReconcilePayment::class)->handle($record, AdminActor::current()),
+                    static fn () => app(ReconcilePayment::class)->handle(
+                        $record,
+                        AdminActor::current(),
+                        recheckFailed: $record->status === PaymentStatus::Failed,
+                    ),
                     Lang::get('resources.payments.notifications.reconciled'),
                 )),
             Action::make('markPaid')

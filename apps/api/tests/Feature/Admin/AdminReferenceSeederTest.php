@@ -39,6 +39,16 @@ it('uses ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD when set', function () {
         ->and(Hash::check('a-configured-secret', $admin->password))->toBeTrue();
 });
 
+it('trims ADMIN_SEED_EMAIL (a pasted stack parameter) before storing it', function () {
+    config(['bafo.admin.seed.email' => "  Ops@Example.com \n", 'bafo.admin.seed.password' => 'a-configured-secret']);
+
+    expect(AdminReferenceSeeder::credentials()['email'] ?? null)->toBe('Ops@Example.com');
+
+    $this->seed(AdminReferenceSeeder::class);
+
+    expect(Admin::query()->sole()->email)->toBe('ops@example.com');
+});
+
 it('keeps an existing admin as it is on a re-seed', function () {
     config(['bafo.admin.seed.email' => null, 'bafo.admin.seed.password' => null]);
     $this->seed(AdminReferenceSeeder::class);

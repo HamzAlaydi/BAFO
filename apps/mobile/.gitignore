@@ -50,3 +50,21 @@ app.*.map.json
 # Local build configuration (copy env/dev.example.json). Never commit keys.
 /env/*.json
 !/env/*.example.json
+
+# Signing material (Android upload key, Apple certificates, profiles and API keys).
+# Kept in the client's vault or CI secrets, never in the repository.
+*.jks
+*.keystore
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.provisionprofile
+key.properties
+
+# Firebase configuration (push notifications). Per project, from the Firebase console; never
+# committed. Copy them in for a build with push (README "Push notifications"):
+#   android/app/google-services.json, ios/Runner/GoogleService-Info.plist
+/android/app/google-services.json
+/ios/Runner/GoogleService-Info.plist
+/lib/firebase_options.dart

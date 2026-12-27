@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Modules\Billing\Http\Controllers\AppV1\CouponController;
 use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseAssistantController;
 use App\Modules\Billing\Http\Controllers\AppV1\EnterpriseLeadController;
+use App\Modules\Billing\Http\Controllers\AppV1\GatewayReturnController;
 use App\Modules\Billing\Http\Controllers\AppV1\GatewayWebhookController;
 use App\Modules\Billing\Http\Controllers\AppV1\InvoiceController;
 use App\Modules\Billing\Http\Controllers\AppV1\PaymentController;
@@ -33,7 +34,11 @@ use Illuminate\Support\Facades\Route;
 // Release scope (RELEASE_SCOPE.md §1.5): the custom quote, coupon validation and the sponsorship
 // checkout are `feature:`-gated; plans, vouchers, invoices and the sponsorship reads stay (existing records).
 Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
-    Route::get('plans', [PlanController::class, 'index'])->name('plans.index');
+    // `public-reads` instead of `app`: the landing page is rendered from it (AppServiceProvider).
+    Route::get('plans', [PlanController::class, 'index'])
+        ->withoutMiddleware('throttle:app')
+        ->middleware('throttle:public-reads')
+        ->name('plans.index');
     Route::get('plans/custom-quote', [PlanController::class, 'customQuote'])->middleware('feature:custom_plan_quote')->name('plans.custom-quote');
 
     // FEEDBACK_R1 §11.2: the enterprise plan's request-a-quote form.
@@ -54,6 +59,12 @@ Route::withoutMiddleware('auth:sanctum')->group(static function (): void {
     Route::post('billing/gateway-webhooks/{gateway}', GatewayWebhookController::class)
         ->where('gateway', '[a-z0-9_]+')
         ->name('billing.gateway-webhooks');
+
+    // The payer's browser back from a hosted page that returns with a form POST (PayTabs): 303 to
+    // the web return page (GatewayReturnController).
+    Route::match(['GET', 'POST'], 'billing/gateway-returns/{gateway}', GatewayReturnController::class)
+        ->where('gateway', '[a-z0-9_]+')
+        ->name('billing.gateway-returns');
 });
 
 Route::prefix('billing')->name('billing.')->group(static function (): void {

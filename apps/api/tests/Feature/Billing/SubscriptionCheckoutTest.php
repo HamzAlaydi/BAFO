@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Modules\Billing\Enums\CouponScope;
 use App\Modules\Billing\Enums\DiscountType;
-use App\Modules\Billing\Enums\PaymentStatus;
 use App\Modules\Billing\Enums\SubscriptionSource;
 use App\Modules\Billing\Enums\SubscriptionStatus;
 use App\Modules\Billing\Models\Coupon;
@@ -250,16 +249,14 @@ it('requires authentication', function () {
     $this->postJson('/api/app/v1/billing/checkout/subscription', billingCheckoutBody())->assertUnauthorized();
 });
 
-it('fails the payment when the gateway is not configured', function () {
+it('answers 503 payments_unavailable and stores nothing when the gateway is not configured', function () {
     config(['bafo.billing.gateway.driver' => 'moyasar', 'bafo.billing.gateway.moyasar.secret_key' => '']);
     Billing::actingAs(Billing::member());
 
     $this->postJson('/api/app/v1/billing/checkout/subscription', billingCheckoutBody())
         ->assertStatus(503)
-        ->assertJsonPath('code', 'gateway_not_configured');
+        ->assertJsonPath('code', 'payments_unavailable');
 
-    $payment = Payment::query()->firstOrFail();
-    expect($payment->status)->toBe(PaymentStatus::Failed)
-        ->and($payment->failure_code)->toBe('gateway_not_configured')
-        ->and($payment->subscription->status)->toBe(SubscriptionStatus::Cancelled);
+    expect(Payment::query()->count())->toBe(0)
+        ->and(Subscription::query()->count())->toBe(0);
 });

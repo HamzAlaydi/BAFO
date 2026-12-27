@@ -11,7 +11,7 @@ import type { NationalAddressForm } from '~/utils/organization-form'
  * admin-controlled features (read-only). The billing profile banner lists the missing fields; with a
  * same-origin `?return=` the page goes back there once a save completes the profile.
  */
-definePageMeta({ layout: 'dashboard', middleware: 'auth' })
+definePageMeta({ layout: 'dashboard', middleware: 'auth', assistant: 'raised' })
 
 const { t } = useI18n()
 const route = useRoute()

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Modules\Platform\Support\AppUrl;
 use App\Support\Auth\CurrentActor;
 use App\Support\Clock\DbClock;
 use App\Support\Clock\PostgresDbClock;
@@ -62,6 +63,13 @@ final class AppServiceProvider extends ServiceProvider
         Model::preventSilentlyDiscardingAttributes(! $isProduction);
         DB::prohibitDestructiveCommands($isProduction);
 
+        // Behind CloudFront → ALB (plain HTTP, infra/aws/ENV_CONTRACT.md) every URL the app
+        // generates (Filament, Livewire, signed URLs, e-mail links, also from queued jobs and
+        // commands) starts with APP_URL in https; Platform's TrustProxies pins requests to it.
+        if (AppUrl::pinned()) {
+            AppUrl::forceUrlGeneration();
+        }
+
         $this->configureRateLimiting();
     }
 
@@ -86,7 +94,10 @@ final class AppServiceProvider extends ServiceProvider
             $driver = config('bafo.platform.pdf.driver', 'mpdf');
 
             return match ($driver) {
-                'mpdf' => $app->make(MpdfPdfRenderer::class),
+                // Scratch files on the container's local disk (bafo.platform.pdf.temp_dir).
+                'mpdf' => $app->make(MpdfPdfRenderer::class, ['options' => array_filter([
+                    'temp_dir' => config('bafo.platform.pdf.temp_dir'),
+                ], is_string(...))]),
                 default => throw new InvalidArgumentException('Unsupported PDF driver ['.(is_scalar($driver) ? $driver : '?').'].'),
             };
         });
@@ -104,6 +115,13 @@ final class AppServiceProvider extends ServiceProvider
         // All of app v1: per user, per IP for guest endpoints.
         RateLimiter::for('app', static fn (Request $request): Limit => Limit::perMinute(300)
             ->by('user:'.($request->user()?->getAuthIdentifier() ?? 'ip:'.$request->ip())));
+
+        // Public, user-independent reads that the web server renders pages from (GET app-config,
+        // plans, legal/{code}). On AWS every server-side render of a web task reaches the API from
+        // that task's one public IP, so under `app` (300/min per IP) a busy task's landing pages
+        // (2 calls each) would start to get 429 at about 150 renders a minute. Per IP, generous.
+        RateLimiter::for('public-reads', static fn (Request $request): Limit => Limit::perMinute(3000)
+            ->by('ip:'.$request->ip()));
 
         // Login, register, OTP, password, invitation lookup and claim: per IP and per e-mail.
         RateLimiter::for('auth', static function (Request $request): array {

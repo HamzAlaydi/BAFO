@@ -86,10 +86,16 @@ class DeepLinkRouter {
     final id = notificationId;
     if (_session.state.isAuthenticated) {
       if (id != null && id.isNotEmpty) {
+        // `then` rather than `catchError`: the callback may return a typed
+        // future (`Future<AppNotification>`), whose catchError handler would
+        // have to return a value of that type.
         unawaited(
-          _markRead(id).catchError((Object error) {
-            debugPrint('Marking $id read failed: $error');
-          }),
+          _markRead(id).then<void>(
+            (_) {},
+            onError: (Object error) {
+              debugPrint('Marking $id read failed: $error');
+            },
+          ),
         );
       }
       unawaited(_router.push(location));

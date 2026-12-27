@@ -351,6 +351,7 @@ A notification's `route` field (ARCHITECTURE §11.1) is locale-free. The web pre
   - `common`, `nav`, `auth`, `home`, `competitions`, `rules`, `live`, `offers`, `invitations`, `qa`, `award`, `bafo`
   - `billing`, `sponsorship`, `team`, `profile`, `organization`, `notifications`, `integrations`, `vendors`
   - `errors`, `validation`, `glossary`, `landing`, `legal`
+  - `enterprise` (W44 `/enterprise`), `assistant` («مساعد بافو», the in-product help assistant)
 - **Direction-dependent text uses variant sub-keys** `.tender` and `.auction`: `live.status.not_leading.tender` («عرضك ليس العرض المتصدر. خفّض عرضك لتنافس.»), `live.status.not_leading.auction`. The client picks the key by `competition.direction`.
 - **Web:** nested JSON in `apps/web/i18n/locales/{ar,en}.json` (keys = the dot path). Arabic plurals need the 6-form rule (`zero|one|two|few|many|other`), so register a custom `pluralRules.ar` in `i18n.config.ts` and write the plural messages with 6 pipe-separated forms.
 - **Flutter:** ARB files `lib/l10n/app_ar.arb` (the template) and `app_en.arb`. **ARB key = the canonical path in lowerCamelCase**: `competitions.create.title` → `competitionsCreateTitle`. Direction variants become **one** key with an ICU `select` on `direction`, for example `"liveStatusNotLeading": "{direction, select, tender{…} auction{…} other{…}}"`. Plurals use ICU `plural`.

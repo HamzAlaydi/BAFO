@@ -89,19 +89,48 @@ final class PlatformMetrics
         return self::failedEInvoicesQuery()->count();
     }
 
+    public function heldEInvoices(): int
+    {
+        return self::heldEInvoicesQuery()->count();
+    }
+
     public function sponsorshipsAwaitingVoucher(): int
     {
         return self::awaitingVoucherQuery()->count();
     }
 
     /**
-     * Invoices the e-invoicing provider rejected or that failed to clear.
+     * Tax invoices that are not issued and need ops: rejected by the provider, failed to clear,
+     * or held (see heldEInvoicesQuery()).
      *
      * @return Builder<Invoice>
      */
     public static function failedEInvoicesQuery(): Builder
     {
-        return Invoice::query()->whereIn('einvoice_status', [EInvoiceStatus::Rejected->value, EInvoiceStatus::Failed->value]);
+        return Invoice::query()->where(static fn (Builder $query): Builder => $query
+            ->whereIn('einvoice_status', [EInvoiceStatus::Rejected->value, EInvoiceStatus::Failed->value])
+            ->orWhere(static fn (Builder $held): Builder => self::whereHeld($held)));
+    }
+
+    /**
+     * Invoices held as `pending` because the e-invoicing driver or the seller settings (SELLER_*)
+     * cannot issue them yet: pending with a recorded error (`billing:check-einvoicing` names the
+     * cause; `billing:retry-einvoices` issues them once it is fixed).
+     *
+     * @return Builder<Invoice>
+     */
+    public static function heldEInvoicesQuery(): Builder
+    {
+        return self::whereHeld(Invoice::query());
+    }
+
+    /**
+     * @param  Builder<Invoice>  $query
+     * @return Builder<Invoice>
+     */
+    private static function whereHeld(Builder $query): Builder
+    {
+        return $query->where('einvoice_status', EInvoiceStatus::Pending->value)->whereNotNull('einvoice_last_error');
     }
 
     /**

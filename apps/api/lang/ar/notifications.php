@@ -195,6 +195,7 @@ return [
         'mail_subject' => 'فاتورة ضريبية جديدة :number',
         'mail_intro' => 'أُصدرت الفاتورة :number.',
         'mail_action' => 'فتح الفاتورة',
+        'mail_attached_hint' => 'أرفقنا الفاتورة الضريبية بصيغة PDF بهذه الرسالة.',
         'mail_download_hint' => 'يمكنك تنزيل الفاتورة بصيغة PDF من صفحة الفوترة في لوحة التحكم.',
     ],
 

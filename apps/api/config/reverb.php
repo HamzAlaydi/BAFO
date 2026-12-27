@@ -46,6 +46,8 @@ return [
                     'url' => env('REDIS_URL'),
                     'host' => env('REDIS_HOST', '127.0.0.1'),
                     'port' => env('REDIS_PORT', '6379'),
+                    // `tls` makes Reverb connect with rediss:// (ElastiCache in-transit encryption).
+                    'scheme' => env('REDIS_SCHEME') ?: (str_starts_with((string) env('REDIS_URL'), 'rediss://') ? 'tls' : 'tcp'),
                     'username' => env('REDIS_USERNAME'),
                     'password' => env('REDIS_PASSWORD'),
                     'database' => env('REDIS_DB', '0'),
@@ -84,7 +86,13 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => ['*'],
+                // Host names (wildcards allowed) whose pages may open a socket. `*` by default: the
+                // mobile app sends no Origin header, and private channels are authorised by
+                // POST /broadcasting/auth with a bearer token anyway. Comma-separated.
+                'allowed_origins' => array_values(array_filter(array_map(
+                    'trim',
+                    explode(',', (string) (env('REVERB_ALLOWED_ORIGINS') ?: '*')),
+                ))),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),

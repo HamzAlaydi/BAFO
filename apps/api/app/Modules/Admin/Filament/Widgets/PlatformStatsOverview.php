@@ -69,6 +69,7 @@ final class PlatformStatsOverview extends StatsOverviewWidget
 
         [$paymentsToday, $collectedToday] = $metrics->paymentsToday();
         $failedEInvoices = $metrics->failedEInvoices();
+        $heldEInvoices = $metrics->heldEInvoices();
         $awaitingVoucher = $metrics->sponsorshipsAwaitingVoucher();
 
         return [
@@ -78,6 +79,7 @@ final class PlatformStatsOverview extends StatsOverviewWidget
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->url(PaymentResource::getUrl()),
             Stat::make(Lang::get('dashboard.stats.failed_einvoices'), (string) $failedEInvoices)
+                ->description($heldEInvoices > 0 ? Lang::get('dashboard.stats.held_einvoices', ['count' => $heldEInvoices]) : null)
                 ->icon(Heroicon::OutlinedExclamationTriangle)
                 ->color($failedEInvoices > 0 ? 'danger' : null)
                 ->url(InvoiceResource::getUrl()),

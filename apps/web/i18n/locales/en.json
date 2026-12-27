@@ -3905,5 +3905,38 @@
       "turns_left": "Messages left in this conversation: {count}",
       "ai_note": "The BAFO assistant uses AI and can make mistakes, so we show you a summary of your request to confirm before anything is sent."
     }
+  },
+  "assistant": {
+    "title": "BAFO assistant",
+    "badge": "AI",
+    "subtitle": "Instant answers about using BAFO",
+    "open": "Ask the BAFO assistant",
+    "close": "Close the assistant",
+    "new_chat": "New chat",
+    "greeting_guest": "Hello, I am the BAFO assistant. Ask me anything about the platform: creating a competition, inviting suppliers, submitting offers, plans and subscriptions, or your account.",
+    "greeting_customer": "Hello, I am the BAFO assistant. I can look at your account, competitions and invitations to give you a precise answer and point you to the right page.",
+    "suggestions_label": "Suggested questions",
+    "suggestion": {
+      "create_competition": "How do I create a competition and invite suppliers?",
+      "tender_vs_auction": "What is the difference between a tender and an auction?",
+      "my_plan": "What is my plan and how many days are left?",
+      "my_invitations": "Do I have invitations or competitions that need action?",
+      "plans": "What plans are available and what do they cost?",
+      "join_invitation": "I received an invitation to a competition. How do I take part?"
+    },
+    "log_label": "Conversation with the BAFO assistant",
+    "you": "You",
+    "typing": "The assistant is typing",
+    "input_label": "Your question for the BAFO assistant",
+    "input_placeholder": "Type your question here",
+    "input_hint": "Press Enter to send and Shift + Enter for a new line",
+    "send": "Send",
+    "chars_left": "Characters left: {count}",
+    "failed": "The message was not sent.",
+    "retry": "Try again",
+    "unavailable": "The BAFO assistant is not available right now. Try again shortly.",
+    "rate_limited": "Too many messages in a short time. Wait a minute and try again.",
+    "error": "Could not get an answer right now. Try again.",
+    "ai_note": "The assistant's answers are automated and can sometimes be wrong. Do not share passwords, verification codes or card details."
   }
 }

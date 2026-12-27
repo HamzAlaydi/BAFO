@@ -31,13 +31,25 @@ final class _GrantingPush implements PushService {
   const _GrantingPush();
 
   @override
+  bool get isAvailable => true;
+
+  @override
   Future<void> initialize() async {}
 
   @override
   Future<PushPermission> requestPermission() async => PushPermission.granted;
 
   @override
+  Future<PushPermission> permissionStatus() async => PushPermission.granted;
+
+  @override
   Future<String?> deviceToken() async => 'mobile-live-test-token';
+
+  @override
+  Stream<String> get onTokenRefresh => const Stream.empty();
+
+  @override
+  Future<void> deleteToken() async {}
 
   @override
   Stream<PushMessage> get onMessage => const Stream.empty();
